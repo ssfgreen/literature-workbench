@@ -71,6 +71,7 @@ export const FocusReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
               title: node?.title ?? e.title,
               authors: node ? node.authors.join(", ") : e.authors,
               year: node?.year ?? e.year,
+              venue: node?.venue ?? e.container,
               paperId: node?.id,
               abstract: node?.abstract,
               noAbstract: node ? "No abstract held for this work." : "No abstract held: this work is not in the catalogue yet.",

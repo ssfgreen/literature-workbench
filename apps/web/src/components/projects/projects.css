@@ -492,6 +492,8 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 .proj-focus-paper { overflow-y: auto; min-height: 0; outline: none; padding-right: 8px; }
 .proj-focus-title { margin: 0 0 6px; font-family: var(--focus-font); font-size: clamp(20px, 2.2vw, 26px); font-weight: 700; letter-spacing: -0.01em; line-height: 1.25; }
 .proj-focus-cite { margin: 0 0 22px; font-size: 13px; color: var(--ink-faint); }
+.proj-focus-venue { font-style: italic; }
+.proj-focus-venue .vt { font-style: normal; }
 .proj-focus-abstract { font-family: var(--focus-font); font-size: clamp(16px, 1.4vw, 18.5px); line-height: 1.7; max-width: 66ch; }
 .proj-focus-none { color: var(--ink-faint); font-style: italic; }
 .proj-focus-notes { display: flex; flex-direction: column; min-height: 0; }
