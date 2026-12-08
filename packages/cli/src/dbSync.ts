@@ -66,6 +66,7 @@ import {
   readZoteroSyncState,
   writeZoteroSyncState,
 } from "./zoteroSyncState.ts";
+import { extractViewerConfig, findLitConfigPath, loadLitConfig, type ViewerConfigPayload } from "./litConfig.ts";
 
 type Json = Record<string, unknown>;
 
@@ -554,6 +555,9 @@ function planTable(spec: TableSpec, local: RowMap, remote: Map<string, RemoteRow
   for (const key of keys) {
     const l = local.get(key);
     const r = remote.get(key);
+    if (spec.name === "documents" && !l && r && !documentFileFor(key)) {
+      continue;
+    }
     const b = base?.get(key);
     const item: PlanItem = { table: spec.name, key, keyValues: (l ?? r)!.keyValues, action: "none", local: l, remote: r };
     if (l && r && l.data === r.data) {
@@ -1553,4 +1557,49 @@ export async function runDbCommand(positional: string[], flags: Record<string, s
         "Usage: lit db <migrate|migrate-works [--verify]|push [--dry-run] [--on-conflict fail|local|remote]|pull [--force]|status [--check]|backup <outDir>|mark-applied [--dry-run]|verify-candidate-links|job <start|progress|finish|fail|show> <id>>"
       );
   }
+}
+
+export interface ConfigPushOptions {
+  dryRun?: boolean;
+  repoRoot?: string;
+  db?: DbClient;
+}
+
+export interface ConfigPushResult {
+  pushed: boolean;
+  dry_run: boolean;
+  config_file: string | null;
+  viewer_config: ViewerConfigPayload;
+  updated_at?: string;
+}
+
+export async function runConfigPush(opts: ConfigPushOptions = {}): Promise<ConfigPushResult> {
+  const configPath = findLitConfigPath(opts.repoRoot);
+  if (!configPath) {
+    throw new Error("No lit.config.yaml (or research/lit.config.yaml) found. Run `lit config init` first or pass --repo.");
+  }
+  const cfg = loadLitConfig(opts.repoRoot);
+  const viewerConfig = extractViewerConfig(cfg);
+  const dryRun = Boolean(opts.dryRun);
+  if (dryRun) {
+    return {
+      pushed: false,
+      dry_run: true,
+      config_file: configPath,
+      viewer_config: viewerConfig,
+    };
+  }
+  const db = opts.db ?? openDb();
+  const updatedAt = new Date().toISOString();
+  await db.execute(
+    "INSERT INTO documents (key, data, updated_at) VALUES ('lit_config', ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+    [JSON.stringify(viewerConfig), updatedAt]
+  );
+  return {
+    pushed: true,
+    dry_run: false,
+    config_file: configPath,
+    viewer_config: viewerConfig,
+    updated_at: updatedAt,
+  };
 }

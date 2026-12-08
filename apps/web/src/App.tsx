@@ -80,6 +80,27 @@ import { mergeCandidateTier } from "./utils/graphMerge";
 import type { CandidateTierPayload } from "./types";
 
 /** Where screening decisions are kept ("store" is the database), and whether the latest ones have reached it. */
+/** Read JSON `{ error }` or trimmed plain text (up to 200 chars) from a non-OK response and format `HTTP <status>: <detail>`. */
+export async function readErrorDetail(res: Response): Promise<string> {
+  const base = `HTTP ${res.status}`;
+  try {
+    const raw = (await res.text()).trim();
+    if (!raw) return base;
+    let detail = "";
+    try {
+      const parsed = JSON.parse(raw) as { error?: unknown };
+      if (parsed && typeof parsed === "object" && typeof parsed.error === "string" && parsed.error.trim()) {
+        detail = parsed.error.trim();
+      }
+    } catch {
+      detail = raw.slice(0, 200);
+    }
+    return detail ? `${base}: ${detail}` : base;
+  } catch {
+    return base;
+  }
+}
+
 export interface ScreeningSync {
   mode: "loading" | "store" | "browser" | "error";
   status: "saved" | "saving" | "unsaved" | "passcode" | "error";
@@ -454,7 +475,7 @@ export const App: React.FC = () => {
       label: pendingCount > 0 ? `Hydrating ${pendingCount.toLocaleString()} candidates…` : "Loading screening queue…",
     });
     const res = await fetch("/api/graph?tier=candidates", { signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(await readErrorDetail(res));
     const candidatePayload = (await res.json()) as CandidateTierPayload;
     const merged = mergeCandidateTier(corePayload, candidatePayload);
     return merged;
@@ -510,8 +531,8 @@ export const App: React.FC = () => {
             fetch("/api/graph?tier=core", { signal: ac.signal }),
             fetch("/api/graph?tier=candidates", { signal: ac.signal }),
           ]);
-          if (!coreRes.ok) throw new Error(`HTTP ${coreRes.status}`);
-          if (!candRes.ok) throw new Error(`HTTP ${candRes.status}`);
+          if (!coreRes.ok) throw new Error(await readErrorDetail(coreRes));
+          if (!candRes.ok) throw new Error(await readErrorDetail(candRes));
           const [corePayload, candPayload] = (await Promise.all([coreRes.json(), candRes.json()])) as [
             GraphPayload,
             CandidateTierPayload,
@@ -539,7 +560,7 @@ export const App: React.FC = () => {
       try {
         setLoadingStage("loading_core");
         const coreRes = await fetch("/api/graph?tier=core", { signal: ac.signal });
-        if (!coreRes.ok) throw new Error(`HTTP ${coreRes.status}`);
+        if (!coreRes.ok) throw new Error(await readErrorDetail(coreRes));
         corePayload = (await coreRes.json()) as GraphPayload;
         if (cancelled) return;
         setLoadingStage("preparing");

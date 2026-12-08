@@ -12,15 +12,16 @@ let client = null;
 
 /** True when this deployment has a database to talk to. */
 export function dbConfigured() {
-  return Boolean(process.env.TURSO_DATABASE_URL);
+  return Boolean(process.env.TURSO_DATABASE_URL || process.env.TURSO_DB_URL);
 }
 
 /** The shared client, created on first use and reused while the function instance stays warm. */
 export function db() {
-  if (!dbConfigured()) throw new Error("TURSO_DATABASE_URL is not set on this deployment.");
+  const url = process.env.TURSO_DATABASE_URL || process.env.TURSO_DB_URL;
+  if (!url) throw new Error("TURSO_DATABASE_URL is not set on this deployment.");
   if (!client) {
     client = createClient({
-      url: process.env.TURSO_DATABASE_URL,
+      url,
       authToken: process.env.TURSO_AUTH_TOKEN || undefined,
     });
   }

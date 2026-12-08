@@ -125,7 +125,7 @@ export function loadEnv(): EnvConfig {
     uoeProxyPrefix: get("EZPROXY_PREFIX") ?? get("UOE_PROXY_PREFIX") ?? litCfg.project?.ezproxy_prefix ?? "",
     zoteroApiKey: get("ZOTERO_API_KEY"),
     zoteroUserId: get("ZOTERO_USER_ID"),
-    tursoDatabaseUrl: get("TURSO_DATABASE_URL"),
+    tursoDatabaseUrl: get("TURSO_DATABASE_URL") ?? get("TURSO_DB_URL"),
     tursoAuthToken: get("TURSO_AUTH_TOKEN"),
     zoteroDataDir: resolveZoteroDataDir(get("ZOTERO_DATA_DIR")),
   };

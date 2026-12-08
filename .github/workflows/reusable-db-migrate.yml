@@ -58,6 +58,15 @@ jobs:
         working-directory: corpus
         run: node --no-warnings ../workbench/packages/cli/src/index.ts db migrate
 
+      - name: Sync lit.config.yaml viewer settings to Turso
+        working-directory: corpus
+        run: |
+          if [ -f "lit.config.yaml" ] || [ -f "research/lit.config.yaml" ]; then
+            node --no-warnings ../workbench/packages/cli/src/index.ts config push
+          else
+            echo "No lit.config.yaml found; skipping lit config push."
+          fi
+
       - name: Pull latest remote base snapshot
         working-directory: corpus
         run: node --no-warnings ../workbench/packages/cli/src/index.ts db pull

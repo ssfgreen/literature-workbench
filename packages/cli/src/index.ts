@@ -48,9 +48,10 @@ import { agentScreenStatus, importAgentScreens } from "./agentScreen.ts";
 import { checkGraph, syncGraph } from "./graphSync.ts";
 import { loadAdmissionConfig, summariseAdmission } from "./admission.ts";
 import { hasUsableAbstract, isMissingAbstract } from "./abstractPolicy.ts";
-import { runDbCommand } from "./dbSync.ts";
+import { runConfigPush, runDbCommand } from "./dbSync.ts";
 import { extractMarkdownCitations } from "./localRefs.ts";
 import { runReadingListCommand } from "./readingList.ts";
+import { runWorksCommand } from "./workRepo.ts";
 import { loadPaperRelevanceMap, tierFromScore } from "./relevance.ts";
 import { findLitConfigPath, generateStarterConfig, loadLitConfig, resetLitConfigCache } from "./litConfig.ts";
 import { effectivePalette } from "./zoteroReading.ts";
@@ -277,6 +278,12 @@ Commands:
   config show                             Print the effective resolved lit.config.yaml + env configuration as JSON
   config init [--preset generic|cs-hci-ai] [--force]
                                           Write a starter lit.config.yaml into the corpus repository root
+  config push [--dry-run]                 Sync non-sensitive viewer settings from lit.config.yaml to Turso (documents.lit_config)
+  works list [--status S] [--discipline D] [--search Q] [--limit N] [--json]
+                                          List works directly from the unified Turso works table
+  works get <work_id|citekey>             Inspect a unified work, its identifiers, and screening events from Turso
+  works rename-citekey <work_id> <new_citekey>
+                                          Update a work's mutable citekey in Turso without touching foreign keys
 `);
 }
 
@@ -985,6 +992,11 @@ async function main() {
       return;
     }
 
+    case "works": {
+      await runWorksCommand(positional, flags);
+      return;
+    }
+
     case "sealed": {
       const { runSealedCommand } = await import("./sealed.ts");
       return runSealedCommand(positional, flags);
@@ -1027,6 +1039,7 @@ async function main() {
             contact_email: env.contactEmail,
             ezproxy_prefix: env.uoeProxyPrefix,
             library_discovery_url: cfg.project?.library_discovery_url ?? null,
+            default_project_tags: cfg.project?.default_project_tags ?? null,
           },
           disciplines: cfg.disciplines ?? "default",
           screening: {
@@ -1073,7 +1086,12 @@ async function main() {
         console.log(JSON.stringify({ file: target, preset: presetRaw, overwritten: existed }, null, 2));
         return;
       }
-      throw new Error("Usage: lit config <show | init [--preset generic|cs-hci-ai] [--force]>");
+      if (sub === "push") {
+        const res = await runConfigPush({ dryRun: Boolean(flags["dry-run"]) });
+        console.log(JSON.stringify(res, null, 2));
+        return;
+      }
+      throw new Error("Usage: lit config <show | init [--preset generic|cs-hci-ai] [--force] | push [--dry-run]>");
     }
 
     default:
