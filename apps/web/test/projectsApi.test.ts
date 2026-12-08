@@ -181,3 +181,160 @@ test(`a project holds at most ${MAX_ROWS} rows`, async () => {
     cleanup();
   }
 });
+
+test("GET /api/projects?index=1 and ?seed=<id> serve synced project seeds from Turso documents", async () => {
+  const { call, cleanup } = localHandler();
+  const off = localHandler(false);
+  try {
+    // Unconfigured DB: ?index=1 returns empty list gracefully; ?seed=<id> returns 503.
+    const unconfIdx = await off.call("GET", undefined, { index: "1" });
+    assert.equal(unconfIdx.status, 200);
+    assert.deepEqual(unconfIdx.body, { ok: true, configured: false, projects: [] });
+
+    const unconfSeed = await off.call("GET", undefined, { seed: "example-project" });
+    assert.equal(unconfSeed.status, 503);
+    assert.equal(unconfSeed.body.configured, false);
+
+    // Configured DB without `documents` table yet: ?index=1 returns [], ?seed=<id> returns 404.
+    const noTableIdx = await call("GET", undefined, { index: "true" });
+    assert.equal(noTableIdx.status, 200);
+    assert.deepEqual(noTableIdx.body, { ok: true, configured: true, projects: [] });
+
+    const noTableSeed = await call("GET", undefined, { seed: "example-project" });
+    assert.equal(noTableSeed.status, 404);
+    assert.deepEqual(noTableSeed.body, { ok: false, error: "Project seed not found" });
+  } finally {
+    cleanup();
+    off.cleanup();
+  }
+
+  // With `documents` table populated.
+  const dir = mkdtempSync(join(tmpdir(), "projects-seed-api-"));
+  const client = createClient({ url: `file:${join(dir, "state.db")}` });
+  const handler = createProjectsHandler({
+    dbConfigured: () => true,
+    query: async (sql: string, args: unknown[] = []) => (await client.execute({ sql, args: args as any })).rows.map((r) => ({ ...r })),
+    writeBatch: (statements: any[]) => client.batch(statements, "write"),
+  });
+  const callSeed = (query?: Record<string, string>): Promise<Answer> =>
+    new Promise((resolve) => {
+      const res = {
+        setHeader() {},
+        status(status: number) {
+          return { json: (b: Record<string, any>) => resolve({ status, body: b }) };
+        },
+      };
+      void handler({ method: "GET", query, headers: {} }, res);
+    });
+
+  try {
+    await client.execute("CREATE TABLE documents (key TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL)");
+    await client.execute({
+      sql: "INSERT INTO documents (key, data, updated_at) VALUES (?, ?, ?)",
+      args: ["lit_config", JSON.stringify({ projectName: "Ignored" }), "2026-12-01T00:00:00Z"],
+    });
+    const seedA = {
+      schema: 1,
+      id: "alpha-proj",
+      title: "Alpha Project",
+      reading_list_tag: "alpha",
+      entries: [{ id: "w1" }, { id: "w2" }],
+    };
+    const seedB = {
+      schema: 1,
+      id: "beta-proj",
+      title: "Beta Project",
+      reading_list_tag: "beta",
+      entries: [{ id: "w3" }],
+    };
+    await client.execute({
+      sql: "INSERT INTO documents (key, data, updated_at) VALUES (?, ?, ?)",
+      args: ["project_seed:alpha-proj", JSON.stringify(seedA), "2026-12-01T00:00:00Z"],
+    });
+    await client.execute({
+      sql: "INSERT INTO documents (key, data, updated_at) VALUES (?, ?, ?)",
+      args: ["project_seed:beta-proj", JSON.stringify(seedB), "2026-12-01T00:00:00Z"],
+    });
+
+    const idxRes = await callSeed({ index: "1" });
+    assert.equal(idxRes.status, 200);
+    assert.deepEqual(idxRes.body, {
+      ok: true,
+      configured: true,
+      projects: [
+        { id: "alpha-proj", title: "Alpha Project", file: "alpha-proj.json", reading_list_tag: "alpha", works: 2 },
+        { id: "beta-proj", title: "Beta Project", file: "beta-proj.json", reading_list_tag: "beta", works: 1 },
+      ],
+    });
+
+    const foundSeed = await callSeed({ seed: "alpha-proj" });
+    assert.equal(foundSeed.status, 200);
+    assert.deepEqual(foundSeed.body, seedA);
+
+    const missingSeed = await callSeed({ seed: "nonexistent" });
+    assert.equal(missingSeed.status, 404);
+    assert.deepEqual(missingSeed.body, { ok: false, error: "Project seed not found" });
+
+    const invalidSeed = await callSeed({ seed: "Bad Seed!" });
+    assert.equal(invalidSeed.status, 400);
+  } finally {
+    client.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("projectLoad tries /api/projects?index=1 and ?seed=<id> first, falling back cleanly to /projects/", async () => {
+  const { loadProjectIndex, loadProjectSeed, resetProjectLoadCache } = await import("../src/utils/projectLoad.ts");
+  const origFetch = globalThis.fetch;
+
+  try {
+    // 1) API returns non-empty projects list and seed.
+    resetProjectLoadCache();
+    const apiItem = { id: "api-proj", title: "API Project", file: "api-proj.json", reading_list_tag: "api", works: 1 };
+    const apiSeed = { schema: 1, id: "api-proj", title: "API Project", reading_list_tag: "api", entries: [] };
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === "/api/projects?index=1") {
+        return new Response(JSON.stringify({ ok: true, projects: [apiItem] }), { status: 200 });
+      }
+      if (url === "/api/projects?seed=api-proj") {
+        return new Response(JSON.stringify(apiSeed), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    const idx1 = await loadProjectIndex();
+    assert.deepEqual(idx1, [apiItem]);
+    const seed1 = await loadProjectSeed(apiItem);
+    assert.equal(seed1.id, "api-proj");
+
+    // 2) API returns empty projects list -> falls back to /projects/index.json; seed returns 404 -> falls back to /projects/<file>.
+    resetProjectLoadCache();
+    const staticItem = { id: "static-proj", title: "Static Project", file: "static-proj.json", reading_list_tag: "static", works: 2 };
+    const staticSeed = { schema: 1, id: "static-proj", title: "Static Project", reading_list_tag: "static", entries: [] };
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === "/api/projects?index=1") {
+        return new Response(JSON.stringify({ ok: true, projects: [] }), { status: 200 });
+      }
+      if (url === "/projects/index.json") {
+        return new Response(JSON.stringify({ projects: [staticItem] }), { status: 200 });
+      }
+      if (url === "/api/projects?seed=static-proj") {
+        return new Response(JSON.stringify({ ok: false }), { status: 404 });
+      }
+      if (url === "/projects/static-proj.json") {
+        return new Response(JSON.stringify(staticSeed), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    const idx2 = await loadProjectIndex();
+    assert.deepEqual(idx2, [staticItem]);
+    const seed2 = await loadProjectSeed(staticItem);
+    assert.equal(seed2.id, "static-proj");
+  } finally {
+    resetProjectLoadCache();
+    globalThis.fetch = origFetch;
+  }
+});

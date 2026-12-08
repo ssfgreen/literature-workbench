@@ -215,6 +215,8 @@ interface DocumentFile {
 }
 
 const CARD_PREFIX = "card:";
+export const PROJECT_SEED_PREFIX = "project_seed:";
+const PROJECT_SEED_ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 
 function fixedDocuments(): DocumentFile[] {
   return [
@@ -555,7 +557,7 @@ function planTable(spec: TableSpec, local: RowMap, remote: Map<string, RemoteRow
   for (const key of keys) {
     const l = local.get(key);
     const r = remote.get(key);
-    if (spec.name === "documents" && !l && r && !documentFileFor(key)) {
+    if (spec.name === "documents" && (key.startsWith(PROJECT_SEED_PREFIX) || (!l && r && !documentFileFor(key)))) {
       continue;
     }
     const b = base?.get(key);
@@ -1602,4 +1604,83 @@ export async function runConfigPush(opts: ConfigPushOptions = {}): Promise<Confi
     viewer_config: viewerConfig,
     updated_at: updatedAt,
   };
+}
+
+export interface ProjectsPushOptions {
+  dryRun?: boolean;
+  repoRoot?: string;
+  db?: DbClient;
+  quiet?: boolean;
+}
+
+export interface ProjectsPushResult {
+  ok: true;
+  count: number;
+  ids: string[];
+  dry_run: boolean;
+}
+
+export async function runProjectsPush(opts: ProjectsPushOptions = {}): Promise<ProjectsPushResult> {
+  const repoRoot = opts.repoRoot ?? PATHS.repoRoot;
+  const projectsDir = path.join(repoRoot, "projects");
+  const dryRun = Boolean(opts.dryRun);
+  const finish = (res: ProjectsPushResult): ProjectsPushResult => {
+    if (!opts.quiet) console.log(JSON.stringify(res, null, 2));
+    return res;
+  };
+
+  if (!fs.existsSync(projectsDir) || !fs.statSync(projectsDir).isDirectory()) {
+    return finish({ ok: true, count: 0, ids: [], dry_run: dryRun });
+  }
+
+  const files = fs
+    .readdirSync(projectsDir, { withFileTypes: true })
+    .filter((d) => d.isFile() && d.name.endsWith(".json") && d.name !== "index.json")
+    .map((d) => d.name)
+    .sort();
+
+  if (files.length === 0) {
+    return finish({ ok: true, count: 0, ids: [], dry_run: dryRun });
+  }
+
+  const seeds: Array<{ id: string; data: string }> = [];
+  const seenIds = new Set<string>();
+  for (const file of files) {
+    const fullPath = path.join(projectsDir, file);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(fs.readFileSync(fullPath, "utf8"));
+    } catch (err) {
+      throw new Error(`Invalid JSON in project seed ${file}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`Invalid project seed ${file}: expected a JSON object.`);
+    }
+    const obj = parsed as Record<string, unknown>;
+    if (typeof obj.id !== "string" || !PROJECT_SEED_ID_PATTERN.test(obj.id)) {
+      throw new Error(`Invalid project seed ${file}: id must be a string matching ${PROJECT_SEED_ID_PATTERN}.`);
+    }
+    if (typeof obj.title !== "string" || obj.title.trim().length === 0) {
+      throw new Error(`Invalid project seed ${file}: title must be a non-empty string.`);
+    }
+    if (seenIds.has(obj.id)) {
+      throw new Error(`Duplicate project seed id "${obj.id}" in ${file}.`);
+    }
+    seenIds.add(obj.id);
+    seeds.push({ id: obj.id, data: JSON.stringify(obj) });
+  }
+
+  const ids = seeds.map((s) => s.id);
+  if (!dryRun) {
+    const db = opts.db ?? openDb();
+    const now = new Date().toISOString();
+    await db.writeChunked(
+      seeds.map((s) => ({
+        sql: "INSERT INTO documents (key, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+        args: [`${PROJECT_SEED_PREFIX}${s.id}`, s.data, now],
+      }))
+    );
+  }
+
+  return finish({ ok: true, count: seeds.length, ids, dry_run: dryRun });
 }

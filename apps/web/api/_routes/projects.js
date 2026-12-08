@@ -5,6 +5,10 @@
 // definition (themes, entries, the list's notes) is the committed seed in public/projects/; the server
 // does not know it and does not check that an entry exists.
 //
+//   GET ?index=1
+//       -> { ok, configured, projects: [{ id, title, file, reading_list_tag, works }] }
+//   GET ?seed=example-project
+//       -> ProjectSeed JSON (or 404 / 503)
 //   GET ?project=example-project
 //       -> { ok, configured, passcodeRequired, rows: [{ entry_id, status?, priority?, notes?, notes_rev, updated_at }] }
 //   POST { project, update: [{ entry_id, status?, priority?, notes?, base_rev? }, ...] }
@@ -19,6 +23,7 @@
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 
 export const PROJECT_PATTERN = /^[a-z0-9-]{1,40}$/;
+export const PROJECT_SEED_PREFIX = "project_seed:";
 export const STATUSES = new Set(["to_read", "reading", "done"]);
 export const PRIORITIES = new Set(["full", "skim", "cite", "aside"]);
 export const MAX_NOTES = 20000;
@@ -132,6 +137,19 @@ function rowOut(r) {
   };
 }
 
+function parseJsonObject(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof raw === "object" && !Array.isArray(raw) ? raw : null;
+}
+
 /**
  * The handler, with its database calls passed in so tests and scripts can run it against a local
  * libSQL file. The deployed function uses the shared client in _db.js.
@@ -159,6 +177,76 @@ export function createProjectsHandler(deps = { dbConfigured, query, writeBatch }
 
     try {
       if (req.method === "GET") {
+        if (req.query?.index === "1" || req.query?.index === "true") {
+          if (!deps.dbConfigured()) {
+            return res.status(200).json({ ok: true, configured: false, projects: [] });
+          }
+          let rows = [];
+          try {
+            rows = await deps.query(
+              "SELECT key, data FROM documents WHERE key LIKE 'project_seed:%' ORDER BY key",
+              []
+            );
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (/no such table/i.test(msg)) {
+              return res.status(200).json({ ok: true, configured: true, projects: [] });
+            }
+            throw err;
+          }
+          const projects = [];
+          for (const row of rows) {
+            const parsed = parseJsonObject(row.data);
+            if (!parsed) continue;
+            const keyId =
+              typeof row.key === "string" && row.key.startsWith(PROJECT_SEED_PREFIX)
+                ? row.key.slice(PROJECT_SEED_PREFIX.length)
+                : "";
+            const id = typeof parsed.id === "string" && PROJECT_PATTERN.test(parsed.id) ? parsed.id : keyId;
+            if (!PROJECT_PATTERN.test(id)) continue;
+            const title = typeof parsed.title === "string" && parsed.title.trim() ? parsed.title : id;
+            const reading_list_tag =
+              typeof parsed.reading_list_tag === "string" && parsed.reading_list_tag ? parsed.reading_list_tag : id;
+            const works = Array.isArray(parsed.entries) ? parsed.entries.length : 0;
+            projects.push({
+              id,
+              title,
+              file: `${id}.json`,
+              reading_list_tag,
+              works,
+            });
+          }
+          return res.status(200).json({ ok: true, configured: true, projects });
+        }
+
+        if (typeof req.query?.seed === "string") {
+          const seedId = req.query.seed;
+          if (!PROJECT_PATTERN.test(seedId)) {
+            return res.status(400).json({ ok: false, error: `seed must match ${PROJECT_PATTERN}.` });
+          }
+          if (!deps.dbConfigured()) {
+            return res.status(503).json({ ok: false, configured: false, error: "TURSO_DATABASE_URL is not set on this deployment." });
+          }
+          let rows = [];
+          try {
+            rows = await deps.query("SELECT data FROM documents WHERE key = ?", [`${PROJECT_SEED_PREFIX}${seedId}`]);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (/no such table/i.test(msg)) {
+              return res.status(404).json({ ok: false, error: "Project seed not found" });
+            }
+            throw err;
+          }
+          if (!rows.length) {
+            return res.status(404).json({ ok: false, error: "Project seed not found" });
+          }
+          const parsed = parseJsonObject(rows[0]?.data);
+          if (!parsed) {
+            return res.status(500).json({ ok: false, error: "Stored project seed is not valid JSON." });
+          }
+          return res.status(200).json(parsed);
+        }
+
         const project = req.query?.project;
         if (typeof project !== "string" || !PROJECT_PATTERN.test(project)) {
           return res.status(400).json({ ok: false, error: `project must match ${PROJECT_PATTERN}.` });
