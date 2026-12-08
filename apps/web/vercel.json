@@ -2,6 +2,9 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "github": {
+    "silent": true
+  },
   "functions": {
     "api/router.js": {
       "maxDuration": 60
