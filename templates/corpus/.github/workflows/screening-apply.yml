@@ -1,0 +1,12 @@
+name: Apply Screening Decisions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    uses: ssfgreen/literature-workbench/.github/workflows/reusable-screening-apply.yml@main
+    secrets: inherit

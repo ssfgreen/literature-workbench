@@ -1,0 +1,24 @@
+{
+  "name": "@lit-workbench/cli",
+  "version": "0.2.0",
+  "private": false,
+  "type": "module",
+  "description": "Reusable token-conscious, multi-disciplinary agentic literature search CLI (Crossref, OpenCitations, ERIC, Unpaywall, arXiv, OpenAlex, Semantic Scholar, Zotero Web API v3)",
+  "bin": {
+    "lit": "./src/index.ts"
+  },
+  "scripts": {
+    "lit": "node --no-warnings src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p test/tsconfig.json",
+    "test": "node --no-warnings --test test/*.test.ts"
+  },
+  "dependencies": {
+    "mupdf": "^1.28.6",
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3"
+  }
+}

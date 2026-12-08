@@ -1,0 +1,702 @@
+{
+ "userId": "12345",
+ "libraryVersion": 100,
+ "items": [
+  {
+   "key": "ITEMAAAA",
+   "version": 10,
+   "meta": {
+    "numChildren": 2
+   },
+   "data": {
+    "key": "ITEMAAAA",
+    "version": 10,
+    "itemType": "journalArticle",
+    "title": "Deep paper on offloading",
+    "creators": [
+     {
+      "creatorType": "author",
+      "firstName": "Ann",
+      "lastName": "Author"
+     }
+    ],
+    "date": "2024",
+    "tags": [],
+    "collections": [],
+    "dateAdded": "2025-01-01T00:00:00Z",
+    "dateModified": "2025-01-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "PDFA0001",
+   "version": 11,
+   "data": {
+    "key": "PDFA0001",
+    "version": 11,
+    "itemType": "attachment",
+    "parentItem": "ITEMAAAA",
+    "linkMode": "imported_file",
+    "contentType": "application/pdf",
+    "filename": "file.pdf",
+    "md5": "abc",
+    "tags": []
+   }
+  },
+  {
+   "key": "PDFA0002",
+   "version": 11,
+   "data": {
+    "key": "PDFA0002",
+    "version": 11,
+    "itemType": "attachment",
+    "parentItem": "ITEMAAAA",
+    "linkMode": "imported_file",
+    "contentType": "application/pdf",
+    "filename": "supplement.pdf",
+    "md5": "abc",
+    "tags": []
+   }
+  },
+  {
+   "key": "ANNA0001",
+   "version": 20,
+   "data": {
+    "key": "ANNA0001",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFA0001",
+    "annotationType": "highlight",
+    "annotationText": "1 Introduction",
+    "annotationComment": "",
+    "annotationColor": "#a28ae5",
+    "annotationPageLabel": "2",
+    "annotationSortIndex": "00001|000010|00100",
+    "annotationPosition": "{\"pageIndex\": 1, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNA0002",
+   "version": 20,
+   "data": {
+    "key": "ANNA0002",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFA0001",
+    "annotationType": "highlight",
+    "annotationText": "Offloading reduces effort.",
+    "annotationComment": "",
+    "annotationColor": "#ffd400",
+    "annotationPageLabel": "2",
+    "annotationSortIndex": "00001|000020|00100",
+    "annotationPosition": "{\"pageIndex\": 1, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNA0003",
+   "version": 20,
+   "data": {
+    "key": "ANNA0003",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFA0001",
+    "annotationType": "highlight",
+    "annotationText": "as shown by Smith (2020)",
+    "annotationComment": "Follow up Smith 2020",
+    "annotationColor": "#2ea8e5",
+    "annotationPageLabel": "3",
+    "annotationSortIndex": "00002|000030|00100",
+    "annotationPosition": "{\"pageIndex\": 2, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNA0004",
+   "version": 20,
+   "data": {
+    "key": "ANNA0004",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFA0001",
+    "annotationType": "highlight",
+    "annotationText": "calibration",
+    "annotationComment": "What does calibration mean here?",
+    "annotationColor": "#e56eee",
+    "annotationPageLabel": "4",
+    "annotationSortIndex": "00003|000040|00100",
+    "annotationPosition": "{\"pageIndex\": 3, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNA0005",
+   "version": 20,
+   "data": {
+    "key": "ANNA0005",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFA0001",
+    "annotationType": "ink",
+    "annotationText": "",
+    "annotationComment": "",
+    "annotationColor": "#aaaaaa",
+    "annotationPageLabel": "4",
+    "annotationSortIndex": "00003|000050|00100",
+    "annotationPosition": "{\"pageIndex\": 3, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNA0006",
+   "version": 20,
+   "data": {
+    "key": "ANNA0006",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFA0001",
+    "annotationType": "image",
+    "annotationText": "",
+    "annotationComment": "Figure 2 is the key result",
+    "annotationColor": "#5fb236",
+    "annotationPageLabel": "5",
+    "annotationSortIndex": "00004|000060|00100",
+    "annotationPosition": "{\"pageIndex\": 4, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNA0007",
+   "version": 20,
+   "data": {
+    "key": "ANNA0007",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFA0002",
+    "annotationType": "highlight",
+    "annotationText": "A quotable line from the supplement.",
+    "annotationComment": "",
+    "annotationColor": "#5fb236",
+    "annotationPageLabel": "S1",
+    "annotationSortIndex": "00000|000070|00100",
+    "annotationPosition": "{\"pageIndex\": 0, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNA0008",
+   "version": 20,
+   "data": {
+    "key": "ANNA0008",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFA0001",
+    "annotationType": "highlight",
+    "annotationText": "This generalises to all teachers.",
+    "annotationComment": "Not convinced",
+    "annotationColor": "#ff0000",
+    "annotationPageLabel": "5",
+    "annotationSortIndex": "00004|000080|00100",
+    "annotationPosition": "{\"pageIndex\": 4, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNA0009",
+   "version": 20,
+   "data": {
+    "key": "ANNA0009",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFA0001",
+    "annotationType": "text",
+    "annotationText": "",
+    "annotationComment": "Margin text box",
+    "annotationColor": "#ffd400",
+    "annotationPageLabel": "3",
+    "annotationSortIndex": "00002|000090|00100",
+    "annotationPosition": "{\"pageIndex\": 2, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNA0010",
+   "version": 20,
+   "data": {
+    "key": "ANNA0010",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFA0001",
+    "annotationType": "highlight",
+    "annotationText": "Offloading: delegating a cognitive task",
+    "annotationComment": "",
+    "annotationColor": "#f19837",
+    "annotationPageLabel": "3",
+    "annotationSortIndex": "00002|000100|00100",
+    "annotationPosition": "{\"pageIndex\": 2, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "NOTEA001",
+   "version": 30,
+   "data": {
+    "key": "NOTEA001",
+    "version": 30,
+    "itemType": "note",
+    "parentItem": "ITEMAAAA",
+    "note": "<div data-schema-version=\"9\"><h1>My take</h1><p>The study uses a <strong>between-subjects</strong> design; I doubt the <em>transfer</em> claim.</p><ul><li>Check sample size</li><li>Compare with <a href=\"https://example.org/smith\">Smith</a></li></ul></div>",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-03-01T00:00:00Z",
+    "dateModified": "2025-03-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "NOTEA002",
+   "version": 30,
+   "data": {
+    "key": "NOTEA002",
+    "version": 30,
+    "itemType": "note",
+    "parentItem": "ITEMAAAA",
+    "note": "<div data-citation-items=\"%5B%5D\" data-schema-version=\"9\"><h1>Annotations<br>(02/12/2026, 14:03:11)</h1>\n<p><span class=\"highlight\" data-annotation=\"%7B%7D\">“as shown by Smith (2020)”</span> <span class=\"citation\" data-citation=\"%7B%7D\">(<span class=\"citation-item\">Author, 2024, p. 3</span>)</span> Follow up Smith 2020</p>\n<p><img alt=\"\" data-attachment-key=\"IMG00001\" width=\"300\" height=\"200\" data-annotation=\"%7B%7D\"> <span class=\"citation\" data-citation=\"%7B%7D\">(<span class=\"citation-item\">Author, 2024, p. 5</span>)</span></p>\n</div>",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-03-01T00:00:00Z",
+    "dateModified": "2025-03-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ITEMBBBB",
+   "version": 10,
+   "meta": {
+    "numChildren": 2
+   },
+   "data": {
+    "key": "ITEMBBBB",
+    "version": 10,
+    "itemType": "journalArticle",
+    "title": "Skimmed paper",
+    "creators": [
+     {
+      "creatorType": "author",
+      "firstName": "Ann",
+      "lastName": "Author"
+     }
+    ],
+    "date": "2024",
+    "tags": [],
+    "collections": [],
+    "dateAdded": "2025-01-01T00:00:00Z",
+    "dateModified": "2025-01-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "PDFB0001",
+   "version": 11,
+   "data": {
+    "key": "PDFB0001",
+    "version": 11,
+    "itemType": "attachment",
+    "parentItem": "ITEMBBBB",
+    "linkMode": "imported_file",
+    "contentType": "application/pdf",
+    "filename": "file.pdf",
+    "md5": "abc",
+    "tags": []
+   }
+  },
+  {
+   "key": "ANNB0001",
+   "version": 20,
+   "data": {
+    "key": "ANNB0001",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFB0001",
+    "annotationType": "highlight",
+    "annotationText": "first claim",
+    "annotationComment": "",
+    "annotationColor": "#ffd400",
+    "annotationPageLabel": "1",
+    "annotationSortIndex": "00000|000010|00100",
+    "annotationPosition": "{\"pageIndex\": 0, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNB0002",
+   "version": 20,
+   "data": {
+    "key": "ANNB0002",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFB0001",
+    "annotationType": "highlight",
+    "annotationText": "second claim",
+    "annotationComment": "",
+    "annotationColor": "#ffd400",
+    "annotationPageLabel": "4",
+    "annotationSortIndex": "00003|000020|00100",
+    "annotationPosition": "{\"pageIndex\": 3, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNB0003",
+   "version": 20,
+   "data": {
+    "key": "ANNB0003",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFB0001",
+    "annotationType": "highlight",
+    "annotationText": "a yellow with comment",
+    "annotationComment": "ok",
+    "annotationColor": "#ffd400",
+    "annotationPageLabel": "4",
+    "annotationSortIndex": "00003|000030|00100",
+    "annotationPosition": "{\"pageIndex\": 3, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "NOTEB001",
+   "version": 30,
+   "data": {
+    "key": "NOTEB001",
+    "version": 30,
+    "itemType": "note",
+    "parentItem": "ITEMBBBB",
+    "note": "<div data-citation-items=\"%5B%5D\" data-schema-version=\"9\"><h1>Annotations<br>(01/12/2026)</h1>\n<p><span class=\"highlight\" data-annotation=\"%7B%7D\">“first claim”</span> <span class=\"citation\" data-citation=\"%7B%7D\">(<span class=\"citation-item\">Author, 2023, p. 1</span>)</span></p>\n</div>",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-03-01T00:00:00Z",
+    "dateModified": "2025-03-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ITEMCCCC",
+   "version": 10,
+   "meta": {
+    "numChildren": 2
+   },
+   "data": {
+    "key": "ITEMCCCC",
+    "version": 10,
+    "itemType": "journalArticle",
+    "title": "Abstract only paper with a cover page",
+    "creators": [
+     {
+      "creatorType": "author",
+      "firstName": "Ann",
+      "lastName": "Author"
+     }
+    ],
+    "date": "2024",
+    "tags": [],
+    "collections": [],
+    "dateAdded": "2025-01-01T00:00:00Z",
+    "dateModified": "2025-01-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "PDFC0001",
+   "version": 11,
+   "data": {
+    "key": "PDFC0001",
+    "version": 11,
+    "itemType": "attachment",
+    "parentItem": "ITEMCCCC",
+    "linkMode": "imported_file",
+    "contentType": "application/pdf",
+    "filename": "file.pdf",
+    "md5": "abc",
+    "tags": []
+   }
+  },
+  {
+   "key": "ANNC0001",
+   "version": 20,
+   "data": {
+    "key": "ANNC0001",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFC0001",
+    "annotationType": "highlight",
+    "annotationText": "We study offloading",
+    "annotationComment": "",
+    "annotationColor": "#ffd400",
+    "annotationPageLabel": "2",
+    "annotationSortIndex": "00001|000010|00100",
+    "annotationPosition": "{\"pageIndex\": 1, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANNC0002",
+   "version": 20,
+   "data": {
+    "key": "ANNC0002",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFC0001",
+    "annotationType": "highlight",
+    "annotationText": "teachers",
+    "annotationComment": "relevant",
+    "annotationColor": "#5fb236",
+    "annotationPageLabel": "2",
+    "annotationSortIndex": "00001|000020|00100",
+    "annotationPosition": "{\"pageIndex\": 1, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ITEMDDDD",
+   "version": 10,
+   "meta": {
+    "numChildren": 2
+   },
+   "data": {
+    "key": "ITEMDDDD",
+    "version": 10,
+    "itemType": "journalArticle",
+    "title": "An EPUB book",
+    "creators": [
+     {
+      "creatorType": "author",
+      "firstName": "Ann",
+      "lastName": "Author"
+     }
+    ],
+    "date": "2024",
+    "tags": [],
+    "collections": [],
+    "dateAdded": "2025-01-01T00:00:00Z",
+    "dateModified": "2025-01-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "EPUBD001",
+   "version": 11,
+   "data": {
+    "key": "EPUBD001",
+    "version": 11,
+    "itemType": "attachment",
+    "parentItem": "ITEMDDDD",
+    "linkMode": "imported_file",
+    "contentType": "application/epub+zip",
+    "filename": "book.epub",
+    "md5": "abc",
+    "tags": []
+   }
+  },
+  {
+   "key": "ANND0001",
+   "version": 20,
+   "data": {
+    "key": "ANND0001",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "EPUBD001",
+    "annotationType": "highlight",
+    "annotationText": "chapter one idea",
+    "annotationComment": "",
+    "annotationColor": "#ffd400",
+    "annotationPageLabel": "",
+    "annotationSortIndex": "00001|00001234",
+    "annotationPosition": "{\"type\": \"FragmentSelector\", \"conformsTo\": \"http://www.idpf.org/epub/linking/cfi/epub-cfi.html\", \"value\": \"epubcfi(/6/4!/4/2)\"}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ANND0002",
+   "version": 20,
+   "data": {
+    "key": "ANND0002",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "EPUBD001",
+    "annotationType": "highlight",
+    "annotationText": "chapter three idea",
+    "annotationComment": "",
+    "annotationColor": "#123456",
+    "annotationPageLabel": "",
+    "annotationSortIndex": "00003|00000010",
+    "annotationPosition": "{\"type\": \"FragmentSelector\", \"conformsTo\": \"http://www.idpf.org/epub/linking/cfi/epub-cfi.html\", \"value\": \"epubcfi(/6/8!/4/2)\"}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ITEMEEEE",
+   "version": 10,
+   "meta": {
+    "numChildren": 2
+   },
+   "data": {
+    "key": "ITEMEEEE",
+    "version": 10,
+    "itemType": "journalArticle",
+    "title": "Tagged deep without annotations",
+    "creators": [
+     {
+      "creatorType": "author",
+      "firstName": "Ann",
+      "lastName": "Author"
+     }
+    ],
+    "date": "2024",
+    "tags": [
+     {
+      "tag": "#Deep"
+     },
+     {
+      "tag": "offloading"
+     }
+    ],
+    "collections": [],
+    "dateAdded": "2025-01-01T00:00:00Z",
+    "dateModified": "2025-01-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ITEMFFFF",
+   "version": 10,
+   "meta": {
+    "numChildren": 2
+   },
+   "data": {
+    "key": "ITEMFFFF",
+    "version": 10,
+    "itemType": "journalArticle",
+    "title": "Manually marked paper",
+    "creators": [
+     {
+      "creatorType": "author",
+      "firstName": "Ann",
+      "lastName": "Author"
+     }
+    ],
+    "date": "2024",
+    "tags": [],
+    "collections": [],
+    "dateAdded": "2025-01-01T00:00:00Z",
+    "dateModified": "2025-01-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "ITEMZZZZ",
+   "version": 10,
+   "meta": {
+    "numChildren": 2
+   },
+   "data": {
+    "key": "ITEMZZZZ",
+    "version": 10,
+    "itemType": "journalArticle",
+    "title": "Not in the catalogue",
+    "creators": [
+     {
+      "creatorType": "author",
+      "firstName": "Ann",
+      "lastName": "Author"
+     }
+    ],
+    "date": "2024",
+    "tags": [],
+    "collections": [],
+    "dateAdded": "2025-01-01T00:00:00Z",
+    "dateModified": "2025-01-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "PDFZ0001",
+   "version": 11,
+   "data": {
+    "key": "PDFZ0001",
+    "version": 11,
+    "itemType": "attachment",
+    "parentItem": "ITEMZZZZ",
+    "linkMode": "imported_file",
+    "contentType": "application/pdf",
+    "filename": "file.pdf",
+    "md5": "abc",
+    "tags": []
+   }
+  },
+  {
+   "key": "ANNZ0001",
+   "version": 20,
+   "data": {
+    "key": "ANNZ0001",
+    "version": 20,
+    "itemType": "annotation",
+    "parentItem": "PDFZ0001",
+    "annotationType": "highlight",
+    "annotationText": "unrelated",
+    "annotationComment": "",
+    "annotationColor": "#ffd400",
+    "annotationPageLabel": "1",
+    "annotationSortIndex": "00000|000010|00100",
+    "annotationPosition": "{\"pageIndex\": 0, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  }
+ ],
+ "deleted": {}
+}

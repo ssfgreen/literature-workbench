@@ -1,0 +1,299 @@
+// Every request the site makes to the Zotero Web API (v3) lives in this file, so that the matching and
+// persistence code in zotero-resync.js can be exercised against a stub server: set ZOTERO_API_BASE to
+// its URL. (Files starting with "_" are not exposed as Vercel routes.)
+
+import { firstSurname, isPreprintDoi, matchStrength, normalizeTitle, zoteroArxivId, zoteroAuthors } from "./_match.js";
+
+const zoteroBase = () => (process.env.ZOTERO_API_BASE || "https://api.zotero.org").replace(/\/+$/, "");
+const headersFor = (apiKey) => ({ "Zotero-API-Version": "3", "Zotero-API-Key": apiKey });
+
+export function normalizeDoi(raw) {
+  if (!raw) return "";
+  return String(raw)
+    .trim()
+    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
+    .replace(/^doi:\s*/i, "")
+    .replace(/[.,;\]'"]+$/, "")
+    .toLowerCase();
+}
+
+export const isPdfAttachment = (d) =>
+  d?.itemType === "attachment" && (d.contentType === "application/pdf" || /\.pdf$/i.test(d.filename || ""));
+
+/** Best candidate for a record: identifier matches first, then title score; published copies beat preprints. */
+export function bestZoteroMatch(record, items) {
+  let best = null;
+  for (const item of items) {
+    const strength = matchStrength(record, item.data || {});
+    if (!strength) continue;
+    const published = item.data.itemType !== "preprint" && !isPreprintDoi(item.data.DOI) ? 0.01 : 0;
+    if (!best || strength + published > best.strength + best.published) best = { item, strength, published };
+  }
+  return best;
+}
+
+export async function resolveZoteroUserId(apiKey, explicitUserId) {
+  if (explicitUserId) return String(explicitUserId).trim();
+  const r = await fetch(`${zoteroBase()}/keys/current`, { headers: headersFor(apiKey) });
+  if (!r.ok) throw new Error(`Zotero key check failed (HTTP ${r.status})`);
+  const data = await r.json();
+  return String(data.userID);
+}
+
+/** Look one paper up in Zotero: by its known item key, else by a handful of searches ranked locally. */
+export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, title, authors, year, arxivId }) {
+  const headers = headersFor(apiKey);
+  const base = `${zoteroBase()}/users/${userId}`;
+  let matchedItem = null;
+
+  if (zoteroItemKey) {
+    const r = await fetch(`${base}/items/${encodeURIComponent(zoteroItemKey)}`, { headers });
+    if (r.ok) {
+      const item = await r.json();
+      if (item?.data && !item.data.deleted) matchedItem = item;
+    } else if (r.status !== 404) {
+      // A transient failure must not send us searching for (and relinking to) a different copy.
+      throw new Error(`Zotero item ${zoteroItemKey} could not be read (HTTP ${r.status}); try again shortly.`);
+    }
+  }
+
+  if (!matchedItem) {
+    // Zotero's search ANDs every word, so one differing word ("LLMs" vs "Large Language Models")
+    // hides the item. Cast a wide net with several short queries, then rank the candidates locally.
+    const paper = { title, doi: normalizeDoi(doi), authors: authors || [], year: year || null, arxiv_id: arxivId };
+    const surname = firstSurname(paper.authors);
+    const words = normalizeTitle(title).split(" ").filter((w) => w.length >= 4);
+    const queries = [];
+    if (paper.doi) queries.push({ q: paper.doi, mode: "everything" });
+    if (arxivId) queries.push({ q: arxivId, mode: "everything" });
+    if (surname && words.length) queries.push({ q: `${surname} ${words[0]}`, mode: "titleCreatorYear" });
+    if (words.length >= 2) queries.push({ q: words.slice(0, 2).join(" "), mode: "titleCreatorYear" });
+    if (words.length >= 4) queries.push({ q: words.slice(-2).join(" "), mode: "titleCreatorYear" });
+    if (surname && paper.year) queries.push({ q: `${surname} ${paper.year}`, mode: "titleCreatorYear" });
+
+    const seen = new Map();
+    const pages = await Promise.all(
+      queries.map(async ({ q, mode }) => {
+        const r = await fetch(`${base}/items/top?q=${encodeURIComponent(q)}&qmode=${mode}&itemType=-note&limit=50`, { headers });
+        return r.ok ? r.json() : [];
+      })
+    );
+    for (const items of pages) {
+      if (Array.isArray(items)) for (const it of items) if (it?.data && !it.data.deleted) seen.set(it.key, it);
+    }
+    matchedItem = bestZoteroMatch(paper, [...seen.values()])?.item ?? null;
+  }
+
+  if (!matchedItem) return { found: false, hasPdf: false, pdfSyncedToCloud: false };
+
+  const childRes = await fetch(`${base}/items/${encodeURIComponent(matchedItem.key)}/children`, { headers });
+  let pdfAttachment = null;
+  // If the attachment list cannot be read, the PDF status is unknown: say so rather than "no PDF".
+  const pdfKnown = childRes.ok;
+  if (childRes.ok) {
+    const children = await childRes.json();
+    if (Array.isArray(children)) {
+      const pdfs = children.filter((c) => !c.data?.deleted && isPdfAttachment(c.data));
+      // With several PDFs on the item, prefer one whose file has reached Zotero's cloud storage.
+      pdfAttachment = pdfs.find((c) => c.data.md5) || pdfs[0] || null;
+    }
+  }
+
+  // An attachment has an md5 once its file is uploaded; a HEAD on the file confirms it can be fetched.
+  let pdfSyncedToCloud = false;
+  if (pdfAttachment?.data?.md5) {
+    try {
+      const headRes = await fetch(`${base}/items/${encodeURIComponent(pdfAttachment.key)}/file`, { method: "HEAD", headers, redirect: "manual" });
+      pdfSyncedToCloud = headRes.status === 200 || headRes.status === 302 || headRes.status === 307;
+    } catch {
+      pdfSyncedToCloud = true;
+    }
+  }
+
+  const d = matchedItem.data || {};
+  return {
+    found: true,
+    hasPdf: Boolean(pdfAttachment),
+    pdfKnown,
+    pdfSyncedToCloud,
+    zoteroItemKey: matchedItem.key,
+    zoteroPdfKey: pdfAttachment?.key || null,
+    pdfFilename: pdfAttachment?.data?.filename || null,
+    title: d.title || null,
+    doi: normalizeDoi(d.DOI) || null,
+    abstract: d.abstractNote || null,
+    venue: d.publicationTitle || d.proceedingsTitle || d.bookTitle || null,
+    authors: zoteroAuthors(d),
+    year: Number(String(d.date || "").match(/\b(19|20)\d{2}\b/)?.[0] || 0) || null,
+    arxivId: zoteroArxivId(d) || null,
+  };
+}
+
+/** Thrown when Zotero reading would run past the caller's time budget (a deadline in ms since the epoch). */
+export class ZoteroTimeBudgetError extends Error {
+  constructor(message = "Reading Zotero would take longer than this request may run") {
+    super(message);
+    this.name = "ZoteroTimeBudgetError";
+  }
+}
+
+// Zotero may ask clients to slow down: a `Backoff` header (seconds) on any response means "pause
+// before the next request", and a 429 or 503 carries `Retry-After`. Both are honoured here while the
+// wait fits within the deadline; past it, ZoteroTimeBudgetError is thrown so the caller can hand the
+// reading to the worker instead.
+let backoffUntil = 0;
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+const headerSeconds = (r, name) => {
+  const n = Number(r.headers.get(name));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+async function zoteroFetch(url, init, deadline = Infinity) {
+  for (let attempt = 0; ; attempt++) {
+    const wait = backoffUntil - Date.now();
+    if (wait > 0) {
+      if (Date.now() + wait >= deadline) throw new ZoteroTimeBudgetError(`Zotero asked for a ${Math.ceil(wait / 1000)} s pause, past this request's time budget`);
+      await sleep(wait);
+    }
+    const left = deadline - Date.now();
+    if (left <= 0) throw new ZoteroTimeBudgetError();
+    let r;
+    try {
+      r = await fetch(url, Number.isFinite(left) ? { ...init, signal: AbortSignal.timeout(left) } : init);
+    } catch (err) {
+      if (err?.name === "TimeoutError" || err?.name === "AbortError") throw new ZoteroTimeBudgetError();
+      throw err;
+    }
+    const backoff = headerSeconds(r, "Backoff");
+    if (backoff) backoffUntil = Math.max(backoffUntil, Date.now() + backoff * 1000);
+    if ((r.status === 429 || r.status === 503) && attempt < 3) {
+      const retryAfter = headerSeconds(r, "Retry-After") || backoff || 2 * (attempt + 1);
+      backoffUntil = Math.max(backoffUntil, Date.now() + retryAfter * 1000);
+      continue;
+    }
+    return r;
+  }
+}
+
+// Pages through every item a listing returns (8 pages at a time). `libraryVersion` is the one the
+// first page reports: a change landing while later pages are read is then read again next time.
+async function fetchAllPages(urlBase, headers, deadline) {
+  const first = await zoteroFetch(`${urlBase}&limit=100&start=0`, { headers }, deadline);
+  if (!first.ok) throw new Error(`Zotero API error (HTTP ${first.status})`);
+  const total = Number(first.headers.get("Total-Results") || 0);
+  const libraryVersion = Number(first.headers.get("Last-Modified-Version") || 0);
+  const items = await first.json();
+  const starts = [];
+  for (let start = 100; start < total; start += 100) starts.push(start);
+  for (let i = 0; i < starts.length; i += 8) {
+    const pages = await Promise.all(
+      starts.slice(i, i + 8).map(async (start) => {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const r = await zoteroFetch(`${urlBase}&limit=100&start=${start}`, { headers }, deadline);
+          if (r.ok) return r.json();
+          if (Date.now() + 800 * (attempt + 1) >= deadline) throw new ZoteroTimeBudgetError();
+          await sleep(800 * (attempt + 1));
+        }
+        throw new Error(`Zotero API page ${start} failed`);
+      })
+    );
+    for (const page of pages) if (Array.isArray(page)) items.push(...page);
+  }
+  return { items, libraryVersion };
+}
+
+/** Adds a PDF attachment to a `pdfByParent` map; one whose file is uploaded (it has an md5) wins. */
+function addPdf(pdfByParent, parent, a) {
+  const d = a.data || {};
+  if (d.deleted || !isPdfAttachment(d)) return;
+  const prev = pdfByParent.get(parent);
+  if (!prev || (!prev.md5 && d.md5)) pdfByParent.set(parent, { key: a.key, md5: d.md5 || null, filename: d.filename || null });
+}
+
+/**
+ * The owner's library: top level items, and for each the PDF attachment to use (if any). With
+ * `sinceVersion` > 0 only what changed after that library version is read (Zotero's `since=`), so
+ * `topItems` holds the changed items only and `pdfByParent` may name parents that are not among them
+ * (a PDF added to an older item). Without it, the whole library.
+ *
+ * `libraryVersion` is the lower of the two listings' versions: the two requests run in parallel, and a
+ * change that lands between them is in one listing only. Recording the higher one as the watermark
+ * would skip that change for good; the lower one means it is read again next time.
+ */
+export async function fetchZoteroLibrary({ apiKey, userId, sinceVersion = 0, deadline = Infinity }) {
+  const headers = headersFor(apiKey);
+  const base = `${zoteroBase()}/users/${userId}`;
+  const since = sinceVersion > 0 ? `&since=${Math.trunc(sinceVersion)}` : "";
+  const [top, att] = await Promise.all([
+    fetchAllPages(`${base}/items/top?itemType=-note${since}`, headers, deadline),
+    fetchAllPages(`${base}/items?itemType=attachment${since}`, headers, deadline),
+  ]);
+
+  const pdfByParent = new Map();
+  for (const a of att.items) if (a?.data?.parentItem) addPdf(pdfByParent, a.data.parentItem, a);
+  const topItems = top.items.filter((it) => it?.data && !it.data.deleted && it.data.itemType !== "attachment" && it.data.itemType !== "note");
+  return { libraryVersion: Math.min(top.libraryVersion, att.libraryVersion), topItems, pdfByParent };
+}
+
+/**
+ * What changed in Zotero since `sinceVersion` (the reading loop's own watermark,
+ * meta.zotero_annotation_state): the number of annotations and notes changed or trashed (one request
+ * with limit=1 that reads Total-Results), and the keys Zotero lists as permanently deleted (`/deleted`
+ * gives keys only, of every kind; the caller keeps those that are known annotations or notes).
+ */
+export async function countReadingChangesSince({ apiKey, userId, sinceVersion, deadline = Infinity }) {
+  const headers = headersFor(apiKey);
+  const base = `${zoteroBase()}/users/${userId}`;
+  const since = Math.trunc(sinceVersion);
+  const [changed, deleted] = await Promise.all([
+    zoteroFetch(`${base}/items?itemType=${encodeURIComponent("annotation || note")}&includeTrashed=1&since=${since}&limit=1`, { headers }, deadline),
+    zoteroFetch(`${base}/deleted?since=${since}`, { headers }, deadline),
+  ]);
+  if (!changed.ok) throw new Error(`Zotero API error (HTTP ${changed.status})`);
+  if (!deleted.ok) throw new Error(`Zotero API error (HTTP ${deleted.status})`);
+  const body = await deleted.json();
+  return {
+    changed: Number(changed.headers.get("Total-Results") || 0),
+    deletedKeys: Array.isArray(body?.items) ? body.items.map(String) : [],
+  };
+}
+
+/** The read-depth override on a Zotero item's tags (the deepest wins), as literature-search reads it. */
+export function overrideTagOf(tags) {
+  const present = new Set((tags ?? []).map((t) => String(t?.tag ?? "").trim().toLowerCase()));
+  for (const t of ["#deep", "#skimmed", "#unread"]) if (present.has(t)) return t;
+  return null;
+}
+
+/** Above this many items, one paged listing of every attachment is cheaper than a request per item. */
+export const CHILDREN_REQUEST_LIMIT = 50;
+
+/**
+ * The PDF attachment to use for each of the given items, for items whose attachments are not in a
+ * `since=` delta. Up to CHILDREN_REQUEST_LIMIT items: their children, one request per item. More:
+ * the whole attachment listing, paged (about 20 requests for a library of 2,000 attachments, instead
+ * of one per item). Returns { pdfByParent, via: "children" | "attachments" }.
+ */
+export async function fetchZoteroChildPdfs({ apiKey, userId, itemKeys, deadline = Infinity }) {
+  const headers = headersFor(apiKey);
+  const base = `${zoteroBase()}/users/${userId}`;
+  const keys = [...new Set((itemKeys || []).filter(Boolean))];
+  const pdfByParent = new Map();
+  if (keys.length > CHILDREN_REQUEST_LIMIT) {
+    const wanted = new Set(keys);
+    const { items } = await fetchAllPages(`${base}/items?itemType=attachment`, headers, deadline);
+    for (const a of items) if (wanted.has(a?.data?.parentItem)) addPdf(pdfByParent, a.data.parentItem, a);
+    return { pdfByParent, via: "attachments" };
+  }
+  for (let i = 0; i < keys.length; i += 8) {
+    await Promise.all(
+      keys.slice(i, i + 8).map(async (key) => {
+        const r = await zoteroFetch(`${base}/items/${encodeURIComponent(key)}/children`, { headers }, deadline);
+        if (!r.ok) throw new Error(`Zotero API error (HTTP ${r.status})`);
+        const children = await r.json();
+        for (const c of Array.isArray(children) ? children : []) addPdf(pdfByParent, key, c);
+      })
+    );
+  }
+  return { pdfByParent, via: "children" };
+}

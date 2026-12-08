@@ -1,0 +1,345 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { FindItButtons, ZoteroOrFindIt } from "../FindItLinks";
+import { notesPlain } from "../../utils/notesText";
+import { PRIORITIES, PRIORITY_LABELS, themeProgress, type QueueItem } from "../../utils/projectModel";
+import { setProjectNav } from "../../utils/projectNav";
+import { copyText, AvailChip, ListNotes, StatusSelect, shortLabel, sourceLink, workOf } from "./parts";
+import { PriorityChip } from "./PriorityChip";
+import type { ProjectCtx } from "./ctx";
+import type { Priority, ProjectTheme } from "../../utils/projectTypes";
+import { HighlightableAbstract } from "../HighlightableAbstract";
+
+interface Section {
+  id: string;
+  title: string;
+  code?: string;
+  theme?: ProjectTheme;
+  priority?: Priority;
+  items: QueueItem[];
+}
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).trimEnd()}...` : s);
+
+const ThemeBar: React.FC<{ ctx: ProjectCtx; themeId: string }> = ({ ctx, themeId }) => {
+  const p = themeProgress(ctx.seed, ctx.state, ctx.links, themeId, ctx.listStatuses);
+  return (
+    <div className="proj-bar-wrap">
+      <div className="proj-bar" aria-hidden="true">
+        {(["full", "skim", "cite"] as const).map((k) => (
+          <span key={k} className={`proj-seg proj-seg-${k}`} style={{ flexGrow: p.byPriority[k].total || 0 }}>
+            <i style={{ width: `${p.byPriority[k].total ? (100 * p.byPriority[k].done) / p.byPriority[k].total : 0}%` }} />
+          </span>
+        ))}
+      </div>
+      <span className="proj-faint">
+        {p.byPriority.full.done} of {p.byPriority.full.total} read in full done
+      </span>
+    </div>
+  );
+};
+
+const Summary: React.FC<{ text: string }> = ({ text }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <p className={`proj-summary ${open ? "open" : ""}`}>
+      {text}{" "}
+      <button className="proj-linkbtn" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? "less" : "more"}
+      </button>
+    </p>
+  );
+};
+
+const Row: React.FC<{ ctx: ProjectCtx; item: QueueItem; showTheme: boolean; rankNum?: number }> = ({ ctx, item, showTheme, rankNum }) => {
+  const [open, setOpen] = useState(false);
+  const { entry: e, link } = item;
+  const { store } = ctx;
+  const notes = store.notesFor(e.id);
+  const src = sourceLink(e);
+  const theme = ctx.seed.themes.find((t) => t.id === e.theme);
+  const node = link?.node;
+  const label = shortLabel(e);
+  return (
+    <tr
+      className={`proj-row ${item.status === "done" ? "is-done" : ""} ${item.priority === "aside" ? "is-aside" : ""} ${open ? "is-open" : ""}`}
+      data-entry={e.id}
+      onClick={(ev) => {
+        if ((ev.target as HTMLElement).closest("button, a, select, input, [role=menu]")) return;
+        setOpen(!open);
+      }}
+    >
+      <td className="proj-c-num" data-label="#">
+        {rankNum ?? e.number ?? ""}
+        {e.read_first && <span className="proj-first" title="The list says to read this one first">first</span>}
+      </td>
+      <td className="proj-c-work" data-label="Work">
+        <button className="proj-title" onClick={() => ctx.openRead(e.id)} title="Open in the Read view">
+          {node?.title ?? e.title}
+        </button>
+        <div className="proj-faint">
+          {label}
+          {(node?.venue ?? e.container) ? ` · ${node?.venue ?? e.container}` : ""}
+          {showTheme && theme ? ` · ${theme.code}` : ""}
+        </div>
+        <div className="proj-flags">
+          <AvailChip availability={item.availability} />
+          {e.checks && e.checks.length > 0 && (
+            <span className="proj-flag" title={e.checks.join("\n")}>
+              check
+            </span>
+          )}
+          {e.companions && e.companions.length > 0 && (
+            <span className="proj-flag" title={e.companions.map((c) => c.citation).join("\n")}>
+              +{e.companions.length}
+            </span>
+          )}
+          {node && (
+            <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(node.id)}>
+              Paper page →
+            </button>
+          )}
+        </div>
+      </td>
+      <td className="proj-c-prio" data-label="Priority">
+        <PriorityChip priority={item.priority} listPriority={e.priority} disabled={ctx.locked} onChange={(p) => store.setPriority(e.id, p)} />
+      </td>
+      <td className="proj-c-list" data-label="The list's notes">
+        <ListNotes entry={e} clamp={open ? undefined : 3} />
+        <button className="proj-linkbtn proj-morebtn" aria-expanded={open} aria-label={`${open ? "Less" : "More"} on ${label}`} onClick={() => setOpen(!open)}>
+          {open ? "Less" : "More"}
+        </button>
+        {open && (
+          <div className="proj-expand">
+            {e.reading_hint && <p className="proj-faint">Reading hint: {e.reading_hint}</p>}
+            {e.companions?.map((c) => (
+              <p key={c.citation} className="proj-faint">
+                Read with: {c.citation}
+              </p>
+            ))}
+            {e.checks?.map((c) => (
+              <p key={c} className="proj-check">
+                Check: {c}
+              </p>
+            ))}
+            {node?.abstract && (
+              <>
+                <h5>Abstract</h5>
+                <HighlightableAbstract paperId={node.id} text={node.abstract} />
+              </>
+            )}
+          </div>
+        )}
+      </td>
+      <td className="proj-c-status" data-label="Status">
+        <StatusSelect value={item.status} disabled={ctx.locked} label={label} onChange={(s) => store.setStatus(e.id, s)} />
+      </td>
+      <td className="proj-c-notes" data-label="My notes">
+        <button className={`proj-notesbtn ${notes ? "has" : ""}`} onClick={() => ctx.openRead(e.id, true)} aria-label={`${notes ? "Open" : "Add"} notes on ${label}`}>
+          {notes ? `✎ ${clip(notesPlain(notes), 120)}` : "Add notes"}
+        </button>
+        {store.failedIds.includes(e.id) && <span className="proj-flag proj-flag-bad">Not saved</span>}
+      </td>
+      <td className="proj-c-src" data-label="Source">
+        {node?.zotero_item_key ? (
+          <ZoteroOrFindIt work={node} />
+        ) : node ? (
+          <div className="link-row">
+            {src && !(src.label === "DOI" && node.doi) && (
+              <a className="ext-link" href={src.href} target="_blank" rel="noreferrer">
+                {src.label}
+              </a>
+            )}
+            <FindItButtons work={node} />
+          </div>
+        ) : (
+          // Not in the store: always the find links (DiscoverEd, and the DOI or a Google search),
+          // plus the list's own arXiv id or link when it has one.
+          <div className="link-row">
+            {src && src.label !== "DOI" && (
+              <a className="ext-link" href={src.href} target="_blank" rel="noreferrer">
+                {src.label}
+              </a>
+            )}
+            <FindItButtons work={workOf(e)} />
+          </div>
+        )}
+      </td>
+    </tr>
+  );
+};
+
+const OrphanNotes: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
+  const orphans = [...ctx.store.rows.values()].filter((r) => !ctx.entries.has(r.entry_id) && r.notes);
+  if (orphans.length === 0) return null;
+  const text = orphans.map((r) => `${r.entry_id}\n${r.notes}`).join("\n\n");
+  return (
+    <details className="proj-foot">
+      <summary>
+        {orphans.length} {orphans.length === 1 ? "note belongs" : "notes belong"} to works no longer in this list
+      </summary>
+      <button className="tab-btn" onClick={() => void copyText(text)}>
+        Copy these notes
+      </button>
+      {orphans.map((r) => (
+        <div key={r.entry_id} className="proj-orphan">
+          <b>{r.entry_id}</b>
+          <pre>{r.notes}</pre>
+        </div>
+      ))}
+    </details>
+  );
+};
+
+export const ProjectTable: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
+  const { seed, nav } = ctx;
+  const sections = useMemo<Section[]>(() => {
+    if (nav.order === "ranked") {
+      return [{ id: "ranked", title: "Priority-ranked reading order", items: ctx.queue }];
+    }
+    if (nav.order === "deepest") {
+      return PRIORITIES.map((p) => ({ id: `p-${p}`, title: PRIORITY_LABELS[p], priority: p, items: ctx.queue.filter((q) => q.priority === p) })).filter((s) => s.items.length > 0 || ctx.queue.length === 0);
+    }
+    return seed.themes
+      .filter((t) => !ctx.section || t.id === ctx.section)
+      .map((t) => ({ id: t.id, title: t.title, code: t.code, theme: t, items: ctx.queue.filter((q) => q.entry.theme === t.id) }));
+  }, [seed, ctx.queue, ctx.section, nav.order]);
+
+  // Back from the Read view ("t"): scroll to the work that was open.
+  useEffect(() => {
+    if (!nav.scrollTo) return;
+    const el = document.querySelector(`[data-entry="${CSS.escape(nav.scrollTo)}"]`);
+    if (el) el.scrollIntoView({ block: "center" });
+    setProjectNav({ scrollTo: null });
+  }, [nav.scrollTo]);
+
+  const isCollapsed = (id: string) => nav.collapsed[id] ?? (id === "set-aside" && !ctx.section);
+  const jump = (id: string) => {
+    if (isCollapsed(id)) setProjectNav({ collapsed: { ...nav.collapsed, [id]: false } });
+    requestAnimationFrame(() => document.getElementById(`proj-sec-${id}`)?.scrollIntoView({ block: "start" }));
+  };
+
+  if (ctx.queue.length === 0)
+    return (
+      <div className="proj-empty">
+        <p>No works match these filters.</p>
+      </div>
+    );
+
+  return (
+    <div className="proj-table-view">
+      {sections.length > 1 && <nav className="proj-jump" aria-label="Jump to">
+        {sections.map((s) => (
+          <button key={s.id} className="proj-linkbtn" onClick={() => jump(s.id)}>
+            {s.code ?? s.title} <span className="proj-faint">{s.items.length}</span>
+          </button>
+        ))}
+      </nav>}
+      {sections.map((s) => {
+        const collapsed = isCollapsed(s.id);
+        const total = s.theme ? seed.entries.filter((e) => e.theme === s.theme!.id).length : s.items.length;
+        let lastPriority: Priority | null = null;
+        let lastGroup: string | undefined;
+        return (
+          <section key={s.id} id={`proj-sec-${s.id}`} className="proj-section">
+            <header className="proj-sec-head">
+              <button className="proj-collapse" aria-expanded={!collapsed} onClick={() => setProjectNav({ collapsed: { ...nav.collapsed, [s.id]: !collapsed } })}>
+                <span aria-hidden="true">{collapsed ? "▸" : "▾"}</span>
+                <h3>
+                  {s.code && s.code !== s.title ? `${s.code} · ` : ""}
+                  {s.title}
+                </h3>
+              </button>
+              <span className="proj-faint">
+                {s.items.length === total ? total : `${s.items.length} of ${total}`} {total === 1 ? "work" : "works"}
+              </span>
+              {s.theme && <ThemeBar ctx={ctx} themeId={s.theme.id} />}
+            </header>
+            {!collapsed && s.theme && <Summary text={s.theme.summary} />}
+            {!collapsed && s.items.length === 0 && <p className="proj-faint proj-none">No works</p>}
+            {!collapsed && s.items.length > 0 && (
+              <div className="proj-table-wrap">
+                <table className="proj-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Work</th>
+                      <th>Priority</th>
+                      <th>The list's notes</th>
+                      <th>Status</th>
+                      <th>My notes</th>
+                      <th>Source</th>
+                    </tr>
+                  </thead>
+                  {s.items.map((it, idx) => {
+                    const subs: React.ReactNode[] = [];
+                    if ((nav.order === "list" || nav.order === "ranked") && it.priority !== lastPriority) {
+                      lastPriority = it.priority;
+                      lastGroup = undefined;
+                      const count = s.items.filter((x) => x.priority === it.priority).length;
+                      subs.push(
+                        <tr key={`p-${it.priority}`} className="proj-sub">
+                          <th colSpan={7}>
+                            {PRIORITY_LABELS[it.priority]} ({count})
+                            {s.theme?.priority_notes[it.priority] && <span className="proj-faint"> · {s.theme.priority_notes[it.priority]}</span>}
+                          </th>
+                        </tr>
+                      );
+                    }
+                    const group = it.entry.group && it.priority === "full" ? it.entry.group : undefined;
+                    if (nav.order === "list" && s.theme?.groups && group && group !== lastGroup) {
+                      lastGroup = group;
+                      subs.push(
+                        <tr key={`g-${group}`} className="proj-sub proj-sub-group">
+                          <th colSpan={7}>{s.theme.groups.find((g) => g.id === group)?.title ?? group}</th>
+                        </tr>
+                      );
+                    }
+                    return (
+                      <tbody key={it.entry.id} className="proj-rowgroup">
+                        {subs}
+                        <Row ctx={ctx} item={it} showTheme={nav.order !== "list"} rankNum={nav.order === "ranked" ? idx + 1 : undefined} />
+                      </tbody>
+                    );
+                  })}
+                </table>
+              </div>
+            )}
+          </section>
+        );
+      })}
+      <TaggedElsewhere ctx={ctx} />
+      <OrphanNotes ctx={ctx} />
+    </div>
+  );
+};
+
+/** Works tagged with the project on the plain reading list that the project does not hold. */
+const TaggedElsewhere: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
+  const tag = ctx.seed.reading_list_tag;
+  const inProject = new Set([...ctx.links.values()].map((l) => l.node.id));
+  const extra = ctx.list.items.filter((it) => it.projects.includes(tag) && !inProject.has(it.item_id));
+  if (extra.length === 0) return null;
+  return (
+    <details className="proj-foot">
+      <summary>
+        {extra.length} {extra.length === 1 ? "work is" : "works are"} tagged {tag} on the reading list but {extra.length === 1 ? "is" : "are"} not in this project
+      </summary>
+      <ul>
+        {extra.map((it) => {
+          const n = ctx.nodes.get(it.item_id);
+          return (
+            <li key={it.item_id}>
+              {n ? (
+                <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(it.item_id)}>
+                  {n.title}
+                </button>
+              ) : (
+                it.item_id
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+};

@@ -1,0 +1,516 @@
+// `lit zotero push-highlights`: copy the highlights the owner makes on abstracts in the viewer (table
+// abstract_highlights, written by literature-review's /api/abstract-highlights) into Zotero, as real
+// highlight annotations on each paper's PDF, so that they travel with Zotero's own annotations (the
+// Obsidian import, Zotero's exports, `lit zotero sync`).
+//
+// For each highlight changed since it was last pushed (updated_at later than zotero_synced_at):
+//   1. find the paper's PDF attachment (papers.jsonl, else the screening log: zotero_pdf_key); none, or
+//      one marked as a different work, leaves the highlight as `no_pdf` / `wrong_pdf` and it is tried
+//      again on the next run;
+//   2. get the PDF (Zotero Desktop's local copy, else Zotero's cloud storage) and find the quote in it
+//      with python/locate_quotes.py (word by word, nearest the abstract's page first). A quote that is
+//      not there is `not_found` and is not tried again until the highlight changes;
+//   3. create the annotation (tag LIT_TAG) or update the one made before, with Zotero's colour, the
+//      comment and the position; a highlight removed in the viewer (deleted_at, kept as a tombstone
+//      while it has a Zotero key) is deleted from Zotero and then from the table.
+// What Zotero answers is written back with compare and set on updated_at, so an edit made in the
+// viewer while this runs stays pending for the next run.
+//
+// Zotero is not read back into abstract_highlights: an annotation changed in Zotero is reported as
+// `changed_in_zotero` (HTTP 412) and left alone. Writing needs a Zotero key with write access; with a
+// read-only key the run stops at the first write and reports `no_write_access`.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { PATHS, loadEnv } from "./config.ts";
+import { readJsonl } from "./store.ts";
+import { hasWrongPdf, type Paper, type ScreeningDecision } from "./schema.ts";
+import { downloadZoteroPdf, getZoteroHeaders, resolveZoteroUserId, zoteroApiBase } from "./zotero.ts";
+import { findLocalZoteroPdf } from "./zoteroIngest.ts";
+import { LIT_ABSTRACT_TAG, abstractPageIndex } from "./zoteroReading.ts";
+import { openDb, type SqlValue } from "./db.ts";
+
+/** Tag on every annotation this command makes, so they can be told apart in Zotero. */
+export const LIT_TAG = LIT_ABSTRACT_TAG;
+
+/** Zotero 7's hex for each colour class, as the viewer offers them. */
+export const ZOTERO_HEX: Record<string, string> = {
+  yellow: "#ffd400",
+  red: "#ff6666",
+  green: "#5fb236",
+  blue: "#2ea8e5",
+  purple: "#a28ae5",
+  magenta: "#e56eee",
+  orange: "#f19837",
+  grey: "#aaaaaa",
+};
+
+export type ZoteroStatus = "synced" | "no_pdf" | "wrong_pdf" | "pdf_unavailable" | "not_found" | "changed_in_zotero" | "failed";
+
+export interface HighlightRow {
+  id: string;
+  paper_id: string;
+  start: number;
+  end: number;
+  quote: string;
+  colour: string;
+  comment: string | null;
+  updated_at: string;
+  deleted_at: string | null;
+  zotero_key: string | null;
+  zotero_version: number | null;
+  zotero_status: string | null;
+  zotero_synced_at: string | null;
+  /** The JSON position last written to Zotero, so an unchanged range is not searched for again. */
+  zotero_position: string | null;
+  zotero_pdf_key: string | null;
+  zotero_attempted_at: string | null;
+}
+
+export interface Located {
+  id: string;
+  found: boolean;
+  reason?: string;
+  page_index?: number;
+  page_label?: string;
+  rects?: number[][];
+  sort_index?: string;
+  score?: number;
+}
+
+/** Columns the CLI adds to the viewer's table (it may also be the first to create it). */
+export const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS abstract_highlights (
+  id         TEXT PRIMARY KEY,
+  paper_id   TEXT NOT NULL,
+  start      INTEGER NOT NULL,
+  "end"      INTEGER NOT NULL,
+  quote      TEXT NOT NULL,
+  colour     TEXT NOT NULL,
+  comment    TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`;
+export const SYNC_COLUMNS: Array<[string, string]> = [
+  ["deleted_at", "TEXT"],
+  ["zotero_key", "TEXT"],
+  ["zotero_version", "INTEGER"],
+  ["zotero_status", "TEXT"],
+  ["zotero_synced_at", "TEXT"],
+  ["zotero_position", "TEXT"],
+  ["zotero_pdf_key", "TEXT"],
+  ["zotero_attempted_at", "TEXT"],
+];
+
+/** True when the row has something to push: a tombstone, or a change since the last push. */
+export function needsPush(r: Pick<HighlightRow, "deleted_at" | "updated_at" | "zotero_synced_at">): boolean {
+  if (r.deleted_at) return true;
+  return !r.zotero_synced_at || r.updated_at > r.zotero_synced_at;
+}
+
+/** The Zotero item for a located highlight (a new one, or the fields of an update). */
+export function annotationItem(r: Pick<HighlightRow, "quote" | "colour" | "comment">, loc: Located, pdfKey: string): Record<string, unknown> {
+  return {
+    itemType: "annotation",
+    parentItem: pdfKey,
+    annotationType: "highlight",
+    annotationText: r.quote.replace(/\s+/g, " ").trim(),
+    annotationComment: r.comment ?? "",
+    annotationColor: ZOTERO_HEX[r.colour] ?? ZOTERO_HEX.yellow,
+    annotationPageLabel: loc.page_label ?? String((loc.page_index ?? 0) + 1),
+    annotationSortIndex: loc.sort_index,
+    annotationPosition: positionOf(loc),
+    tags: [{ tag: LIT_TAG }],
+  };
+}
+
+export function positionOf(loc: Located): string {
+  return JSON.stringify({ pageIndex: loc.page_index ?? 0, rects: loc.rects ?? [] });
+}
+
+/** Paper or screening record id -> its PDF attachment key, and whether that PDF is marked as another work. */
+export function pdfKeys(papers: Paper[], screening: ScreeningDecision[]): Map<string, { key: string; wrong: boolean; paper?: Paper }> {
+  const m = new Map<string, { key: string; wrong: boolean; paper?: Paper }>();
+  for (const s of screening) if (s.zotero_pdf_key) m.set(s.id, { key: s.zotero_pdf_key, wrong: false });
+  for (const p of papers) if (p.zotero_pdf_key) m.set(p.id, { key: p.zotero_pdf_key, wrong: hasWrongPdf(p), paper: p });
+  return m;
+}
+
+export interface PushResult {
+  checked: number;
+  created: number;
+  updated: number;
+  deleted: number;
+  /** Highlights left as they are, by reason. */
+  skipped: Partial<Record<ZoteroStatus | "no_write_access", number>>;
+  /** Set when the Zotero key cannot write: nothing more was tried. */
+  stopped?: string;
+  /** Highlights left for the next run by --time-budget-min. */
+  out_of_time?: number;
+  details: Array<{ id: string; paper_id: string; outcome: string; page?: string }>;
+}
+
+interface PushOptions {
+  dryRun?: boolean;
+  paper?: string;
+  /** Start no new paper after this many minutes (what is left waits for the next run). */
+  timeBudgetMin?: number;
+}
+
+const LOCATOR = () => {
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const monorepoPath = path.resolve(dir, "../../../python/locate_quotes.py");
+  if (fs.existsSync(monorepoPath)) return monorepoPath;
+  const pkgPath = path.resolve(dir, "../python/locate_quotes.py");
+  if (fs.existsSync(pkgPath)) return pkgPath;
+  return monorepoPath;
+};
+
+function locate(pdf: string, quotes: Array<{ id: string; quote: string; near_page: number; occurrence: number }>): Located[] {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lit-locate-"));
+  try {
+    const req = path.join(dir, "request.json");
+    fs.writeFileSync(req, JSON.stringify({ pdf, quotes }), "utf8");
+    // LIT_QUOTE_LOCATOR replaces the script (tests use a stub that needs no Python).
+    const custom = process.env.LIT_QUOTE_LOCATOR?.trim().split(/\s+/);
+    const [cmd, ...args] = custom?.length ? [...custom, req] : ["uv", "run", "--quiet", LOCATOR(), req];
+    const res = spawnSync(cmd, args, { encoding: "utf8", timeout: 5 * 60_000, maxBuffer: 64 * 1024 * 1024 });
+    if (res.status !== 0) throw new Error(`locate_quotes.py failed: ${(res.stderr || res.error?.message || "").slice(-400)}`);
+    return JSON.parse(res.stdout) as Located[];
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+class NoWriteAccess extends Error {}
+
+async function zoteroWrite(
+  method: "POST" | "PATCH" | "DELETE",
+  url: string,
+  body?: unknown,
+  version?: number | null
+): Promise<{ status: number; json: any; version: number | null }> {
+  const headers: Record<string, string> = { ...getZoteroHeaders(), "Content-Type": "application/json" };
+  if (version !== undefined && version !== null) headers["If-Unmodified-Since-Version"] = String(version);
+  if (method === "POST") headers["Zotero-Write-Token"] = cryptoToken();
+  let res: Response | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
+    if (res.status !== 429 && res.status < 500) break;
+    await new Promise((r) => setTimeout(r, Number(res!.headers.get("Retry-After") || "2") * 1000));
+  }
+  if (!res) throw new Error("No answer from Zotero");
+  if (res.status === 403) throw new NoWriteAccess("The Zotero API key cannot write to the library (HTTP 403). Give it write access at https://www.zotero.org/settings/keys.");
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  const v = Number(res.headers.get("Last-Modified-Version"));
+  return { status: res.status, json, version: Number.isFinite(v) && v > 0 ? v : null };
+}
+
+function cryptoToken(): string {
+  return Array.from({ length: 32 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+}
+
+/** Which occurrence of `quote` in `abstract` the range [start, end) is, counting from 0 (0 when unknown). */
+export function occurrenceOf(abstract: string | undefined | null, quote: string, start: number): number {
+  if (!abstract || abstract.slice(start, start + quote.length) !== quote) return 0;
+  let n = 0;
+  for (let i = abstract.indexOf(quote); i !== -1 && i < start; i = abstract.indexOf(quote, i + quote.length)) n++;
+  return n;
+}
+
+/** Hours a highlight whose PDF could not be had waits before it is tried again. */
+export const RETRY_UNAVAILABLE_HOURS = 24;
+
+export async function runPushHighlights(opts: PushOptions = {}): Promise<PushResult> {
+  const result: PushResult = { checked: 0, created: 0, updated: 0, deleted: 0, skipped: {}, details: [] };
+  const started = Date.now();
+  const skip = (r: HighlightRow, outcome: ZoteroStatus | "no_write_access", detail?: string) => {
+    result.skipped[outcome] = (result.skipped[outcome] ?? 0) + 1;
+    result.details.push({ id: r.id, paper_id: r.paper_id, outcome: detail ? `${outcome}: ${detail}` : outcome });
+  };
+  const db = openDb();
+  await db.execute(CREATE_TABLE);
+  const cols = new Set((await db.execute("PRAGMA table_info(abstract_highlights)")).rows.map((r) => String(r[1])));
+  for (const [name, type] of SYNC_COLUMNS) {
+    if (cols.has(name)) continue;
+    try {
+      await db.execute(`ALTER TABLE abstract_highlights ADD COLUMN ${name} ${type}`);
+    } catch (err) {
+      // The viewer may have added it a moment ago.
+      if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    }
+  }
+
+  const res = await db.execute(
+    `SELECT id, paper_id, start, "end", quote, colour, comment, updated_at, deleted_at, zotero_key, zotero_version,
+            zotero_status, zotero_synced_at, zotero_position, zotero_pdf_key, zotero_attempted_at
+       FROM abstract_highlights ORDER BY paper_id, start`
+  );
+  const rows: HighlightRow[] = res.rows.map((v) => Object.fromEntries(res.columns.map((c, i) => [c, v[i]])) as unknown as HighlightRow);
+  const papers = readJsonl<Paper>(PATHS.papersJsonl);
+  const screening = readJsonl<ScreeningDecision>(PATHS.screeningLogJsonl);
+  const keys = pdfKeys(papers, screening);
+  const abstracts = new Map<string, string>();
+  for (const s of screening) if (s.abstract) abstracts.set(s.id, s.abstract);
+  for (const p of papers) if (p.abstract) abstracts.set(p.id, p.abstract);
+  const now = Date.now();
+  const waiting = (r: HighlightRow) =>
+    r.zotero_status === "pdf_unavailable" && r.zotero_attempted_at && now - Date.parse(r.zotero_attempted_at) < RETRY_UNAVAILABLE_HOURS * 3600_000;
+  // Changed since the last push, removed, or on a PDF the paper no longer has.
+  const todo = rows.filter(
+    (r) =>
+      (!opts.paper || r.paper_id === opts.paper) &&
+      (needsPush(r) || Boolean(r.zotero_key && r.zotero_pdf_key && keys.get(r.paper_id)?.key !== r.zotero_pdf_key)) &&
+      // A PDF that could not be had is tried again once a day, or at once after an edit.
+      !(waiting(r) && !r.deleted_at && r.updated_at <= (r.zotero_attempted_at ?? ""))
+  );
+  result.checked = todo.length;
+  if (!todo.length) return result;
+
+  const who = await resolveZoteroUserId();
+  const access = who.access as { user?: { write?: boolean } } | undefined;
+  if (access?.user && access.user.write === false) {
+    result.stopped = "The Zotero API key cannot write to the library. Give it write access at https://www.zotero.org/settings/keys.";
+    result.skipped.no_write_access = todo.length;
+    return result;
+  }
+  const base = `${zoteroApiBase()}/users/${who.userId}`;
+  const { zoteroDataDir } = loadEnv();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lit-highlights-"));
+  const stamp = new Date().toISOString();
+
+  /** What Zotero now holds is always kept; status and "pushed" only while the row is as it was read. */
+  const record = async (r: HighlightRow, zotero: Record<string, SqlValue>, status: string | null): Promise<boolean> => {
+    if (opts.dryRun) return true;
+    const names = Object.keys(zotero);
+    if (names.length) await db.execute(`UPDATE abstract_highlights SET ${names.map((n) => `${n} = ?`).join(", ")} WHERE id = ?`, [...names.map((n) => zotero[n]), r.id]);
+    const out = await db.execute(
+      "UPDATE abstract_highlights SET zotero_status = ?, zotero_synced_at = ?, zotero_attempted_at = ? WHERE id = ? AND updated_at = ? AND deleted_at IS NULL",
+      [status, r.updated_at, stamp, r.id, r.updated_at]
+    );
+    return out.affected > 0;
+  };
+  /** A status that does not count as pushed: tried again on a later run. */
+  const note = async (r: HighlightRow, status: ZoteroStatus) => {
+    if (!opts.dryRun) await db.execute("UPDATE abstract_highlights SET zotero_status = ?, zotero_attempted_at = ? WHERE id = ?", [status, stamp, r.id]);
+  };
+
+  /** Annotations this command made before on a PDF, by text: found again instead of made twice. */
+  const ours = new Map<string, Map<string, Array<{ key: string; version: number }>>>();
+  const madeBefore = async (pdfKey: string) => {
+    if (!ours.has(pdfKey)) {
+      const m = new Map<string, Array<{ key: string; version: number }>>();
+      const got = await fetch(`${base}/items/${pdfKey}/children?itemType=annotation&tag=${encodeURIComponent(LIT_TAG)}&limit=100`, { headers: getZoteroHeaders() });
+      if (got.ok) {
+        for (const it of (await got.json()) as Array<{ key: string; version: number; data: { annotationText?: string } }>) {
+          const t = (it.data.annotationText ?? "").replace(/\s+/g, " ").trim();
+          m.set(t, [...(m.get(t) ?? []), { key: it.key, version: it.version }]);
+        }
+      }
+      ours.set(pdfKey, m);
+    }
+    return ours.get(pdfKey)!;
+  };
+  const claimed = new Set(rows.map((r) => r.zotero_key).filter(Boolean) as string[]);
+
+  try {
+    // Removals first: they need no PDF.
+    for (const r of todo.filter((x) => x.deleted_at)) {
+      if (opts.dryRun) {
+        result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "would_delete" });
+        continue;
+      }
+      if (r.zotero_key) {
+        let out = await zoteroWrite("DELETE", `${base}/items/${r.zotero_key}`, undefined, r.zotero_version);
+        if (out.status === 412 || out.status === 428) {
+          // Changed in Zotero since: it was removed in the viewer, so remove it anyway at its current version.
+          const cur = await fetch(`${base}/items/${r.zotero_key}`, { headers: getZoteroHeaders() });
+          const v = Number(cur.headers.get("Last-Modified-Version"));
+          out = cur.ok ? await zoteroWrite("DELETE", `${base}/items/${r.zotero_key}`, undefined, v) : { status: cur.status, json: null, version: null };
+        }
+        if (out.status !== 204 && out.status !== 404) {
+          skip(r, "failed", `delete answered HTTP ${out.status}`);
+          continue;
+        }
+      }
+      // Only while it is still the tombstone that was read: brought back in the meantime, it keeps its
+      // row but loses the annotation just deleted, and is made again on the next run.
+      const gone = await db.execute("DELETE FROM abstract_highlights WHERE id = ? AND updated_at = ? AND deleted_at IS NOT NULL", [r.id, r.updated_at]);
+      if (!gone.affected) await db.execute("UPDATE abstract_highlights SET zotero_key = NULL, zotero_version = NULL, zotero_position = NULL, zotero_pdf_key = NULL, zotero_status = NULL WHERE id = ?", [r.id]);
+      result.deleted++;
+      result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "deleted" });
+    }
+
+    // The rest, one PDF at a time.
+    const byPaper = new Map<string, HighlightRow[]>();
+    for (const r of todo.filter((x) => !x.deleted_at)) byPaper.set(r.paper_id, [...(byPaper.get(r.paper_id) ?? []), r]);
+
+    for (const [paperId, list] of byPaper) {
+      if (opts.timeBudgetMin && Date.now() - started > opts.timeBudgetMin * 60_000) {
+        result.out_of_time = (result.out_of_time ?? 0) + list.length;
+        continue;
+      }
+      try {
+        await pushPaper(paperId, list);
+      } catch (err) {
+        if (err instanceof NoWriteAccess) throw err;
+        // One bad PDF must not hold up the others: record it and go on.
+        const why = err instanceof Error ? err.message : String(err);
+        for (const r of list) {
+          skip(r, "failed", why.slice(0, 200));
+          await note(r, "failed");
+        }
+      }
+    }
+  } catch (err) {
+    if (err instanceof NoWriteAccess) {
+      result.stopped = err.message;
+      result.skipped.no_write_access = (result.skipped.no_write_access ?? 0) + 1;
+      return result;
+    }
+    throw err;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  return result;
+
+  async function pushPaper(paperId: string, list: HighlightRow[]) {
+    const k = keys.get(paperId);
+    if (!k || k.wrong) {
+      // Not counted as pushed: tried again on every run (cheaply: no PDF is read), until there is a PDF.
+      for (const r of list) {
+        skip(r, k ? "wrong_pdf" : "no_pdf");
+        await note(r, k ? "wrong_pdf" : "no_pdf");
+      }
+      return;
+    }
+
+    // A highlight's range never changes once made (only its colour and comment can), so one already in
+    // Zotero on this PDF is only patched, and the PDF is read just for the others.
+    const inZotero = (r: HighlightRow) => Boolean(r.zotero_key && r.zotero_position && r.zotero_pdf_key === k.key);
+    const needLocate = list.filter((r) => !inZotero(r));
+    let located = new Map<string, Located>();
+    let pdfMissing: string | null = null;
+    if (needLocate.length) {
+      let pdf = zoteroDataDir ? findLocalZoteroPdf(k.key, zoteroDataDir) : null;
+      if (!pdf) {
+        const file = path.join(tmp, `${k.key}.pdf`);
+        const got = await downloadZoteroPdf(who.userId, k.key, file);
+        if (got.ok) pdf = file;
+        else pdfMissing = got.reason;
+      }
+      if (pdf) {
+        const md = k.paper?.markdown_path ? safeRead(path.join(PATHS.repoRoot, k.paper.markdown_path)) : null;
+        const near = abstractPageIndex(md, k.paper?.abstract ?? null);
+        const quotes = needLocate.map((r) => ({ id: r.id, quote: r.quote, near_page: near, occurrence: occurrenceOf(abstracts.get(paperId), r.quote, r.start) }));
+        located = new Map(locate(pdf, quotes).map((l) => [l.id, l]));
+      }
+    }
+
+    for (const r of list) {
+      if (inZotero(r)) {
+        const patch = { annotationColor: ZOTERO_HEX[r.colour] ?? ZOTERO_HEX.yellow, annotationComment: r.comment ?? "" };
+        if (opts.dryRun) {
+          result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "would_update" });
+          continue;
+        }
+        let version = r.zotero_version;
+        if (version === null || version === undefined) {
+          const cur = await fetch(`${base}/items/${r.zotero_key}`, { headers: getZoteroHeaders() });
+          version = cur.ok ? Number(cur.headers.get("Last-Modified-Version")) || null : null;
+        }
+        const out = await zoteroWrite("PATCH", `${base}/items/${r.zotero_key}`, patch, version);
+        if (out.status === 204) {
+          result.updated++;
+          result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "updated" });
+          await record(r, { zotero_version: out.version ?? version }, "synced");
+        } else if (out.status === 412) {
+          skip(r, "changed_in_zotero");
+          await record(r, {}, "changed_in_zotero");
+        } else if (out.status === 404) {
+          // Deleted in Zotero: forget it, so the next run finds it in the PDF and makes it again.
+          skip(r, "failed", "deleted in Zotero; made again on the next run");
+          if (!opts.dryRun) await db.execute("UPDATE abstract_highlights SET zotero_key = NULL, zotero_version = NULL, zotero_position = NULL, zotero_status = NULL WHERE id = ?", [r.id]);
+        } else {
+          skip(r, "failed", `update answered HTTP ${out.status}`);
+          if (out.status >= 400 && out.status < 500 && out.status !== 429) await record(r, {}, "failed");
+        }
+        continue;
+      }
+      if (pdfMissing !== null) {
+        skip(r, "pdf_unavailable", pdfMissing);
+        await note(r, "pdf_unavailable");
+        continue;
+      }
+      const loc = located.get(r.id);
+      if (!loc?.found) {
+        skip(r, "not_found", loc?.reason);
+        await record(r, {}, "not_found");
+        continue;
+      }
+      const item = annotationItem(r, loc, k.key);
+      const page = String(item.annotationPageLabel);
+      if (opts.dryRun) {
+        result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "would_create", page });
+        continue;
+      }
+      if (r.zotero_key) {
+        // Made on a PDF the paper no longer has: remove that one, it belongs to the old file.
+        await zoteroWrite("DELETE", `${base}/items/${r.zotero_key}`, undefined, r.zotero_version);
+        await db.execute("UPDATE abstract_highlights SET zotero_key = NULL, zotero_version = NULL, zotero_position = NULL, zotero_pdf_key = NULL WHERE id = ?", [r.id]);
+      }
+      // Made by an earlier run whose answer was lost (a timeout, an edit during that run): take it over.
+      const text = String(item.annotationText);
+      const prior = (await madeBefore(k.key)).get(text)?.find((x) => !claimed.has(x.key));
+      let key: string | null = null;
+      let version: number | null = null;
+      if (prior) {
+        claimed.add(prior.key);
+        const { itemType: _t, parentItem: _p, tags: _g, ...patch } = item;
+        const out = await zoteroWrite("PATCH", `${base}/items/${prior.key}`, patch, prior.version);
+        if (out.status === 204) {
+          key = prior.key;
+          version = out.version;
+        }
+      }
+      if (!key) {
+        const out = await zoteroWrite("POST", `${base}/items`, [item]);
+        const made = out.json?.successful?.["0"];
+        key = typeof made?.key === "string" ? made.key : typeof out.json?.success?.["0"] === "string" ? out.json.success["0"] : null;
+        version = Number(made?.version) || out.version;
+        if (out.status !== 200 || !key) {
+          const why = JSON.stringify(out.json?.failed?.["0"] ?? out.status).slice(0, 200);
+          skip(r, "failed", why);
+          // Zotero refused the item itself: do not read the PDF again until it changes.
+          if (out.status === 200 || (out.status >= 400 && out.status < 500 && out.status !== 429)) await record(r, {}, "failed");
+          continue;
+        }
+        claimed.add(key);
+      }
+      result.created++;
+      result.details.push({ id: r.id, paper_id: r.paper_id, outcome: prior && key === prior.key ? "found_again" : "created", page });
+      const kept = await record(r, { zotero_key: key, zotero_version: version, zotero_position: positionOf(loc), zotero_pdf_key: k.key }, "synced");
+      if (!kept) {
+        // Edited in the viewer while this ran: the key is kept and the edit goes on the next run.
+        // Removed in the meantime (gone, or a tombstone): it must not stay in Zotero.
+        const now = await db.execute("SELECT deleted_at FROM abstract_highlights WHERE id = ?", [r.id]);
+        if (!now.rows.length) await zoteroWrite("DELETE", `${base}/items/${key}`, undefined, version);
+      }
+    }
+  }
+}
+
+function safeRead(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}

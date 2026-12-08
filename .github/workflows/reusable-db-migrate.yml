@@ -1,0 +1,86 @@
+name: Reusable Database Migrate & Verify
+
+on:
+  workflow_call:
+    inputs:
+      workbench_ref:
+        description: "Git ref of ssfgreen/literature-workbench to run"
+        required: false
+        type: string
+        default: "main"
+      run_migrate_works:
+        description: "Also run numbered migrations and backfill/verify unified works table"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: corpus-writer
+  cancel-in-progress: false
+
+env:
+  TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+  TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout corpus repository
+        uses: actions/checkout@v4
+        with:
+          path: corpus
+          ref: main
+          token: ${{ secrets.LIT_REVIEW_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Checkout literature-workbench
+        uses: actions/checkout@v4
+        with:
+          repository: ssfgreen/literature-workbench
+          ref: ${{ inputs.workbench_ref || 'main' }}
+          path: workbench
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install CLI dependencies
+        working-directory: workbench
+        run: npm ci --workspace=packages/cli --no-audit --no-fund
+
+      - name: Run database schema migration
+        working-directory: corpus
+        run: node --no-warnings ../workbench/packages/cli/src/index.ts db migrate
+
+      - name: Pull latest remote base snapshot
+        working-directory: corpus
+        run: node --no-warnings ../workbench/packages/cli/src/index.ts db pull
+
+      - name: Push candidate_links & paper_keywords into Turso
+        working-directory: corpus
+        run: node --no-warnings ../workbench/packages/cli/src/index.ts db push
+
+      - name: Verify lossless candidate_links parity
+        working-directory: corpus
+        run: node --no-warnings ../workbench/packages/cli/src/index.ts db verify-candidate-links
+
+      - name: Run numbered migrations & verify unified works backfill
+        working-directory: corpus
+        env:
+          RUN_MIGRATE_WORKS: ${{ inputs.run_migrate_works }}
+        run: |
+          if [ "$RUN_MIGRATE_WORKS" = "false" ]; then
+            echo "Skipping lit db migrate-works --verify (run_migrate_works=false)."
+            exit 0
+          fi
+          node --no-warnings ../workbench/packages/cli/src/index.ts db migrate-works --verify
+
+      - name: Print final database status
+        working-directory: corpus
+        run: node --no-warnings ../workbench/packages/cli/src/index.ts db status

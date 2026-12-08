@@ -1,0 +1,47 @@
+{
+ "libraryVersion": 110,
+ "add": [
+  {
+   "key": "ANNB0004",
+   "version": 105,
+   "data": {
+    "key": "ANNB0004",
+    "version": 105,
+    "itemType": "annotation",
+    "parentItem": "PDFB0001",
+    "annotationType": "highlight",
+    "annotationText": "I disagree with this",
+    "annotationComment": "Too strong",
+    "annotationColor": "#ff6666",
+    "annotationPageLabel": "4",
+    "annotationSortIndex": "00003|000040|00100",
+    "annotationPosition": "{\"pageIndex\": 3, \"rects\": [[100.0, 200.0, 300.0, 212.0]]}",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-02-01T00:00:00Z",
+    "dateModified": "2025-02-01T00:00:00Z"
+   }
+  },
+  {
+   "key": "NOTEB002",
+   "version": 108,
+   "data": {
+    "key": "NOTEB002",
+    "version": 108,
+    "itemType": "note",
+    "parentItem": "ITEMBBBB",
+    "note": "<p>My own summary of the method.</p>",
+    "tags": [],
+    "relations": {},
+    "dateAdded": "2025-03-01T00:00:00Z",
+    "dateModified": "2025-03-01T00:00:00Z"
+   }
+  }
+ ],
+ "deleted": {
+  "ANNA0002": 106
+ },
+ "trash": [
+  "NOTEA001"
+ ]
+}

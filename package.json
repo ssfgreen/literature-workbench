@@ -1,0 +1,19 @@
+{
+  "name": "literature-workbench",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "Epistemic-provenance literature search CLI, Zotero reading loop, and progressive live Turso/Vercel ancestry viewer.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "npm -w packages/cli run typecheck && npm -w apps/web run typecheck",
+    "test": "npm -w packages/cli run test && npm -w apps/web run test",
+    "build": "npm -w packages/cli run build && npm -w apps/web run build",
+    "lit": "npm -w packages/cli run lit --",
+    "dev": "npm -w apps/web run dev"
+  },
+  "license": "MIT"
+}

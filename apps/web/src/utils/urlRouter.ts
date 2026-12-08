@@ -1,0 +1,199 @@
+import type { SizeBy } from "../components/graph/layout.ts";
+import type { ReadDepth } from "../types.ts";
+import { DEFAULT_AUTHOR_OPTIONS, LINKS_CHOICES, PAPERS_CHOICES, TOP_CHOICES } from "./authorGraph.ts";
+import { filtersFromParams, filtersToParams, type UnifiedFilters } from "./unifiedFilters.ts";
+
+export type Tab = "library" | "graph" | "prisma" | "screen" | "queue" | "reading" | "highlights" | "thesis" | "paper";
+export type TabKey = Tab;
+export type PrismaFilter = "all" | "verified" | "unverified";
+export type GraphView = "papers" | "authors";
+
+export interface UrlState {
+  live: boolean;
+  tab: Tab;
+  paper: string | null;
+  run: string | null;
+  /** The shared filters (every view's sidebar); null in a URL that carries none. */
+  filters: UnifiedFilters | null;
+  depth: Set<ReadDepth>;
+  venues: Set<string>;
+  prismaFilter: PrismaFilter;
+  size: SizeBy;
+  /** Graph: whether held back candidates are hidden. */
+  admittedOnly: boolean;
+  q: string;
+  /** Pipeline stage shown in the graph: works that have reached at least this stage (2 to 7). */
+  stage: number;
+  /** Show only works sitting exactly at that stage. */
+  stageOnly: boolean;
+  /** Graph tab: a graph of papers or of authors. */
+  view: GraphView;
+  /** Authors mode: the selected author and the pair partner (identity ids). */
+  author: string | null;
+  with: string | null;
+  /** Authors shown; null means the device default (150, or 60 on a phone). */
+  atop: number | null;
+  apapers: number;
+  /** Infinity = every link */
+  alinks: number;
+  aminw: number;
+}
+
+export const PHONE_QUERY = "(max-width: 760px)";
+export const isPhoneNow = (): boolean =>
+  typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(PHONE_QUERY).matches;
+export const PHONE_TOP = 60;
+export const defaultTop = (phone: boolean): number => (phone ? PHONE_TOP : DEFAULT_AUTHOR_OPTIONS.topN);
+
+export const DEFAULT_STAGE = 3;
+
+export const VALID_TABS = new Set<Tab>([
+  "library",
+  "graph",
+  "prisma",
+  "screen",
+  "queue",
+  "reading",
+  "highlights",
+  "thesis",
+  "paper",
+]);
+
+export const TAB_LABELS: Record<Tab, string> = {
+  library: "Library",
+  graph: "Graph",
+  prisma: "Searches",
+  screen: "Screening",
+  queue: "Triage",
+  reading: "Reading List",
+  highlights: "Highlights",
+  thesis: "Thesis idea",
+  paper: "Paper",
+};
+
+export const VALID_DEPTHS = new Set<ReadDepth>([
+  "human_read_deep",
+  "human_skimmed",
+  "agent_extracted",
+  "fulltext_unread",
+  "abstract_only",
+]);
+
+function toSearchParams(search?: string | URLSearchParams): URLSearchParams {
+  if (search instanceof URLSearchParams) return search;
+  if (typeof search === "string") return new URLSearchParams(search);
+  return new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+}
+
+export function parseUrlState(search?: string | URLSearchParams): UrlState {
+  const sp = toSearchParams(search);
+  const tabRaw = sp.get("tab") as Tab | null;
+  const tab: Tab = tabRaw && VALID_TABS.has(tabRaw) ? tabRaw : "graph";
+  const depth = new Set<ReadDepth>(
+    (sp.get("depth") || "")
+      .split(",")
+      .filter((x): x is ReadDepth => VALID_DEPTHS.has(x as ReadDepth))
+  );
+  const venues = new Set<string>(
+    (sp.get("venue") || "")
+      .split("|")
+      .map((x) => x.trim())
+      .filter(Boolean)
+  );
+  const pfRaw = sp.get("prisma");
+  const prismaFilter: PrismaFilter = pfRaw === "verified" || pfRaw === "unverified" ? pfRaw : "all";
+  return {
+    live: sp.get("source") !== "static",
+    tab,
+    paper: sp.get("paper") || null,
+    run: sp.get("run") || null,
+    filters: filtersFromParams(sp),
+    depth,
+    venues,
+    prismaFilter,
+    size: sp.get("size") === "global" ? "global" : sp.get("size") === "prox" ? "prox" : "local",
+    admittedOnly: sp.get("held") !== "1",
+    q: sp.get("q") || "",
+    stage: Math.min(7, Math.max(2, Number(sp.get("stage")) || DEFAULT_STAGE)),
+    stageOnly: sp.get("only") === "1",
+    view: sp.get("view") === "authors" ? "authors" : "papers",
+    author: sp.get("author") || null,
+    with: sp.get("author") ? sp.get("with") || null : null,
+    atop: TOP_CHOICES.includes(Number(sp.get("atop"))) ? Number(sp.get("atop")) : null,
+    apapers: PAPERS_CHOICES.includes(Number(sp.get("apapers")))
+      ? Number(sp.get("apapers"))
+      : DEFAULT_AUTHOR_OPTIONS.minPapers,
+    alinks:
+      sp.get("alinks") === "all"
+        ? Infinity
+        : LINKS_CHOICES.includes(Number(sp.get("alinks")))
+          ? Number(sp.get("alinks"))
+          : DEFAULT_AUTHOR_OPTIONS.linksPerAuthor,
+    aminw: Math.min(10, Math.max(1, Math.round(Number(sp.get("aminw")) || DEFAULT_AUTHOR_OPTIONS.minWeight))),
+  };
+}
+
+export const readUrlState = parseUrlState;
+
+/** The numeric author controls replace the history entry instead of pushing one, so they stay out of the nav key. */
+export const navKeyOf = (s: UrlState, opts?: { phone?: boolean }): string =>
+  buildSearchString(
+    {
+      ...s,
+      // Filter changes push a history entry on the graph only; elsewhere they replace the current one.
+      filters: s.tab === "graph" ? s.filters : null,
+      q: "",
+      atop: null,
+      apapers: DEFAULT_AUTHOR_OPTIONS.minPapers,
+      alinks: DEFAULT_AUTHOR_OPTIONS.linksPerAuthor,
+      aminw: DEFAULT_AUTHOR_OPTIONS.minWeight,
+    },
+    opts
+  );
+
+export function buildSearchString(s: UrlState, opts?: { phone?: boolean }): string {
+  const sp = new URLSearchParams();
+  if (!s.live) sp.set("source", "static");
+  if (s.tab !== "graph") sp.set("tab", s.tab);
+  if (s.paper) sp.set("paper", s.paper);
+  if (s.run) sp.set("run", s.run);
+  if (s.filters) filtersToParams(s.filters, sp);
+  if (s.depth.size > 0) sp.set("depth", [...s.depth].sort().join(","));
+  if (s.venues.size > 0) sp.set("venue", [...s.venues].sort().join("|"));
+  if (!s.admittedOnly) sp.set("held", "1");
+  if (s.prismaFilter !== "all") sp.set("prisma", s.prismaFilter);
+  if (s.size !== "local") sp.set("size", s.size);
+  if (s.q.trim() && s.tab === "graph") sp.set("q", s.q.trim());
+  if (s.stage !== DEFAULT_STAGE) sp.set("stage", String(s.stage));
+  if (s.stageOnly) sp.set("only", "1");
+  if (s.view !== "papers") sp.set("view", s.view);
+  if (s.author) sp.set("author", s.author);
+  if (s.author && s.with) sp.set("with", s.with);
+  if (s.atop !== null && s.atop !== defaultTop(opts?.phone ?? isPhoneNow())) sp.set("atop", String(s.atop));
+  if (s.apapers !== DEFAULT_AUTHOR_OPTIONS.minPapers) sp.set("apapers", String(s.apapers));
+  if (s.alinks !== DEFAULT_AUTHOR_OPTIONS.linksPerAuthor) {
+    sp.set("alinks", s.alinks === Infinity ? "all" : String(s.alinks));
+  }
+  if (s.aminw !== DEFAULT_AUTHOR_OPTIONS.minWeight) sp.set("aminw", String(s.aminw));
+  const str = sp.toString();
+  return str ? `?${str}` : "";
+}
+
+export function syncBrowserHistory(
+  state: UrlState,
+  lastNavKey: string,
+  replaceNext: boolean,
+  opts?: { phone?: boolean }
+): string {
+  const navKey = navKeyOf(state, opts);
+  const nextSearch = buildSearchString(state, opts);
+  if (typeof window !== "undefined" && nextSearch !== window.location.search) {
+    const nextUrl = `${window.location.pathname}${nextSearch}`;
+    if (navKey === lastNavKey || replaceNext) {
+      window.history.replaceState(null, "", nextUrl);
+    } else {
+      window.history.pushState(null, "", nextUrl);
+    }
+  }
+  return navKey;
+}

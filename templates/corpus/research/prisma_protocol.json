@@ -1,0 +1,24 @@
+{
+  "protocol_version": "PRISMA-S 1.0",
+  "title": "Example Reproducible PRISMA-S Search Protocol",
+  "limit_per_source": 25,
+  "citation_snowball_hops": 2,
+  "searches": [
+    {
+      "id": "S01",
+      "lens_id": "example-lens",
+      "channel": "database_search",
+      "sources": ["openalex", "semantic-scholar", "crossref"],
+      "query": "example core mechanism empirical study",
+      "rationale": "Primary conceptual and empirical search."
+    },
+    {
+      "id": "S02",
+      "lens_id": "example-lens",
+      "channel": "counter_hypothesis",
+      "sources": ["openalex", "crossref"],
+      "query": "example null effect boundary conditions",
+      "rationale": "Counter-hypothesis steelman check."
+    }
+  ]
+}

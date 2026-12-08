@@ -1,0 +1,16 @@
+name: Database Migrate & Verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_migrate_works: { type: boolean, required: false, default: true }
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    uses: ssfgreen/literature-workbench/.github/workflows/reusable-db-migrate.yml@main
+    with:
+      run_migrate_works: ${{ inputs.run_migrate_works }}
+    secrets: inherit

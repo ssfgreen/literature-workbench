@@ -1,0 +1,18 @@
+id: example-lens
+name: Example Lens — Core Domain & Mechanisms
+discipline: Primary
+thesis_phases: [Phase 1, Phase 2]
+target_depth: core
+description: >
+  Replace this lens with your primary disciplinary angle, target venues,
+  seed queries, counter-hypothesis queries, and inclusion/exclusion rules.
+venue_targets: [Journal of Example Studies, ExampleConf]
+seed_queries:
+  - "example core mechanism empirical study"
+  - "example construct measurement validation"
+counter_hypothesis_queries:
+  - "example null effect replication boundary conditions"
+inclusion:
+  - Empirical studies or theoretical frameworks directly addressing the core construct.
+exclusion:
+  - Out-of-scope application domains with no transferable mechanism or measure.

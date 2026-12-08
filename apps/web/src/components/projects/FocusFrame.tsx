@@ -1,0 +1,308 @@
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { FindItButtons } from "../FindItLinks";
+import { HighlightableAbstract } from "../HighlightableAbstract";
+import type { PaperNode } from "../../types";
+import type { RichNotesHandle } from "./RichNotes";
+
+// The screen of focus mode, shared by a project's reading list and the plain Reading list: one
+// abstract, the notes on it, Open in Zotero and Next. What the works are, their order and where the
+// notes are kept belong to the caller.
+
+const isTyping = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+};
+
+/** A phone or tablet: narrow, and touched rather than pointed at, so writing brings up a keyboard. */
+const TOUCH_NARROW = "(max-width: 900px) and (pointer: coarse)";
+
+function useTouchNarrow(): boolean {
+  const [on, setOn] = useState(() => typeof matchMedia === "function" && matchMedia(TOUCH_NARROW).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const m = matchMedia(TOUCH_NARROW);
+    const sync = () => setOn(m.matches);
+    sync();
+    if (m.addEventListener) m.addEventListener("change", sync);
+    else m.addListener(sync);
+    return () => (m.removeEventListener ? m.removeEventListener("change", sync) : m.removeListener(sync));
+  }, []);
+  return on;
+}
+
+/** Takes the focus out of the notes (the editor, or the formula box), which puts the keyboard away. */
+function blurNotes(scope: HTMLElement | null): void {
+  const el = document.activeElement as HTMLElement | null;
+  if (el && scope?.contains(el)) el.blur();
+}
+
+/** Asks the browser for full screen; it needs the click or key press that opened focus mode. */
+export function requestFullScreen(): void {
+  const root = typeof document !== "undefined" ? document.documentElement : null;
+  if (root && document.fullscreenEnabled && !document.fullscreenElement) void root.requestFullscreen?.().catch(() => {});
+}
+
+export function leaveFullScreen(): void {
+  if (typeof document !== "undefined" && document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
+}
+
+type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status">;
+
+export interface FocusWork {
+  /** Changes when the work does: scroll and cursor are reset then. */
+  id: string;
+  title: string;
+  authors: string;
+  year?: number | string | null;
+  /** The catalogue paper, for its abstract and highlights. */
+  paperId?: string;
+  abstract?: string | null;
+  /** Shown when there is no abstract. */
+  noAbstract: string;
+  /** For Open in Zotero, or the find-it buttons when it is not in Zotero. */
+  work: Work;
+}
+
+/** What the notes slot gets: the ref for its editor, Esc, and a way to move on keeping the cursor. */
+export interface FocusNotesSlot {
+  editorRef: React.RefObject<RichNotesHandle>;
+  onEscape: () => void;
+  /** Ctrl or Cmd with Enter: the caller marks the work done, then calls this. */
+  next: () => void;
+}
+
+interface Props {
+  work: FocusWork | null;
+  nextId?: string;
+  prevId?: string;
+  /** Before moving: send waiting notes. */
+  onMove: (target: string) => void;
+  onExit: () => void;
+  position: string;
+  positionTitle?: string;
+  notices?: React.ReactNode;
+  /** Keys pause while something else (a passcode prompt) needs them. */
+  keysPaused?: boolean;
+  notes: (slot: FocusNotesSlot) => React.ReactNode;
+}
+
+export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onExit, position, positionTitle, notices, keysPaused, notes }) => {
+  const editor = useRef<RichNotesHandle>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const zotero = useRef<HTMLAnchorElement>(null);
+  // Writing on a phone: the keyboard is up, so the screen is fitted to what it leaves visible.
+  const narrow = useTouchNarrow();
+  const [writing, setWriting] = useState(false);
+  const blurTimer = useRef<number | undefined>(undefined);
+  const typing = narrow && writing;
+  // Whether the cursor was in the notes when moving on, so it goes back there on the next work.
+  const keepEditor = useRef(false);
+  const exit = useRef(onExit);
+  exit.current = onExit;
+
+  const id = work?.id;
+
+  // The app under the overlay takes no focus or clicks (Tab stays in focus mode); and leaving the
+  // browser's full screen (Esc, which the page never sees) leaves focus mode too.
+  useEffect(() => {
+    const app = document.getElementById("root");
+    app?.setAttribute("inert", "");
+    let wasFull = !!document.fullscreenElement;
+    const onFull = () => {
+      if (wasFull && !document.fullscreenElement) exit.current();
+      wasFull = !!document.fullscreenElement;
+    };
+    document.addEventListener("fullscreenchange", onFull);
+    return () => {
+      app?.removeAttribute("inert");
+      document.removeEventListener("fullscreenchange", onFull);
+      leaveFullScreen();
+    };
+  }, []);
+
+  const go = useCallback(
+    (target: string | undefined, keep?: boolean) => {
+      if (!target) return;
+      keepEditor.current = keep ?? !!editor.current?.hasFocus();
+      onMove(target);
+    },
+    [onMove]
+  );
+
+  // While the keyboard is up, fit the screen to the part the keyboard leaves visible (the visual
+  // viewport), so the notes and the bar sit just above it instead of under it.
+  useLayoutEffect(() => {
+    const el = root.current;
+    const vv = window.visualViewport;
+    if (!typing || !el || !vv) return;
+    let sawKeyboard = false;
+    const fit = () => {
+      el.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
+      el.style.setProperty("--vvtop", `${Math.round(vv.offsetTop)}px`);
+      // Android's back gesture puts the keyboard away without leaving the notes: leave them too.
+      const up = vv.height < window.innerHeight * 0.85;
+      if (up) sawKeyboard = true;
+      else if (sawKeyboard) {
+        blurNotes(el);
+        setWriting(false);
+      }
+    };
+    fit();
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    return () => {
+      vv.removeEventListener("resize", fit);
+      vv.removeEventListener("scroll", fit);
+      el.style.removeProperty("--vvh");
+      el.style.removeProperty("--vvtop");
+    };
+  }, [typing]);
+  useEffect(() => () => window.clearTimeout(blurTimer.current), []);
+
+  // After moving: back to the top, the cursor where it was.
+  useEffect(() => {
+    if (page.current) page.current.scrollTop = 0;
+    if (root.current) root.current.scrollTop = 0;
+    if (keepEditor.current) editor.current?.focus();
+    keepEditor.current = false;
+    // The notes were swapped for the next work's: if the focus did not come back to them (it was in a
+    // removed formula box, say), writing is over, whether or not a blur event said so.
+    const t = window.setTimeout(() => {
+      const box = root.current?.querySelector(".proj-focus-notes");
+      if (!box?.contains(document.activeElement)) setWriting(false);
+    }, 150);
+    return () => window.clearTimeout(t);
+  }, [id]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // A highlight's pop-up has Esc and the arrows of its own; a passcode prompt takes the keys.
+      if (keysPaused || document.querySelector(".ah-pop")) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyJ" || e.code === "KeyK")) {
+        e.preventDefault();
+        go(e.code === "KeyJ" ? nextId : prevId);
+        return;
+      }
+      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key;
+      if (k === "Escape") exit.current();
+      else if (k === "j" || k === "ArrowRight") go(nextId);
+      else if (k === "k" || k === "ArrowLeft") go(prevId);
+      else if (k === "n") {
+        e.preventDefault();
+        editor.current?.focus();
+      } else if (k === "o") zotero.current?.click();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [go, nextId, prevId, keysPaused]);
+
+  if (!work)
+    return createPortal(
+      <div className="proj-focus" role="dialog" aria-modal="true" aria-label="Focus mode">
+        <div className="proj-focus-empty">
+          <p>No works to read here.</p>
+          <button className="proj-focus-quiet" onClick={onExit}>
+            Leave focus mode
+          </button>
+        </div>
+      </div>,
+      document.body
+    );
+
+  const z = work.work;
+
+  return createPortal(
+    <div className={`proj-focus ${typing ? "is-typing" : ""}`} ref={root} role="dialog" aria-modal="true" aria-label={`Focus mode: ${work.title}`}>
+      {notices && <div className="proj-focus-notices">{notices}</div>}
+      <button className="proj-focus-quiet proj-focus-exit" onClick={onExit} title="Leave focus mode (Esc)" aria-label="Leave focus mode">
+        ✕
+      </button>
+      <div className="proj-focus-body">
+        <article className="proj-focus-paper" ref={page} aria-label="The abstract">
+          <h1 className="proj-focus-title">{work.title}</h1>
+          <p className="proj-focus-cite">
+            {work.authors}
+            {work.year ? ` · ${work.year}` : ""}
+          </p>
+          {work.abstract && work.paperId ? (
+            <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" />
+          ) : (
+            <p className="proj-focus-none">{work.noAbstract}</p>
+          )}
+        </article>
+        <div
+          className="proj-focus-notes"
+          onFocus={() => {
+            window.clearTimeout(blurTimer.current);
+            setWriting(true);
+          }}
+          onBlur={(ev) => {
+            // Moving between the editor, its menu and the formula box is still writing.
+            if (ev.currentTarget.contains(ev.relatedTarget as Node | null)) return;
+            window.clearTimeout(blurTimer.current);
+            blurTimer.current = window.setTimeout(() => setWriting(false), 120);
+          }}
+        >
+          {notes({
+            editorRef: editor,
+            // Leave the focus on the page itself, so the highlight keys (1 to 8, Esc) work on a selection.
+            onEscape: () => editor.current?.blur(),
+            next: () => go(nextId, true),
+          })}
+        </div>
+      </div>
+      {/* With the keyboard up, pressing the bar keeps the cursor (and so the keyboard) in the notes. */}
+      <footer className="proj-focus-bar" onMouseDown={typing ? (ev) => ev.preventDefault() : undefined}>
+        <div className="proj-focus-open">
+          {z.zotero_item_key ? (
+            <a
+              ref={zotero}
+              className="proj-focus-quiet"
+              href={`zotero://select/library/items/${z.zotero_item_key}`}
+              title={z.zotero_status === "in_zotero_no_pdf" ? "Open in Zotero, no PDF attached (o)" : "Open in Zotero (o)"}
+            >
+              Open in Zotero
+            </a>
+          ) : (
+            <>
+              <span className="proj-focus-faint">Not in Zotero</span>
+              <FindItButtons work={z} />
+            </>
+          )}
+        </div>
+        <span className="proj-focus-faint proj-focus-pos" title={positionTitle}>
+          {position}
+        </span>
+        {typing && (
+          <button
+            className="proj-focus-quiet proj-focus-hidekb"
+            onClick={() => {
+              blurNotes(root.current);
+              setWriting(false);
+            }}
+            aria-label="Hide the keyboard"
+          >
+            Done
+          </button>
+        )}
+        <button
+          className="proj-focus-quiet proj-focus-back"
+          onClick={() => go(prevId)}
+          disabled={!prevId}
+          aria-hidden={!prevId || undefined}
+          tabIndex={prevId ? undefined : -1}
+          title="Previous work (k)"
+        >
+          ← Back
+        </button>
+        <button className="proj-focus-next" onClick={() => go(nextId)} disabled={!nextId} title="Next work (j). Ctrl+Enter in the notes marks this one done and moves on.">
+          {nextId ? "Next →" : "End of the list"}
+        </button>
+      </footer>
+    </div>,
+    document.body
+  );
+};

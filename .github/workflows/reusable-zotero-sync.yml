@@ -1,0 +1,231 @@
+name: Reusable Zotero Sync & PDF Import
+
+on:
+  workflow_call:
+    inputs:
+      workbench_ref:
+        description: "Git ref of ssfgreen/literature-workbench to run"
+        required: false
+        type: string
+        default: "main"
+      job_id:
+        description: "Jobs row id to report to (set by the viewer)"
+        required: false
+        type: string
+        default: ""
+      paper_id:
+        description: "Only this catalogue paper id (empty = everything outstanding)"
+        required: false
+        type: string
+        default: ""
+      limit:
+        description: "Maximum items in this run (default 12, or 'all')"
+        required: false
+        type: string
+        default: "12"
+      full_sync:
+        description: "Read the whole Zotero library instead of incremental changes"
+        required: false
+        type: boolean
+        default: false
+      install_python_ocr:
+        description: "Install uv & Tesseract OCR for optional pymupdf4llm / quote locator support"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: corpus-writer
+  cancel-in-progress: false
+
+env:
+  JOB_ID: ${{ inputs.job_id || format('run-{0}', github.run_id) }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  PAPER_ID: ${{ inputs.paper_id }}
+  LIMIT: ${{ inputs.limit || '12' }}
+  BATCH_SIZE: "4"
+  MAX_PDF_PAGES: "80"
+  MAX_PDF_MB: "25"
+  CONVERT_TIMEOUT_MIN: "10"
+  TIME_BUDGET_MIN: "25"
+  TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+  TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+
+jobs:
+  sync-and-import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout corpus repository
+        uses: actions/checkout@v4
+        with:
+          path: corpus
+          ref: main
+          token: ${{ secrets.LIT_REVIEW_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Checkout literature-workbench
+        uses: actions/checkout@v4
+        with:
+          repository: ssfgreen/literature-workbench
+          ref: ${{ inputs.workbench_ref || 'main' }}
+          path: workbench
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install CLI dependencies
+        working-directory: workbench
+        run: npm ci --workspace=packages/cli --no-audit --no-fund
+
+      - name: Mark the job as running
+        working-directory: corpus
+        run: |
+          echo "Mark the job as running" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job start "$JOB_ID" --run-url "$RUN_URL" --create
+
+      - name: Install uv & Tesseract OCR (optional)
+        if: ${{ inputs.install_python_ocr }}
+        run: |
+          echo "Install uv & Tesseract OCR" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
+
+      - name: Pull state from the database
+        working-directory: corpus
+        run: |
+          echo "Pull state from the database (lit db pull)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          if [ -z "$TURSO_DATABASE_URL" ] || [ -z "$TURSO_AUTH_TOKEN" ]; then
+            echo "TURSO_DATABASE_URL / TURSO_AUTH_TOKEN not set; skipping 'lit db pull'."
+            exit 0
+          fi
+          set -o pipefail
+          node --no-warnings ../workbench/packages/cli/src/index.ts db pull 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Copy abstract highlights to Zotero
+        if: env.TURSO_DATABASE_URL != ''
+        continue-on-error: true
+        timeout-minutes: 8
+        working-directory: corpus
+        env:
+          ZOTERO_API_KEY: ${{ secrets.ZOTERO_API_KEY }}
+          ZOTERO_USER_ID: ${{ secrets.ZOTERO_USER_ID }}
+        run: |
+          echo "Copy abstract highlights to Zotero (lit zotero push-highlights)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job progress "$JOB_ID" "Copying abstract highlights to Zotero" || true
+          node --no-warnings ../workbench/packages/cli/src/index.ts zotero push-highlights --time-budget-min 5 --result-file "$RUNNER_TEMP/highlights-result.json" 2>&1 | tail -c 4000 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Match Zotero library against catalogue
+        working-directory: corpus
+        env:
+          ZOTERO_API_KEY: ${{ secrets.ZOTERO_API_KEY }}
+          ZOTERO_USER_ID: ${{ secrets.ZOTERO_USER_ID }}
+          FULL_SYNC: ${{ inputs.full_sync }}
+        run: |
+          echo "Match Zotero library against catalogue (lit zotero sync)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job progress "$JOB_ID" "Matching the Zotero library against the catalogue"
+          SYNC_ARGS=(--result-file "$RUNNER_TEMP/ingest-result.json")
+          if [ "$FULL_SYNC" = "true" ]; then SYNC_ARGS+=(--full); fi
+          node --no-warnings ../workbench/packages/cli/src/index.ts zotero sync "${SYNC_ARGS[@]}" 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Pull & convert PDFs, recover missing abstracts
+        working-directory: corpus
+        env:
+          ZOTERO_API_KEY: ${{ secrets.ZOTERO_API_KEY }}
+          ZOTERO_USER_ID: ${{ secrets.ZOTERO_USER_ID }}
+        run: |
+          echo "Pull & convert PDFs, recover missing abstracts (lit zotero ingest)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          ARGS=(--job "$JOB_ID" --batch-size "$BATCH_SIZE" --result-file "$RUNNER_TEMP/ingest-result.json")
+          ARGS+=(--max-pdf-pages "$MAX_PDF_PAGES" --max-pdf-mb "$MAX_PDF_MB" --papers-first)
+          ARGS+=(--convert-timeout-min "$CONVERT_TIMEOUT_MIN" --time-budget-min "$TIME_BUDGET_MIN")
+          if [ -n "$PAPER_ID" ]; then ARGS+=(--paper "$PAPER_ID"); fi
+          if [ -n "$LIMIT" ] && [ "$LIMIT" != "all" ]; then ARGS+=(--limit "$LIMIT"); fi
+          if [ -n "$TURSO_DATABASE_URL" ] && [ -n "$TURSO_AUTH_TOKEN" ]; then ARGS+=(--push); fi
+          ARGS+=(--git-commit --no-batch-push)
+          node --no-warnings ../workbench/packages/cli/src/index.ts zotero ingest "${ARGS[@]}" 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Link Markdown & re-rank candidates
+        working-directory: corpus
+        env:
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+          CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+        run: |
+          echo "Link Markdown & re-rank candidates" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          LIT="node --no-warnings ../workbench/packages/cli/src/index.ts"
+          $LIT db job progress "$JOB_ID" "Linking Markdown and re-ranking candidates"
+          {
+            $LIT zotero link-markdown
+            $LIT zotero reading-state
+            rc=0
+            $LIT notes render || rc=$?
+            if [ "$rc" -eq 3 ]; then
+              echo "::warning::lit notes render left files that were edited by hand; see lit notes check"
+            elif [ "$rc" -ne 0 ]; then
+              exit "$rc"
+            fi
+            $LIT graph sync
+            $LIT candidates link
+          } 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Push state to the database
+        working-directory: corpus
+        run: |
+          echo "Push state to the database (lit db push)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          if [ -z "$TURSO_DATABASE_URL" ] || [ -z "$TURSO_AUTH_TOKEN" ]; then
+            echo "TURSO_DATABASE_URL / TURSO_AUTH_TOKEN not set; skipping 'lit db push'."
+            exit 0
+          fi
+          set -o pipefail
+          node --no-warnings ../workbench/packages/cli/src/index.ts db push 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+          node --no-warnings ../workbench/packages/cli/src/index.ts sealed export 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Export corpus & viewer data
+        working-directory: corpus
+        run: |
+          echo "Export corpus & viewer data (lit export)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job progress "$JOB_ID" "Exporting the viewer data"
+          node --no-warnings ../workbench/packages/cli/src/index.ts export 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Commit & push corpus snapshot
+        working-directory: corpus
+        run: |
+          echo "Commit & push corpus snapshot" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          for d in data _markdown bibliography research notes/papers library/extractions; do
+            if [ -e "$d" ]; then git add "$d"; fi
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m "Zotero resync & PDF import (${PAPER_ID:-all outstanding})" 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+            git pull --rebase --autostash origin main 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+            git push origin HEAD:main 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+          else
+            echo "No corpus changes to commit."
+          fi
+
+      - name: Mark the job as succeeded
+        working-directory: corpus
+        run: |
+          echo "Mark the job as succeeded" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job finish "$JOB_ID" --result-file "$RUNNER_TEMP/ingest-result.json"
+
+      - name: Mark the job as failed
+        if: ${{ failure() || cancelled() }}
+        working-directory: corpus
+        run: |
+          STEP="$(cat "$RUNNER_TEMP/current-step" 2>/dev/null || echo "setting up the run")"
+          TAIL="$(tail -n 6 "$RUNNER_TEMP/worker.log" 2>/dev/null | tr '\n' ' ' | cut -c1-900)"
+          REASON="${{ job.status == 'cancelled' && 'The run was cancelled or timed out' || 'The run failed' }}"
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job fail "$JOB_ID" --result-file "$RUNNER_TEMP/ingest-result.json" --error "$REASON at: $STEP. $TAIL"

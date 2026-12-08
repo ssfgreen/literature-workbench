@@ -1,0 +1,36 @@
+import type { PaperNode } from "../../types";
+import type { ReadingList } from "../../utils/readingListStore";
+import type { CatalogueLink } from "../../utils/projectMatch";
+import type { Filters, ListStatuses, QueueItem, StateMap } from "../../utils/projectModel";
+import type { ProjectState } from "../../utils/projectStore";
+import type { ProjectNav } from "../../utils/projectNav";
+import type { ProjectEntry, ProjectSeed } from "../../utils/projectTypes";
+
+/** Everything the two views share, built once in ProjectView. */
+export interface ProjectCtx {
+  seed: ProjectSeed;
+  store: ProjectState;
+  nav: ProjectNav;
+  list: ReadingList;
+  links: ReadonlyMap<string, CatalogueLink>;
+  entries: ReadonlyMap<string, ProjectEntry>;
+  state: StateMap;
+  listStatuses: ListStatuses;
+  filters: Filters;
+  /** The theme id picked in the sidebar tree, or null for the whole project. */
+  section: string | null;
+  /** The visible works in the section, in order. */
+  queue: QueueItem[];
+  /** Every work with effective values, before filters (the whole project). */
+  all: QueueItem[];
+  /** `all`, limited to the section. */
+  scoped: QueueItem[];
+  /** Entry id of the work "Continue" opens. */
+  next: string | null;
+  /** True while the owner's state is loading or could not be loaded: controls are disabled. */
+  locked: boolean;
+  nodes: Map<string, PaperNode>;
+  onOpenPage: (id: string) => void;
+  onSelectPaper: (id: string) => void;
+  openRead: (entryId: string, focus?: boolean) => void;
+}

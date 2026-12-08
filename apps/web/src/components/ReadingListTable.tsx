@@ -1,0 +1,912 @@
+import React, { useMemo, useState } from "react";
+import { ZoteroOrFindIt } from "./FindItLinks";
+import { RelevanceBar } from "./RelevanceBadge";
+import { RelevanceAgentHeader, ScoreStrip } from "./AgentScore";
+import { compareByAgentKey } from "../utils/agentScore";
+import { DISCIPLINE_COLORS, agentScreenOf, relevanceOf, stageOf, type PaperNode, type RelevancePart } from "../types";
+import { keywordsOf, type LibraryLinkCounts } from "../utils/libraryLinks";
+import {
+  normalizeProjects,
+  READING_STATUS_LABELS,
+  type ReadingList,
+  type ReadingListItem,
+  type ReadingStatus,
+} from "../utils/readingListStore";
+import { VenueCell } from "./VenueTier";
+import { FilterLayout, FilterSection, FilterToggle, SearchBox, useFilterSidebar } from "./FilterSidebar";
+import { UnifiedFilterSections, useUnifiedCount } from "./UnifiedFilters";
+import { useUnifiedFilters } from "../utils/filterStore";
+import { SEARCH_PLACEHOLDER, matchesUnifiedFilters, searchTextOf } from "../utils/unifiedFilters";
+import { notesPlain } from "../utils/notesText";
+import { requestFullScreen } from "./projects/FocusFrame";
+import { ReadingListFocus } from "./ReadingListFocus";
+
+const BROWSER_ONLY_LINE = "No database connection here: the reading list is kept in this browser only.";
+
+const BookmarkIcon: React.FC<{ filled: boolean }> = ({ filled }) => (
+  <svg width="13" height="13" viewBox="0 0 16 16" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 2.5h8v11.5l-4-3-4 3z" />
+  </svg>
+);
+
+const PROJECT_PALETTE: Array<{ background: string; color: string; borderColor: string }> = [
+  { background: "#eef2ff", color: "#3730a3", borderColor: "#c7d2fe" }, // indigo
+  { background: "#ecfdf5", color: "#065f46", borderColor: "#a7f3d0" }, // emerald
+  { background: "#fff7ed", color: "#9a3412", borderColor: "#fed7aa" }, // orange
+  { background: "#fdf2f8", color: "#9d174d", borderColor: "#fbcfe8" }, // pink
+  { background: "#f0f9ff", color: "#075985", borderColor: "#bae6fd" }, // sky
+  { background: "#faf5ff", color: "#6b21a8", borderColor: "#e9d5ff" }, // purple
+  { background: "#fefce8", color: "#854d0e", borderColor: "#fde68a" }, // amber
+];
+
+/** Consistent visual badge style per project tag name. */
+export function projectTagStyle(tag: string): { background: string; color: string; borderColor: string } {
+  const key = tag.trim().toLowerCase();
+  if (key === "reading" || key === "core") return PROJECT_PALETTE[0];
+  if (key === "thesis" || key === "phd") return PROJECT_PALETTE[1];
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) | 0;
+  return PROJECT_PALETTE[Math.abs(hash) % PROJECT_PALETTE.length];
+}
+
+interface ButtonProps {
+  onList: boolean;
+  onToggle: () => void;
+  /** Icon only, for table rows. */
+  compact?: boolean;
+  mode: ReadingList["mode"];
+}
+
+/** "Add to reading list" toggle, shown for catalogue works (stage 3 and above). */
+export const ReadingListButton: React.FC<ButtonProps> = ({ onList, onToggle, compact, mode }) => {
+  const label = onList ? "On reading list: click to remove" : "Add to reading list";
+  const title = mode === "browser" ? `${label}. ${BROWSER_ONLY_LINE}` : label;
+  if (compact) {
+    return (
+      <button
+        className="ext-link icon-only"
+        style={{
+          cursor: "pointer",
+          fontFamily: "inherit",
+          color: onList ? "#047857" : "var(--ink-muted)",
+          background: onList ? "#ecfdf5" : undefined,
+          borderColor: onList ? "#6ee7b7" : undefined,
+        }}
+        disabled={mode === "loading" || mode === "error"}
+        onClick={onToggle}
+        title={title}
+        aria-label={label}
+        aria-pressed={onList}
+        data-reading-toggle
+      >
+        <BookmarkIcon filled={onList} />
+      </button>
+    );
+  }
+  return (
+    <button
+      className={`pill ${onList ? "active" : ""}`}
+      style={onList ? { background: "#ecfdf5", borderColor: "#6ee7b7", color: "#047857" } : { fontWeight: 600, color: "var(--ink)" }}
+      disabled={mode === "loading" || mode === "error"}
+      onClick={onToggle}
+      title={title}
+      aria-pressed={onList}
+      data-reading-toggle
+    >
+      <BookmarkIcon filled={onList} />
+      {onList ? "On reading list ✓" : "Add to reading list"}
+    </button>
+  );
+};
+
+interface ProjectTagsEditorProps {
+  projects: string[];
+  allProjects: string[];
+  disabled?: boolean;
+  onAddTag: (tag: string) => void;
+  onRemoveTag: (tag: string) => void;
+  /** When true (e.g. in PaperInspector before a paper is on the list), show quick-add pills inline. */
+  showQuickAdd?: boolean;
+  addLabel?: string;
+}
+
+/** Reusable inline project-tag chips + quick-pick / custom-tag editor. */
+export const ProjectTagsEditor: React.FC<ProjectTagsEditorProps> = ({
+  projects,
+  allProjects,
+  disabled,
+  onAddTag,
+  onRemoveTag,
+  showQuickAdd = false,
+  addLabel = "+ project",
+}) => {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const currentSet = useMemo(() => new Set(projects.map((p) => p.toLowerCase())), [projects]);
+  const suggestions = useMemo(() => allProjects.filter((p) => !currentSet.has(p.toLowerCase())), [allProjects, currentSet]);
+
+  const commitDraft = () => {
+    const cleaned = normalizeProjects([draft]);
+    if (cleaned.length > 0) {
+      onAddTag(cleaned[0]);
+      setDraft("");
+    }
+  };
+
+  return (
+    <div className="project-tags">
+      {projects.map((tag) => (
+        <span key={tag} className="project-chip" style={projectTagStyle(tag)}>
+          {tag}
+          <button
+            type="button"
+            className="project-chip-remove"
+            disabled={disabled}
+            onClick={() => onRemoveTag(tag)}
+            title={`Remove project tag "${tag}"`}
+            aria-label={`Remove ${tag}`}
+          >
+            ×
+          </button>
+        </span>
+      ))}
+      {showQuickAdd && !open && (
+        <>
+          {suggestions.slice(0, 4).map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              className="project-add-btn"
+              disabled={disabled}
+              onClick={() => onAddTag(tag)}
+              title={`Add to reading list with project "${tag}"`}
+            >
+              + {tag}
+            </button>
+          ))}
+        </>
+      )}
+      {open ? (
+        <div className="project-inline-editor">
+          {suggestions.length > 0 && (
+            <div className="project-suggestions">
+              {suggestions.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className="project-add-btn"
+                  disabled={disabled}
+                  onClick={() => onAddTag(tag)}
+                >
+                  + {tag}
+                </button>
+              ))}
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+            <input
+              className="search-input"
+              style={{ width: 120, padding: "2px 6px", fontSize: 11 }}
+              autoFocus
+              value={draft}
+              maxLength={40}
+              placeholder="New project…"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitDraft();
+                  setOpen(false);
+                } else if (e.key === "Escape") {
+                  setDraft("");
+                  setOpen(false);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="pill"
+              style={{ padding: "2px 7px", fontSize: 11 }}
+              disabled={disabled || !draft.trim()}
+              onClick={() => {
+                commitDraft();
+                setOpen(false);
+              }}
+            >
+              Add
+            </button>
+            <button
+              type="button"
+              className="project-add-btn"
+              onClick={() => {
+                setDraft("");
+                setOpen(false);
+              }}
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="project-add-btn"
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+          title="Add project tag"
+        >
+          {addLabel}
+        </button>
+      )}
+    </div>
+  );
+};
+
+/** Passcode prompt and save errors for the reading list, shown over whichever tab is open. */
+export const ReadingListNotice: React.FC<{ list: ReadingList }> = ({ list }) => {
+  const [passcode, setPasscode] = useState("");
+  if (!list.needPasscode && !list.error && !list.loadError) return null;
+  return (
+    <div className="reading-notice" role="alert">
+      {list.needPasscode ? (
+        <form
+          style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (passcode.trim()) list.submitPasscode(passcode.trim());
+          }}
+        >
+          <span style={{ color: "#b91c1c" }}>Enter the sync passcode to change the reading list:</span>
+          <input
+            className="search-input"
+            style={{ width: 160 }}
+            type="password"
+            autoFocus
+            value={passcode}
+            onChange={(e) => setPasscode(e.target.value)}
+            placeholder="Passcode"
+          />
+          <button className="tab-btn" type="submit">
+            Save
+          </button>
+        </form>
+      ) : (
+        <span style={{ color: "#b91c1c" }}>{list.error ?? list.loadError}</span>
+      )}
+      {list.loadError && !list.error && !list.needPasscode && (
+        <button className="tab-btn" onClick={list.retryLoad}>
+          Retry
+        </button>
+      )}
+      {(list.error || list.needPasscode) && (
+        <button className="close-btn" onClick={list.dismissError} title="Dismiss" aria-label="Dismiss">
+          ✕
+        </button>
+      )}
+    </div>
+  );
+};
+
+type SortKey = "manual" | "P" | "relevance" | "added" | "year" | "ancestors" | "descendants" | "global" | "venue" | "status" | "project";
+
+const SORTS: Array<{ key: SortKey; label: string; title: string }> = [
+  { key: "manual", label: "Manual order", title: "Your own order: use the arrows to rearrange" },
+  { key: "project", label: "Project", title: "Project tag, A to Z" },
+  { key: "added", label: "Date added", title: "Most recently added first" },
+];
+
+const STATUS_RANK: Record<ReadingStatus, number> = { reading: 0, to_read: 1, done: 2 };
+const STATUS_COLOURS: Record<ReadingStatus, { background: string; color: string; borderColor: string }> = {
+  to_read: { background: "var(--panel)", color: "var(--ink-muted)", borderColor: "var(--border)" },
+  reading: { background: "#fffbeb", color: "#92400e", borderColor: "#fcd34d" },
+  done: { background: "#ecfdf5", color: "#047857", borderColor: "#6ee7b7" },
+};
+
+interface Props {
+  list: ReadingList;
+  nodes: Map<string, PaperNode>;
+  libLinks: Map<string, LibraryLinkCounts>;
+  onSelectPaper: (id: string) => void;
+  /** Lens id to its display name, for the Lens filter. */
+  lensNames?: Map<string, string>;
+  relevanceWeights?: Record<RelevancePart, { points: number; saturates_at: string }> | null;
+  /** Open the full paper page (abstract, tags and the broken-down extraction). */
+  onOpenPage?: (id: string) => void;
+}
+
+export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSelectPaper, lensNames, relevanceWeights, onOpenPage }) => {
+  const [sortBy, setSortBy] = useState<SortKey>("manual");
+  const [filters, setFilters] = useUnifiedFilters();
+  const [statuses, setStatuses] = useState<ReadingStatus[]>([]);
+  const [projectFilter, setProjectFilter] = useState<string>("__all__");
+  const [query, setQuery] = useState("");
+  const [editingNote, setEditingNote] = useState<string | null>(null);
+  // Focus mode over the list: the work it opens at ("" for the first not done), or null when closed.
+  const [focusAt, setFocusAt] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+
+  // Quick-add paper with project tags
+  const [addOpen, setAddOpen] = useState(false);
+  const [addQuery, setAddQuery] = useState("");
+  const [addTags, setAddTags] = useState<string[]>(["reading"]);
+  const [newTagInput, setNewTagInput] = useState("");
+
+  const manualRank = useMemo(() => new Map(list.items.map((it, i) => [it.item_id, i + 1])), [list.items]);
+  const statusCounts = useMemo(() => {
+    const c: Record<ReadingStatus, number> = { to_read: 0, reading: 0, done: 0 };
+    for (const it of list.items) c[it.status]++;
+    return c;
+  }, [list.items]);
+  const listNodes = useMemo(() => list.items.map((it) => nodes.get(it.item_id)).filter((n): n is PaperNode => !!n), [list.items, nodes]);
+  const sidebar = useFilterSidebar();
+  const unified = useUnifiedCount("reading", filters, setFilters);
+  const activeFilterCount = unified.count + statuses.length + (projectFilter !== "__all__" ? 1 : 0);
+  const clearFilters = () => {
+    unified.clear();
+    setStatuses([]);
+    setProjectFilter("__all__");
+  };
+
+  const projectCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    let untagged = 0;
+    for (const it of list.items) {
+      if (it.projects.length === 0) {
+        untagged += 1;
+        continue;
+      }
+      for (const p of it.projects) {
+        counts.set(p, (counts.get(p) ?? 0) + 1);
+      }
+    }
+    return { counts, untagged };
+  }, [list.items]);
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const visible = list.items.filter((it) => {
+      if (statuses.length > 0 && !statuses.includes(it.status)) return false;
+      const node = nodes.get(it.item_id);
+      if (!matchesUnifiedFilters(node, filters, { view: "reading", readingListIds: list.ids })) return false;
+      if (q && !(node ? searchTextOf(node) : it.item_id.toLowerCase()).includes(q) && !(it.note ?? "").toLowerCase().includes(q)) return false;
+      if (projectFilter === "__all__") return true;
+      if (projectFilter === "__untagged__") return it.projects.length === 0;
+      return it.projects.some((p) => p.toLowerCase() === projectFilter.toLowerCase());
+    });
+    if (sortBy === "manual") return visible;
+    const num = (v: number | null | undefined) => v ?? -1;
+    const compare = (a: ReadingListItem, b: ReadingListItem): number => {
+      const pa = nodes.get(a.item_id);
+      const pb = nodes.get(b.item_id);
+      if (sortBy === "P")
+        return compareByAgentKey(
+          { score: pa ? agentScreenOf(pa) : null, relevance: num(pa ? relevanceOf(pa)?.score : null) },
+          { score: pb ? agentScreenOf(pb) : null, relevance: num(pb ? relevanceOf(pb)?.score : null) },
+          "P"
+        );
+      if (sortBy === "relevance") return num(pb ? relevanceOf(pb)?.score : null) - num(pa ? relevanceOf(pa)?.score : null);
+      if (sortBy === "added") return b.added_at.localeCompare(a.added_at);
+      if (sortBy === "year") return num(pb?.year) - num(pa?.year);
+      if (sortBy === "ancestors") return (libLinks.get(b.item_id)?.ancestors.length ?? 0) - (libLinks.get(a.item_id)?.ancestors.length ?? 0);
+      if (sortBy === "descendants") return (libLinks.get(b.item_id)?.descendants.length ?? 0) - (libLinks.get(a.item_id)?.descendants.length ?? 0);
+      if (sortBy === "global") return num(pb?.citation_count) - num(pa?.citation_count);
+      if (sortBy === "status") return STATUS_RANK[a.status] - STATUS_RANK[b.status];
+      if (sortBy === "project") {
+        const pja = [...a.projects].sort().join(", ").toLowerCase();
+        const pjb = [...b.projects].sort().join(", ").toLowerCase();
+        if (!pja || !pjb) return pja ? -1 : pjb ? 1 : 0;
+        return pja.localeCompare(pjb);
+      }
+      const va = (pa?.venue ?? "").trim().toLowerCase();
+      const vb = (pb?.venue ?? "").trim().toLowerCase();
+      if (!va || !vb) return va ? -1 : vb ? 1 : 0;
+      return va.localeCompare(vb);
+    };
+    // Ties keep the manual order (the list arrives in it, and the sort is stable).
+    return [...visible].sort(compare);
+  }, [list.items, list.ids, nodes, libLinks, sortBy, statuses, projectFilter, filters, query]);
+
+  // Catalogue search matches for the "+ Add paper" bar (stage >= 3)
+  const catalogueMatches = useMemo(() => {
+    const q = addQuery.trim().toLowerCase();
+    if (!q) return [];
+    const matches: PaperNode[] = [];
+    for (const n of nodes.values()) {
+      if (stageOf(n) < 3) continue;
+      const hay = `${n.id} ${n.title} ${n.authors.join(" ")} ${n.venue ?? ""} ${n.year ?? ""}`.toLowerCase();
+      if (hay.includes(q)) matches.push(n);
+    }
+    matches.sort((a, b) => (b.local_in_degree ?? 0) - (a.local_in_degree ?? 0) || (b.year ?? 0) - (a.year ?? 0));
+    return matches.slice(0, 12);
+  }, [addQuery, nodes]);
+
+  const toggleAddTag = (tag: string) => {
+    const key = tag.toLowerCase();
+    setAddTags((prev) =>
+      prev.some((t) => t.toLowerCase() === key) ? prev.filter((t) => t.toLowerCase() !== key) : normalizeProjects([...prev, tag])
+    );
+  };
+
+  const appendCustomAddTag = () => {
+    const cleaned = normalizeProjects([newTagInput]);
+    if (cleaned.length > 0) {
+      setAddTags((prev) => normalizeProjects([...prev, cleaned[0]]));
+      setNewTagInput("");
+    }
+  };
+
+  const saveNote = (id: string) => {
+    list.setNote(id, noteDraft);
+    setEditingNote(null);
+  };
+
+  const moveButton = (label: string, title: string, disabled: boolean, onClick: () => void) => (
+    <button className="pill reading-move" disabled={disabled} onClick={onClick} title={title} aria-label={title}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="queue-view">
+      {focusAt !== null && <ReadingListFocus list={list} nodes={nodes} rows={rows} startId={focusAt || null} onExit={() => setFocusAt(null)} />}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12, flexWrap: "wrap", gap: 10 }}>
+        <div>
+          <h2 style={{ margin: 0, fontFamily: "var(--font-serif)", fontSize: 18 }}>
+            Reading List ({rows.length}
+            {rows.length !== list.items.length ? ` of ${list.items.length}` : ""})
+          </h2>
+          <div style={{ color: "var(--ink-faint)", fontSize: 12 }}>
+            Works you have marked to read, tagged by project. Add works here, from any paper’s inspector, or from the fetch queue.
+          </div>
+          <div style={{ color: "var(--ink-faint)", fontSize: 11.5, marginTop: 3 }} data-reading-mode={list.mode}>
+            {list.mode === "error"
+              ? "Database unreachable: nothing is being saved"
+              : list.mode === "browser"
+              ? BROWSER_ONLY_LINE
+              : list.mode === "loading"
+                ? "Loading…"
+                : list.saving
+                  ? "Saving…"
+                  : "✓ Saved to the database"}
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          <button
+            className={`pill ${addOpen ? "active" : ""}`}
+            style={{ fontWeight: 600 }}
+            onClick={() => setAddOpen((v) => !v)}
+            title="Search the catalogue and add a paper with project tags"
+          >
+            {addOpen ? "Close add bar" : "+ Add paper with tags"}
+          </button>
+          <button
+            className="pill"
+            style={{ fontWeight: 600 }}
+            onClick={() => {
+              setFocusAt("");
+              requestFullScreen();
+            }}
+            disabled={rows.length === 0}
+            title="Full screen: one abstract and your note, in this order"
+          >
+            Focus mode ⤢
+          </button>
+          <span style={{ width: 6 }} />
+          {SORTS.map((s) => (
+            <button key={s.key} className={`pill ${sortBy === s.key ? "active" : ""}`} onClick={() => setSortBy(s.key)} title={s.title}>
+              {s.key === "manual" ? s.label : `Sort: ${s.label}`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Quick-add paper with project tags */}
+      {addOpen && (
+        <div className="reading-add-bar">
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <input
+              className="search-input"
+              style={{ flex: "1 1 260px", maxWidth: 420 }}
+              autoFocus
+              value={addQuery}
+              onChange={(e) => setAddQuery(e.target.value)}
+              placeholder="Search catalogue by title, author, venue, year or id…"
+            />
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: 11.5, color: "var(--ink-faint)" }}>Apply tags:</span>
+              {list.allProjects.map((tag) => {
+                const selected = addTags.some((t) => t.toLowerCase() === tag.toLowerCase());
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    className={`pill ${selected ? "active" : ""}`}
+                    style={selected ? projectTagStyle(tag) : undefined}
+                    onClick={() => toggleAddTag(tag)}
+                  >
+                    {selected ? "✓ " : "+ "}
+                    {tag}
+                  </button>
+                );
+              })}
+              {addTags
+                .filter((t) => !list.allProjects.some((p) => p.toLowerCase() === t.toLowerCase()))
+                .map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className="pill active"
+                    style={projectTagStyle(tag)}
+                    onClick={() => toggleAddTag(tag)}
+                  >
+                    ✓ {tag}
+                  </button>
+                ))}
+              <input
+                className="search-input"
+                style={{ width: 115, padding: "3px 7px", fontSize: 11.5 }}
+                value={newTagInput}
+                maxLength={40}
+                placeholder="Custom tag…"
+                onChange={(e) => setNewTagInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    appendCustomAddTag();
+                  }
+                }}
+              />
+              {newTagInput.trim() && (
+                <button type="button" className="pill" onClick={appendCustomAddTag}>
+                  + Use
+                </button>
+              )}
+            </div>
+          </div>
+          {addQuery.trim() && (
+            <div className="reading-add-results">
+              {catalogueMatches.length === 0 ? (
+                <div style={{ fontSize: 12, color: "var(--ink-faint)", padding: "6px 2px" }}>
+                  No catalogue papers match “{addQuery}”.
+                </div>
+              ) : (
+                catalogueMatches.map((n) => {
+                  const existing = list.byId.get(n.id);
+                  const missingTags = addTags.filter(
+                    (t) => !existing?.projects.some((p) => p.toLowerCase() === t.toLowerCase())
+                  );
+                  return (
+                    <div key={n.id} className="reading-add-result-row">
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 600, fontSize: 12.5, color: "var(--ink)" }}>
+                          {n.title}{" "}
+                          <span className="mono" style={{ color: "var(--ink-faint)", fontWeight: 400 }}>
+                            ({n.year ?? "n.d."})
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11, color: "var(--ink-faint)" }}>
+                          {n.authors.slice(0, 3).join(", ")}
+                          {n.authors.length > 3 ? " et al." : ""}
+                          {n.venue ? ` · ${n.venue}` : ""}
+                          {existing && existing.projects.length > 0 ? ` · on list [${existing.projects.join(", ")}]` : ""}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="pill"
+                        style={
+                          existing && missingTags.length === 0
+                            ? { color: "#047857", background: "#ecfdf5", borderColor: "#6ee7b7" }
+                            : { fontWeight: 600 }
+                        }
+                        disabled={list.mode === "loading" || list.mode === "error" || (Boolean(existing) && missingTags.length === 0)}
+                        onClick={() => list.add(n.id, addTags)}
+                      >
+                        {!existing
+                          ? addTags.length > 0
+                            ? `+ Add (${addTags.join(", ")})`
+                            : "+ Add"
+                          : missingTags.length > 0
+                            ? `+ Tag (${missingTags.join(", ")})`
+                            : "Already tagged ✓"}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="fs-toolbar">
+        <FilterToggle state={sidebar} activeCount={activeFilterCount} />
+        <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />
+        <span className="mono fs-shown">
+          {rows.length.toLocaleString()} of {list.items.length.toLocaleString()} shown
+        </span>
+      </div>
+
+      <FilterLayout
+        state={sidebar}
+        activeCount={activeFilterCount}
+        onClear={clearFilters}
+        resultLabel={`Show ${rows.length.toLocaleString()} works`}
+        sidebar={
+          <UnifiedFilterSections
+            view="reading"
+            pool={listNodes}
+            filters={filters}
+            onChange={setFilters}
+            lensNames={lensNames}
+            readingListIds={list.ids}
+            relevanceWeights={relevanceWeights}
+            before={
+              <>
+                <FilterSection id="reading-project" title="Project" count={projectFilter !== "__all__" ? 1 : 0}>
+                  <div className="pill-group">
+                    <button className={`pill ${projectFilter === "__all__" ? "active" : ""}`} aria-pressed={projectFilter === "__all__"} onClick={() => setProjectFilter("__all__")}>
+                      All {list.items.length}
+                    </button>
+                    {list.allProjects.map((tag) => {
+                      const active = projectFilter.toLowerCase() === tag.toLowerCase();
+                      return (
+                        <button key={tag} className={`pill ${active ? "active" : ""}`} aria-pressed={active} style={active ? projectTagStyle(tag) : undefined} onClick={() => setProjectFilter(active ? "__all__" : tag)}>
+                          {tag} {projectCounts.counts.get(tag) ?? 0}
+                        </button>
+                      );
+                    })}
+                    {projectCounts.untagged > 0 && (
+                      <button
+                        className={`pill ${projectFilter === "__untagged__" ? "active" : ""}`}
+                        aria-pressed={projectFilter === "__untagged__"}
+                        onClick={() => setProjectFilter(projectFilter === "__untagged__" ? "__all__" : "__untagged__")}
+                      >
+                        Untagged {projectCounts.untagged}
+                      </button>
+                    )}
+                  </div>
+                </FilterSection>
+                <FilterSection id="reading-status" title="Status" count={statuses.length}>
+                  <div className="pill-group">
+                    {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((st) => (
+                      <button
+                        key={st}
+                        className={`pill ${statuses.includes(st) ? "active" : ""}`}
+                        aria-pressed={statuses.includes(st)}
+                        onClick={() => setStatuses(statuses.includes(st) ? statuses.filter((x) => x !== st) : [...statuses, st])}
+                      >
+                        {READING_STATUS_LABELS[st]} {statusCounts[st]}
+                      </button>
+                    ))}
+                  </div>
+                </FilterSection>
+              </>
+            }
+          />
+        }
+      >
+      {list.items.length === 0 ? (
+        <div style={{ padding: "28px 0", color: "var(--ink-faint)", fontSize: 13 }}>
+          {list.mode === "loading" ? "Loading the reading list…" : list.mode === "error" ? "Reading list could not be loaded" : "Nothing on the reading list yet."}
+        </div>
+      ) : (
+        <div className="reading-table-wrap">
+          <table className="queue-table work-table reading-table">
+            <thead>
+              <tr>
+                <th style={{ width: 28, cursor: "pointer" }} title="Place in your manual order. Click to sort." onClick={() => setSortBy("manual")}>
+                  # {sortBy === "manual" ? "▾" : ""}
+                </th>
+                <RelevanceAgentHeader
+                  relevanceActive={sortBy === "relevance"}
+                  relevanceTitle="Unified relevance score (0 to 100), identical to Screening and Triage."
+                  onRelevance={() => setSortBy("relevance")}
+                  agentKey={sortBy === "P" ? "P" : null}
+                  onAgentKey={() => setSortBy("P")}
+                  keys={["P"]}
+                />
+                <th>Work</th>
+                <th
+                  style={{ cursor: "pointer", whiteSpace: "nowrap" }}
+                  title="Publication venue. Click to sort."
+                  onClick={() => setSortBy("venue")}
+                >
+                  Venue {sortBy === "venue" ? "▾" : ""}
+                </th>
+                <th
+                  style={{ cursor: "pointer", textAlign: "right", whiteSpace: "nowrap" }}
+                  title="Publication year. Click to sort."
+                  onClick={() => setSortBy("year")}
+                >
+                  Year {sortBy === "year" ? "▾" : ""}
+                </th>
+                <th
+                  style={{ cursor: "pointer", textAlign: "right", whiteSpace: "nowrap" }}
+                  title="Global citation count (OpenAlex). Click to sort."
+                  onClick={() => setSortBy("global")}
+                >
+                  Cites {sortBy === "global" ? "▾" : ""}
+                </th>
+                <th
+                  style={{ cursor: "pointer", textAlign: "right", whiteSpace: "nowrap" }}
+                  title="Included library works this work cites. Click to sort."
+                  onClick={() => setSortBy("ancestors")}
+                >
+                  Lib-Ancestors {sortBy === "ancestors" ? "▾" : ""}
+                </th>
+                <th
+                  style={{ cursor: "pointer", textAlign: "right", whiteSpace: "nowrap" }}
+                  title="Included library works that cite this work. Click to sort."
+                  onClick={() => setSortBy("descendants")}
+                >
+                  Lib-Descendants {sortBy === "descendants" ? "▾" : ""}
+                </th>
+                <th title="Open this work in Zotero, or find it if it is not in your library yet">Source</th>
+                <th>Keywords</th>
+                <th
+                  style={{ cursor: "pointer", whiteSpace: "nowrap" }}
+                  title="Reading status. Click to sort."
+                  onClick={() => setSortBy("status")}
+                >
+                  Status {sortBy === "status" ? "▾" : ""}
+                </th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((it, i) => {
+                const n = nodes.get(it.item_id);
+                const prev = rows[i - 1];
+                const next = rows[i + 1];
+                const first = list.items[0];
+                const links = libLinks.get(it.item_id);
+                const ancCount = links?.ancestors.length ?? 0;
+                const descCount = links?.descendants.length ?? 0;
+                const kws = n ? keywordsOf(n) : [];
+                return (
+                  <tr key={it.item_id} data-reading-row={it.item_id} style={it.status === "done" ? { opacity: 0.62 } : undefined}>
+                    <td className="mono">{manualRank.get(it.item_id)}</td>
+                    <td style={{ minWidth: 118 }}>
+                      {n && <RelevanceBar relevance={relevanceOf(n)} />}
+                      {n && (
+                        <div className="as-strip-cell">
+                          <ScoreStrip score={agentScreenOf(n)} showKindLabel />
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ minWidth: 260, maxWidth: 380 }}>
+                      {n ? (
+                        <>
+                          <div style={{ fontWeight: 600, cursor: "pointer", color: "var(--ink)" }} onClick={() => onSelectPaper(n.id)} data-reading-title>
+                            <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
+                            {n.title}
+                          </div>
+                          <div style={{ color: "var(--ink-faint)", fontSize: 11 }}>
+                            {n.authors.slice(0, 3).join(", ")}
+                            {n.authors.length > 3 ? " et al." : ""}
+                          </div>
+                          {onOpenPage && (
+                            <button type="button" className="pp-open" onClick={(e) => { e.stopPropagation(); onOpenPage(n.id); }} title="Abstract, tags and the broken-down extraction">
+                              Paper page →
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <div style={{ color: "var(--ink-faint)" }} title="This work is not in the current catalogue snapshot">
+                          <span className="mono">{it.item_id}</span> (not in this snapshot)
+                        </div>
+                      )}
+                      <div style={{ marginTop: 4 }}>
+                        <ProjectTagsEditor
+                          projects={it.projects}
+                          allProjects={list.allProjects}
+                          disabled={list.mode === "loading" || list.mode === "error"}
+                          onAddTag={(tag) => list.addProject(it.item_id, tag)}
+                          onRemoveTag={(tag) => list.removeProject(it.item_id, tag)}
+                          addLabel="+ tag"
+                        />
+                      </div>
+                      {editingNote === it.item_id ? (
+                        <input
+                          className="search-input"
+                          style={{ marginTop: 4, padding: "3px 7px", fontSize: 11.5 }}
+                          autoFocus
+                          value={noteDraft}
+                          maxLength={2000}
+                          placeholder="Note (Enter to save, Esc to cancel)"
+                          onChange={(e) => setNoteDraft(e.target.value)}
+                          onBlur={() => saveNote(it.item_id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") saveNote(it.item_id);
+                            if (e.key === "Escape") setEditingNote(null);
+                          }}
+                        />
+                      ) : (
+                        <button
+                          className="reading-note"
+                          onClick={() => {
+                            // A formatted note is edited in focus mode, which keeps its formatting.
+                            if (it.note && /[\n*_`#<>\\$[~]/.test(it.note)) {
+                              setFocusAt(it.item_id);
+                              requestFullScreen();
+                              return;
+                            }
+                            setNoteDraft(it.note ?? "");
+                            setEditingNote(it.item_id);
+                          }}
+                          title="Edit note"
+                        >
+                          {it.note ? `✎ ${notesPlain(it.note)}` : "+ note"}
+                        </button>
+                      )}
+                    </td>
+                    <VenueCell venue={n?.venue} />
+                    <td className="mono" style={{ textAlign: "right" }}>
+                      {n?.year ?? "–"}
+                    </td>
+                    <td className="mono" style={{ textAlign: "right" }}>
+                      {n?.citation_count !== undefined ? n.citation_count.toLocaleString() : "–"}
+                    </td>
+                    <td className="mono" style={{ textAlign: "right", color: ancCount ? "#047857" : "var(--ink-faint)" }}>
+                      {ancCount}
+                    </td>
+                    <td className="mono" style={{ textAlign: "right", color: descCount ? "#1d4ed8" : "var(--ink-faint)" }}>
+                      {descCount}
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      {n && <ZoteroOrFindIt work={n} />}
+                    </td>
+                    <td style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 190 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
+                    <td>
+                      <select
+                        className="reading-status"
+                        style={STATUS_COLOURS[it.status]}
+                        value={it.status}
+                        onChange={(e) => list.setStatus(it.item_id, e.target.value as ReadingStatus)}
+                        aria-label="Reading status"
+                      >
+                        {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((s) => (
+                          <option key={s} value={s}>
+                            {READING_STATUS_LABELS[s]}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", flexWrap: "nowrap" }}>
+                        {sortBy === "manual" && projectFilter === "__all__" && (
+                          <>
+                            {moveButton("⤒", "Move to top", !first || first.item_id === it.item_id, () => list.move(it.item_id, first.item_id, "before"))}
+                            {moveButton("↑", "Move up", !prev, () => list.move(it.item_id, prev.item_id, "before"))}
+                            {moveButton("↓", "Move down", !next, () => list.move(it.item_id, next.item_id, "after"))}
+                          </>
+                        )}
+                        <button
+                          className="pill reading-move"
+                          style={{ color: "var(--danger)" }}
+                          onClick={() => list.remove(it.item_id)}
+                          title="Remove from reading list"
+                          aria-label="Remove from reading list"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {rows.length === 0 && (
+            <div style={{ padding: "14px 2px", color: "var(--ink-faint)", fontSize: 12.5 }}>
+              No works on the list match the filters.
+            </div>
+          )}
+        </div>
+      )}
+      </FilterLayout>
+    </div>
+  );
+};

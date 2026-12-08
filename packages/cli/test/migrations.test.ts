@@ -1,0 +1,312 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { setupRepo } from "./helpers/repo.ts";
+import { startFakeTurso } from "./helpers/fakeTurso.ts";
+
+setupRepo();
+const turso = await startFakeTurso();
+process.env.TURSO_DATABASE_URL = turso.url;
+after(() => turso.close());
+
+const { DbClient } = await import("../src/db.ts");
+const { backfillUnifiedWorks, deterministicWorkId, runSchemaMigrations, verifyUnifiedWorks } = await import(
+  "../src/migrations.ts"
+);
+const { runDbMigrateWorks } = await import("../src/dbSync.ts");
+
+const client = new DbClient(turso.url);
+
+test("runSchemaMigrations applies numbered migrations in order and is idempotent", async () => {
+  const first = await runSchemaMigrations(client);
+  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql"]);
+  assert.deepEqual(first.alreadyApplied, []);
+
+  const migRows = turso.db
+    .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
+    .all() as Array<{ version: number; name: string }>;
+  assert.equal(migRows.length, 2);
+  assert.equal(migRows[0].version, 1);
+  assert.equal(migRows[0].name, "0001_baseline.sql");
+  assert.equal(migRows[1].version, 2);
+  assert.equal(migRows[1].name, "0002_unified_works.sql");
+
+  const tables = new Set(
+    (
+      turso.db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all() as Array<{ name: string }>
+    ).map((r) => r.name)
+  );
+  for (const t of [
+    "papers",
+    "screening_log",
+    "screening_decisions",
+    "schema_migrations",
+    "works",
+    "work_identifiers",
+    "work_identifier_conflicts",
+    "screening_events",
+  ]) {
+    assert.ok(tables.has(t), `expected table ${t} to exist`);
+  }
+
+  // Second run applies nothing
+  const second = await runSchemaMigrations(client);
+  assert.deepEqual(second.applied, []);
+  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql"]);
+});
+
+test("backfillUnifiedWorks migrates papers + screening_log + screening_decisions idempotently and logs DOI conflicts", async () => {
+  const usableAbstract =
+    "We investigate cognitive offloading and metacognitive monitoring in human-AI collaborative decision-making across two controlled experiments.";
+
+  const paperA = {
+    id: "paperA2024",
+    work_type: "paper",
+    title: "Cognitive Offloading in Human-AI Decision Making",
+    authors: ["Ada Lovelace"],
+    year: 2024,
+    venue: "CHI",
+    doi: "10.1145/111111",
+    arxiv_id: "2401.00001",
+    openalex_id: "https://openalex.org/W100",
+    s2_id: "s2deadbeef100",
+    eric_id: "ED100",
+    zotero_item_key: "ZOTITEM1",
+    zotero_pdf_key: "ZOTPDF1",
+    discipline: "HCI",
+    version_status: "published_fulltext",
+    read_depth: "human_read_deep",
+    reading_tier: "tier1",
+    lenses: [],
+    tags: ["offloading"],
+    abstract: usableAbstract,
+    citation_count: 42,
+    sources: ["test"],
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-02T00:00:00.000Z",
+  };
+
+  // Duplicate DOI with paperA, marked excluded
+  const paperB = {
+    id: "paperB2025",
+    work_type: "paper",
+    title: "Duplicate DOI Companion Record",
+    authors: ["Grace Hopper"],
+    year: 2025,
+    venue: "NeurIPS",
+    doi: "10.1145/111111",
+    zotero_item_key: "ZOTITEM2",
+    discipline: "NLP",
+    version_status: "abstract_only",
+    read_depth: "abstract_only",
+    reading_tier: "excluded",
+    lenses: [],
+    tags: [],
+    abstract: usableAbstract,
+    citation_count: 5,
+    sources: ["test"],
+    created_at: "2026-02-01T00:00:00.000Z",
+    updated_at: "2026-02-02T00:00:00.000Z",
+  };
+
+  for (const p of [paperA, paperB]) {
+    turso.db
+      .prepare(
+        `INSERT INTO papers (id, title, year, venue, doi, arxiv_id, work_type, discipline, reading_tier, read_depth, zotero_item_key, zotero_pdf_key, citation_count, has_abstract, data, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        p.id,
+        p.title,
+        p.year,
+        p.venue,
+        p.doi,
+        (p as { arxiv_id?: string }).arxiv_id ?? null,
+        p.work_type,
+        p.discipline,
+        p.reading_tier,
+        p.read_depth,
+        p.zotero_item_key,
+        (p as { zotero_pdf_key?: string }).zotero_pdf_key ?? null,
+        p.citation_count,
+        1,
+        JSON.stringify(p),
+        p.updated_at
+      );
+  }
+
+  const screeningRows = [
+    {
+      id: "scr-linked-1",
+      paper_id: "paperA2024",
+      run_id: "run-1",
+      stage: "title_abstract",
+      decision: "include",
+      decided_by: "human_verified",
+      date: "2026-01-01",
+      title: paperA.title,
+      doi: paperA.doi,
+      abstract: usableAbstract,
+      rationale: "Included at title/abstract.",
+    },
+    {
+      id: "scr-cand-2",
+      run_id: "run-1",
+      stage: "title_abstract",
+      decision: "maybe",
+      decided_by: "agent_draft",
+      date: "2026-03-01",
+      title: "Metacognitive Scaffolding in Tutors",
+      year: 2025,
+      doi: "10.1000/cand2",
+      arxiv_id: "2502.00002",
+      eric_id: "EJ200",
+      abstract: usableAbstract,
+      rationale: "Passed keyword pre-screen.",
+    },
+    {
+      id: "scr-na-3",
+      run_id: "run-2",
+      stage: "title_abstract",
+      decision: "needs_abstract",
+      decided_by: "agent_draft",
+      date: "2026-03-02",
+      title: "Paper Without Abstract",
+      doi: "10.1000/na3",
+    },
+    {
+      id: "scr-exc-4",
+      run_id: "run-2",
+      stage: "title_abstract",
+      decision: "exclude",
+      reason: "off_topic",
+      decided_by: "agent_draft",
+      date: "2026-03-03",
+      title: "Unrelated Benchmark Paper",
+      doi: "10.1000/exc4",
+      abstract: "Unrelated benchmark abstract without target terms. ".repeat(4),
+    },
+  ];
+
+  for (const s of screeningRows) {
+    turso.db
+      .prepare(
+        `INSERT INTO screening_log (id, paper_id, run_id, stage, decision, reason, decided_by, date, title, doi, has_abstract, data)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        s.id,
+        (s as { paper_id?: string }).paper_id ?? null,
+        s.run_id,
+        s.stage,
+        s.decision,
+        (s as { reason?: string }).reason ?? null,
+        s.decided_by,
+        s.date,
+        s.title,
+        s.doi ?? null,
+        s.abstract ? 1 : 0,
+        JSON.stringify(s)
+      );
+  }
+
+  turso.db
+    .prepare("INSERT INTO screening_decisions (id, decision, note, decided_at, applied_at) VALUES (?, ?, ?, ?, ?)")
+    .run("scr-linked-1", "include", "Confirmed core paper", "2026-01-01T12:00:00.000Z", "2026-01-01T13:00:00.000Z");
+  turso.db
+    .prepare("INSERT INTO screening_decisions (id, decision, note, decided_at, applied_at) VALUES (?, ?, ?, ?, NULL)")
+    .run("scr-cand-2", "include", "Promote candidate", "2026-03-05T10:00:00.000Z");
+
+  // 1st backfill + verify
+  const bf1 = await backfillUnifiedWorks(client);
+  assert.equal(bf1.worksUpserted, 5);
+  assert.equal(bf1.conflictsRecorded, 1);
+  assert.equal(bf1.screeningEventsUpserted, 6);
+
+  const verify1 = await verifyUnifiedWorks(client);
+  assert.equal(verify1.ok, true);
+  assert.equal(verify1.papersCount, 2);
+  assert.equal(verify1.screeningCount, 4);
+  assert.equal(verify1.worksCount, 5);
+  assert.equal(verify1.conflictsCount, 1);
+  assert.equal(verify1.fkViolations, 0);
+
+  // Verify deterministic wrk_<sha256-16> surrogate IDs and both duplicate-DOI works preserved
+  const expectedIdA = deterministicWorkId("paper", "paperA2024");
+  const expectedIdB = deterministicWorkId("paper", "paperB2025");
+  assert.match(expectedIdA, /^wrk_[0-9a-f]{16}$/);
+  assert.match(expectedIdB, /^wrk_[0-9a-f]{16}$/);
+
+  const workA = turso.db.prepare("SELECT * FROM works WHERE legacy_paper_id = 'paperA2024'").get() as Record<string, unknown>;
+  const workB = turso.db.prepare("SELECT * FROM works WHERE legacy_paper_id = 'paperB2025'").get() as Record<string, unknown>;
+  assert.equal(workA.work_id, expectedIdA);
+  assert.equal(workA.lifecycle_status, "included");
+  assert.equal(workA.legacy_screening_id, "scr-linked-1");
+  assert.equal(workB.work_id, expectedIdB);
+  assert.equal(workB.lifecycle_status, "excluded");
+
+  // Verify lifecycle statuses of standalone screening works
+  const candWork = turso.db.prepare("SELECT lifecycle_status FROM works WHERE legacy_screening_id = 'scr-cand-2'").get() as {
+    lifecycle_status: string;
+  };
+  const naWork = turso.db.prepare("SELECT lifecycle_status FROM works WHERE legacy_screening_id = 'scr-na-3'").get() as {
+    lifecycle_status: string;
+  };
+  const excWork = turso.db.prepare("SELECT lifecycle_status FROM works WHERE legacy_screening_id = 'scr-exc-4'").get() as {
+    lifecycle_status: string;
+  };
+  assert.equal(candWork.lifecycle_status, "candidate");
+  assert.equal(naWork.lifecycle_status, "needs_abstract");
+  assert.equal(excWork.lifecycle_status, "excluded");
+
+  // Verify all 6 identifier schemes populated
+  const schemes = new Set(
+    (turso.db.prepare("SELECT DISTINCT scheme FROM work_identifiers").all() as Array<{ scheme: string }>).map(
+      (r) => r.scheme
+    )
+  );
+  for (const scheme of ["doi", "arxiv", "openalex", "s2", "eric", "zotero_item"]) {
+    assert.ok(schemes.has(scheme), `expected identifier scheme ${scheme}`);
+  }
+
+  // Verify duplicate DOI conflict logged without overwriting paperA's claim
+  const doiOwner = turso.db
+    .prepare("SELECT work_id FROM work_identifiers WHERE scheme = 'doi' AND value = '10.1145/111111'")
+    .get() as { work_id: string };
+  assert.equal(doiOwner.work_id, expectedIdA);
+
+  const conflict = turso.db
+    .prepare("SELECT scheme, value, existing_work_id, incoming_legacy_id FROM work_identifier_conflicts")
+    .get() as Record<string, unknown>;
+  assert.deepEqual(
+    { ...conflict },
+    {
+      scheme: "doi",
+      value: "10.1145/111111",
+      existing_work_id: expectedIdA,
+      incoming_legacy_id: "paperB2025",
+    }
+  );
+
+  // 2nd backfill + CLI wrapper lit db migrate-works --verify must be 100% idempotent
+  const bf2 = await backfillUnifiedWorks(client);
+  assert.equal(bf2.identifiersInserted, 0);
+  assert.equal(bf2.conflictsRecorded, 0);
+
+  const cliSummary = await runDbMigrateWorks({ verify: true, quiet: true });
+  assert.deepEqual(cliSummary.migrations.applied, []);
+  assert.equal(cliSummary.verify?.ok, true);
+  assert.equal(cliSummary.verify?.worksCount, 5);
+  assert.equal(cliSummary.verify?.conflictsCount, 1);
+  assert.equal(cliSummary.verify?.fkViolations, 0);
+  assert.equal(cliSummary.verify?.identifiersCount, verify1.identifiersCount);
+
+  // Legacy tables remain completely intact
+  const legacyPapersCount = Number((turso.db.prepare("SELECT count(*) AS n FROM papers").get() as { n: number }).n);
+  const legacyScreeningCount = Number(
+    (turso.db.prepare("SELECT count(*) AS n FROM screening_log").get() as { n: number }).n
+  );
+  assert.equal(legacyPapersCount, 2);
+  assert.equal(legacyScreeningCount, 4);
+});

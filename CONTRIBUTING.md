@@ -1,0 +1,40 @@
+# Contributing to Literature Workbench
+
+Thanks for contributing to Literature Workbench!
+
+## Workspace Commands
+
+Run all commands from the repository root on **Node.js 22**:
+
+```bash
+npm install
+npm run typecheck
+npm test
+npm run build
+```
+
+Useful package-specific commands:
+
+```bash
+# Run CLI commands against a target corpus directory
+npm run lit -- --repo /path/to/corpus stats
+
+# Start the web viewer dev server
+npm run dev
+```
+
+## Epistemic Provenance Rules
+
+Contributions to the CLI, screening pipeline, or viewer must preserve the project's epistemic provenance guarantees:
+
+1. **Human decisions are sovereign:** Automated pre-screens, relevance scores, and agent draft scores (`provenance: "agent_draft"`) are strictly reading aids and must never overwrite human screening decisions or Zotero-derived `read_depth`.
+2. **Sealed extractions stay sealed:** Agent extractions (`sealed_artifacts`) must never be exposed in static exports or viewer APIs until `unsealed_at` is set after human deep reading.
+3. **No decision without an abstract:** Records lacking a usable abstract remain `needs_abstract` and are never auto-excluded from title alone.
+4. **No private corpus data in this repository:** Keep all domain examples, test fixtures, and templates generic and free of personal or unpublished research data.
+
+## Pull Request Checklist
+
+- `npm run typecheck` passes with 0 errors.
+- `npm test` passes with 0 failures across both `@lit-workbench/cli` and `@lit-workbench/web`.
+- `npm run build` succeeds for both `packages/cli` and `apps/web`.
+- Changes to `.github/workflows/*.yml` or `templates/corpus/.github/workflows/*.yml` remain valid YAML and contain no hardcoded private repository names.

@@ -1,0 +1,88 @@
+# Literature Workbench
+
+An open-source, epistemic-provenance literature review workbench: a token-conscious research CLI (`@lit-workbench/cli`), a Zotero reading loop, and a progressive live Turso/Vercel ancestry viewer (`@lit-workbench/web`).
+
+## Key Capabilities
+
+- **Epistemic Provenance & Anti-Sycophancy:** Distinguishes `human_read_deep` / `human_skimmed` / `agent_extracted` / `fulltext_unread` / `abstract_only` across every graph node, paper card, and PRISMA summary. Automated screening never replaces human inclusion decisions, and 3-channel discovery pairs database queries and citation snowballing with explicit counter-hypothesis sweeps.
+- **Sealed Extractions:** Agent-drafted extractions, relevance rationales, and critical questions are stored sealed in SQLite/Turso (`lit sealed put`) and remain hidden from git and the viewer until the owner has deep-read the paper in Zotero (`lit db push` + `lit sealed export`).
+- **Zotero Reading Loop:** Incremental sync (`lit zotero sync`, `lit zotero ingest`) pulls PDFs, converts them to page-anchored Markdown, syncs your highlights and child notes back to `notes/papers/` (`lit notes render`), derives read depth from your Zotero highlights and `#deep`/`#skimmed`/`#unread` tags, and pushes abstract highlights from the viewer back to Zotero PDFs (`lit zotero push-highlights`).
+- **2-Tier Progressive Live Turso Viewer:** Vercel serverless router (`apps/web/api/router.js`) backed by Turso (libSQL) streams Tier 1 core papers immediately and Tier 2 screening candidates progressively, with ETag caching, password middleware, optional sync passcode, and live Zotero/search job panels.
+- **Pure-TS `mupdf` WASM PDF Converter + Optional `pymupdf4llm` Adapter:** Converts PDFs out of the box in Node 22 via `mupdf` WASM (`pdf.converter: "builtin-ts"`), or delegates to `python/pdf_to_markdown.py` (`pymupdf4llm` + Tesseract OCR) or any custom `command` template.
+- **Declarative Domain Configuration (`lit.config.yaml`):** Configure project branding, institutional proxy/discovery URLs, discipline rules, keyword pre-screening terms, scoring rubrics, Zotero highlight palettes, and PDF conversion in a single YAML file (`lit config init`, `lit config show`).
+
+## Architecture Overview
+
+```
+literature-workbench/
+├── packages/
+│   └── cli/                 # @lit-workbench/cli (`lit` CLI, PRISMA-S, Zotero, Turso sync, mupdf WASM)
+├── apps/
+│   └── web/                 # @lit-workbench/web (React + Vite + D3 ancestry viewer + Vercel /api/router)
+├── python/                  # Optional pymupdf4llm OCR converter (pdf_to_markdown.py) & quote locator
+├── skills/                  # Agent skills (lit-deep-research, pdf-to-markdown)
+├── templates/
+│   └── corpus/              # Starter corpus repo template (lit.config.yaml, charter, lens, workflows)
+└── .github/workflows/       # CI + reusable GitHub Actions workflows for corpus repos
+```
+
+## 2-Minute Quickstart
+
+### 1. Install & Verify Locally
+
+Requires **Node.js >= 22**.
+
+```bash
+git clone https://github.com/ssfgreen/literature-workbench.git
+cd literature-workbench
+npm install
+npm run typecheck
+npm test
+npm run build
+```
+
+### 2. Initialize a Corpus Directory
+
+Create a separate corpus repository (or directory) from `templates/corpus/` and initialize `lit.config.yaml`:
+
+```bash
+mkdir my-corpus && cd my-corpus
+cp -r ../literature-workbench/templates/corpus/. .
+cp .env.example .env.local
+
+# Or generate lit.config.yaml directly via the CLI:
+npm --prefix ../literature-workbench run lit -- --repo . config init --preset generic
+npm --prefix ../literature-workbench run lit -- --repo . config show
+```
+
+Run zero-key academic API searches or local SQLite indexing right away:
+
+```bash
+npm --prefix ../literature-workbench run lit -- --repo . search-api "cognitive offloading" --source openalex
+npm --prefix ../literature-workbench run lit -- --repo . export
+```
+
+### 3. Live Viewer with Turso + Vercel
+
+1. **Create a Turso database** and add `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` to `.env.local`.
+2. **Migrate and push your corpus state:**
+   ```bash
+   npm --prefix ../literature-workbench run lit -- --repo . db migrate
+   npm --prefix ../literature-workbench run lit -- --repo . db push
+   ```
+3. **Run the viewer locally** (`npm run dev` from the monorepo root) or **deploy `apps/web` to Vercel**:
+   - Set Root Directory to `apps/web`.
+   - Configure environment variables: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `VIEWER_PASSWORD`, optional `SYNC_PASSCODE`, and for GitHub Actions triggers: `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPO_OWNER`, `GITHUB_CORPUS_REPO`, `ZOTERO_API_KEY`, `ZOTERO_USER_ID`.
+
+### 4. Reusable GitHub Actions Workflows
+
+Copy `templates/corpus/.github/workflows/` into your corpus repository so Zotero sync, search jobs, screening application, and Turso migrations run via thin callers referencing `ssfgreen/literature-workbench/.github/workflows/reusable-*.yml@main`:
+
+- `reusable-zotero-sync.yml`
+- `reusable-search.yml`
+- `reusable-screening-apply.yml`
+- `reusable-db-migrate.yml`
+
+## License
+
+MIT — see [LICENSE](LICENSE).

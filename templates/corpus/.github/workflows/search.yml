@@ -1,0 +1,26 @@
+name: Search & Screen
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id: { required: false, default: "" }
+      query: { required: false, default: "" }
+      sources: { required: false, default: "openalex,semantic-scholar,crossref" }
+      limit: { required: false, default: "25" }
+      from_year: { required: false, default: "" }
+      lens_id: { required: false, default: "" }
+
+permissions:
+  contents: write
+
+jobs:
+  search-and-screen:
+    uses: ssfgreen/literature-workbench/.github/workflows/reusable-search.yml@main
+    with:
+      job_id: ${{ inputs.job_id }}
+      query: ${{ inputs.query }}
+      sources: ${{ inputs.sources }}
+      limit: ${{ inputs.limit }}
+      from_year: ${{ inputs.from_year }}
+      lens_id: ${{ inputs.lens_id }}
+    secrets: inherit

@@ -1,0 +1,1544 @@
+import { HighlightsView } from "./components/HighlightsView";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { SIZE_THRESHOLDS, SIZE_TIERS, type SizeBy } from "./components/graph/layout";
+import { FilterSection, FilterToggle, SearchBox, useFilterSidebar } from "./components/FilterSidebar";
+import { UnifiedFilterSections } from "./components/UnifiedFilters";
+import { getUnifiedFilters, setUnifiedFilters, useUnifiedFilters } from "./utils/filterStore";
+import {
+  EMPTY_UNIFIED_FILTERS,
+  SEARCH_PLACEHOLDER,
+  clearUnifiedFilters,
+  countUnifiedFilters,
+  matchesUnifiedFilters,
+  searchTextOf,
+  type SectionId,
+  type UnifiedFilters,
+} from "./utils/unifiedFilters";
+import { AncestryGraph } from "./components/AncestryGraph";
+import { AuthorGraph } from "./components/AuthorGraph";
+import { AuthorInspector } from "./components/AuthorInspector";
+import { AuthorLegend, AuthorsBlock } from "./components/AuthorControls";
+import { authorIndexOf, resolveAuthorId } from "./utils/authorIdentity";
+import { DEFAULT_AUTHOR_OPTIONS, authorStats, buildAuthorGraph } from "./utils/authorGraph";
+import { LibraryTable } from "./components/LibraryTable";
+import { PaperInspector } from "./components/PaperInspector";
+import { PaperPage } from "./components/PaperPage";
+import { PrismaView } from "./components/PrismaView";
+import { QueueTable } from "./components/QueueTable";
+import { ReadingListNotice, ReadingListTable } from "./components/ReadingListTable";
+import { ProjectScopeBar } from "./components/projects/ProjectScopeBar";
+import { ProjectView } from "./components/projects/ProjectView";
+import { useProjectNav } from "./utils/projectNav";
+import { ThesisIdeaView } from "./components/ThesisIdeaView";
+import { ScreeningTable } from "./components/ScreeningTable";
+import {
+  getPrismaVerification,
+  hasAbstract,
+  isAdmitted,
+  agentScreenOf,
+  stageOf,
+  type GraphPayload,
+  type PaperNode,
+  type ReadDepth,
+  type ScreeningChoice,
+} from "./types";
+import { buildLibraryLinks } from "./utils/libraryLinks";
+import { normalizeVenue, VENUE_CLUSTERS, type VenueClusterId } from "./utils/venues";
+import { applyScreeningDecisions, loadScreeningDecisions, saveScreeningDecisions, type ScreeningRemote } from "./utils/screeningStore";
+import { useReadingList } from "./utils/readingListStore";
+import { AbstractHighlightsContext, useAbstractHighlightStore } from "./utils/abstractHighlightStore";
+import {
+  applyLiveZotero,
+  fetchLiveZotero,
+  matchesIngestionFilter,
+  syncStageWithZotero,
+  useZoteroJobs,
+  type IngestionFilter,
+  type LiveZotero,
+} from "./utils/zoteroJobs";
+import { sourceLabel } from "./utils/sourceLabel";
+import { isLiveDataSource } from "./utils/dataSource";
+import {
+  PHONE_QUERY,
+  TAB_LABELS,
+  defaultTop,
+  isPhoneNow,
+  navKeyOf,
+  parseUrlState,
+  syncBrowserHistory,
+  type GraphView,
+  type PrismaFilter,
+  type TabKey,
+  type UrlState,
+} from "./utils/urlRouter";
+import { loadViewerConfig } from "./utils/viewerConfig";
+import { useViewerConfig } from "./utils/useViewerConfig";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { LoadingOverlay, type LoadingStage } from "./components/LoadingOverlay";
+import { readCachedGraph, writeCachedGraph } from "./utils/graphCache";
+import { mergeCandidateTier } from "./utils/graphMerge";
+import type { CandidateTierPayload } from "./types";
+
+/** Where screening decisions are kept ("store" is the database), and whether the latest ones have reached it. */
+export interface ScreeningSync {
+  mode: "loading" | "store" | "browser" | "error";
+  status: "saved" | "saving" | "unsaved" | "passcode" | "error";
+  message?: string;
+  unsaved: number;
+  applyUrl?: string;
+  applyMessage?: string;
+}
+
+export const App: React.FC = () => {
+  const viewerConfig = useViewerConfig();
+  useEffect(() => {
+    void loadViewerConfig();
+  }, []);
+  useEffect(() => {
+    document.title = viewerConfig.projectName;
+  }, [viewerConfig.projectName]);
+
+  const initial = useMemo(() => {
+    const st = parseUrlState();
+    // A URL that carries filters (a shared link) replaces the saved ones.
+    if (st.filters) setUnifiedFilters(st.filters);
+    return st;
+  }, []);
+  const [data, setData] = useState<GraphPayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingStage, setLoadingStage] = useState<LoadingStage>("connecting");
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [bgStatus, setBgStatus] = useState<
+    | { kind: "none" }
+    | { kind: "refreshing"; label: string }
+    | { kind: "hydrating"; label: string }
+    | { kind: "error"; message: string; retryMode: "all" | "candidates"; coreSnapshot?: GraphPayload }
+  >({ kind: "none" });
+  const [tab, setTab] = useState<TabKey>(initial.tab);
+  // The tab the paper page was opened from, for its Back button.
+  const [pageFrom, setPageFrom] = useState<TabKey>("graph");
+  const openPaperPage = (id: string) => {
+    if (tab !== "paper") setPageFrom(tab);
+    setSelectedId(id);
+    setTab("paper");
+  };
+  const [search, setSearch] = useState(initial.q);
+  // The input updates at once; filtering and the graph follow the deferred value.
+  const deferredSearch = useDeferredValue(search);
+  // The shared filters: one set for every view.
+  const [uf, setUf] = useUnifiedFilters();
+  const ingestionFilter: IngestionFilter = uf.fullText;
+  const setIngestionFilter = (v: IngestionFilter) => setUf((f) => ({ ...f, fullText: v }));
+  const [selectedDepths, setSelectedDepths] = useState<Set<ReadDepth>>(initial.depth);
+  const [selectedVenues, setSelectedVenues] = useState<Set<string>>(initial.venues);
+  const [collapsedClusters, setCollapsedClusters] = useState<Set<VenueClusterId>>(
+    () => new Set<VenueClusterId>(["cogpsy_journals", "preprints", "reports_books"])
+  );
+  const [prismaFilter, setPrismaFilter] = useState<PrismaFilter>(initial.prismaFilter);
+  const [selectedId, setSelectedId] = useState<string | null>(initial.paper);
+  const [activeRunId, setActiveRunId] = useState<string | null>(initial.run);
+  const [sizeBy, setSizeBy] = useState<SizeBy>(initial.size);
+  const [admittedOnly, setAdmittedOnly] = useState(initial.admittedOnly);
+  const [minStage, setMinStage] = useState<number>(initial.stage);
+  const [stageOnly, setStageOnly] = useState<boolean>(initial.stageOnly);
+  const [screeningDecisions, setScreeningDecisions] = useState<Record<string, ScreeningChoice>>(() => {
+    try {
+      const raw = localStorage.getItem("lit_screening_decisions_v1");
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const readingList = useReadingList();
+  const abstractHighlights = useAbstractHighlightStore();
+  // The graph's own filters count too: held back candidates shown, PRISMA provenance, venues, and a depth set by a ?depth= link.
+  const graphOwnCount =
+    (admittedOnly ? 0 : 1) + (prismaFilter !== "all" ? 1 : 0) + (selectedVenues.size > 0 ? 1 : 0) + (selectedDepths.size > 0 ? 1 : 0);
+  const graphFilterCount = countUnifiedFilters(uf, "graph") + graphOwnCount;
+  const clearGraphFilters = () => {
+    setUf(clearUnifiedFilters(uf, "graph"));
+    setAdmittedOnly(true);
+    setPrismaFilter("all");
+    setSelectedVenues(new Set());
+    setSelectedDepths(new Set());
+  };
+  const projectNav = useProjectNav();
+  const isPoppingRef = useRef(false);
+  // Set when an adjustment follows a change in the same step, so it replaces the history entry.
+  const replaceNextRef = useRef(false);
+  // The Full text value the stage adjustment last saw (declared with that effect; read by Back/Forward).
+  const lastFullTextRef = useRef<{ current: string } | null>(null);
+  const lastNavKeyRef = useRef<string>(navKeyOf({ ...initial, filters: initial.filters ?? getUnifiedFilters() }));
+  const [graphView, setGraphView] = useState<GraphView>(initial.view);
+  const [selectedAuthor, setSelectedAuthor] = useState<string | null>(initial.author);
+  const [withAuthor, setWithAuthor] = useState<string | null>(initial.with);
+  const [aTop, setATop] = useState<number | null>(initial.atop);
+  const [aPapers, setAPapers] = useState(initial.apapers);
+  const [aLinks, setALinks] = useState(initial.alinks);
+  const [aMinW, setAMinW] = useState(initial.aminw);
+  const [isPhone, setIsPhone] = useState(isPhoneNow);
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const mq = window.matchMedia(PHONE_QUERY);
+    const on = () => setIsPhone(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+
+  // Restore state on browser Back / Forward
+  useEffect(() => {
+    const onPopState = () => {
+      isPoppingRef.current = true;
+      const next = parseUrlState();
+      lastNavKeyRef.current = navKeyOf(next);
+      setGraphView(next.view);
+      setSelectedAuthor(next.author);
+      setWithAuthor(next.with);
+      setATop(next.atop);
+      setAPapers(next.apapers);
+      setALinks(next.alinks);
+      setAMinW(next.aminw);
+      setTab(next.tab);
+      setSelectedId(next.paper);
+      setActiveRunId(next.run);
+      // Only a graph entry carries filters and the graph search. Back to another view keeps the
+      // shared filters and the graph search as they are, so edits made off the graph are not undone.
+      if (next.tab === "graph") {
+        setUnifiedFilters(next.filters ?? EMPTY_UNIFIED_FILTERS);
+        // A restored Full text value comes with its own stage: no adjustment.
+        if (lastFullTextRef.current) lastFullTextRef.current.current = (next.filters ?? EMPTY_UNIFIED_FILTERS).fullText;
+        setSearch(next.q);
+      }
+      setSelectedDepths(next.depth);
+      setSelectedVenues(next.venues);
+      setPrismaFilter(next.prismaFilter);
+      setSizeBy(next.size);
+      setAdmittedOnly(next.admittedOnly);
+      setMinStage(next.stage);
+      setStageOnly(next.stageOnly);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  // Push history entry for discrete navigation/filter changes; replaceState for typing in search
+  // and for the numeric author controls.
+  useEffect(() => {
+    const state: UrlState = {
+      live: initial.live,
+      tab,
+      paper: selectedId,
+      run: activeRunId,
+      filters: uf,
+      depth: selectedDepths,
+      venues: selectedVenues,
+      prismaFilter,
+      size: sizeBy,
+      admittedOnly,
+      q: search,
+      stage: minStage,
+      stageOnly,
+      view: graphView,
+      author: selectedAuthor,
+      with: withAuthor,
+      atop: aTop,
+      apapers: aPapers,
+      alinks: aLinks,
+      aminw: aMinW,
+    };
+    if (isPoppingRef.current) {
+      isPoppingRef.current = false;
+      lastNavKeyRef.current = navKeyOf(state);
+      return;
+    }
+    const replaceNext = replaceNextRef.current;
+    replaceNextRef.current = false;
+    lastNavKeyRef.current = syncBrowserHistory(state, lastNavKeyRef.current, replaceNext);
+  }, [tab, selectedId, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW]);
+
+  const [screeningSync, setScreeningSync] = useState<ScreeningSync>({ mode: "loading", status: "saved", unsaved: 0 });
+  // Decisions the database has not confirmed yet (null withdraws one). Kept in localStorage too.
+  const dirtyRef = useRef<Record<string, ScreeningChoice | null>>(null as unknown as Record<string, ScreeningChoice | null>);
+  if (dirtyRef.current === null) {
+    try {
+      dirtyRef.current = JSON.parse(localStorage.getItem("lit_screening_unsaved_v1") || "{}") ?? {};
+    } catch {
+      dirtyRef.current = {};
+    }
+  }
+  const flushTimerRef = useRef<number | null>(null);
+  const savingRef = useRef(false);
+  const syncModeRef = useRef<ScreeningSync["mode"]>("loading");
+
+  const storeLocally = (next: Record<string, ScreeningChoice>) => {
+    try {
+      localStorage.setItem("lit_screening_decisions_v1", JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  // Decisions not yet confirmed by the database are remembered here, so closing the tab loses nothing.
+  const rememberUnsaved = () => {
+    try {
+      localStorage.setItem("lit_screening_unsaved_v1", JSON.stringify(dirtyRef.current));
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  // Send every unsaved decision to the database in one request.
+  const flushScreening = async (passcode?: string) => {
+    if (syncModeRef.current !== "store") return;
+    if (savingRef.current) {
+      scheduleFlush();
+      return;
+    }
+    const batch = dirtyRef.current;
+    if (Object.keys(batch).length === 0) return;
+    dirtyRef.current = {};
+    savingRef.current = true;
+    setScreeningSync((p) => ({ ...p, status: "saving", message: undefined }));
+    const result = await saveScreeningDecisions(batch, passcode);
+    savingRef.current = false;
+    if (!result.ok) {
+      // Keep the batch so nothing is lost; decisions made meanwhile take precedence.
+      dirtyRef.current = { ...batch, ...dirtyRef.current };
+      rememberUnsaved();
+      setScreeningSync((p) => ({
+        ...p,
+        status: result.passcodeRequired ? "passcode" : "error",
+        message: result.error,
+        unsaved: Object.keys(dirtyRef.current).length,
+      }));
+      return;
+    }
+    const stillDirty = Object.keys(dirtyRef.current).length;
+    rememberUnsaved();
+    setScreeningSync((p) => ({ ...p, status: stillDirty ? "unsaved" : "saved", message: undefined, unsaved: stillDirty }));
+    if (stillDirty) scheduleFlush();
+  };
+
+  const scheduleFlush = () => {
+    if (flushTimerRef.current) window.clearTimeout(flushTimerRef.current);
+    flushTimerRef.current = window.setTimeout(() => {
+      flushTimerRef.current = null;
+      void flushScreening();
+    }, 2500);
+  };
+
+  const [screeningRemote, setScreeningRemote] = useState<ScreeningRemote | null>(null);
+  const [screeningLoadAttempt, setScreeningLoadAttempt] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    void loadScreeningDecisions().then((remote) => {
+      if (!cancelled) setScreeningRemote(remote);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [screeningLoadAttempt]);
+  const retryScreeningLoad = () => {
+    syncModeRef.current = "loading";
+    setScreeningSync({ mode: "loading", status: "saved", unsaved: 0 });
+    setScreeningRemote(null);
+    setScreeningLoadAttempt((n) => n + 1);
+  };
+
+  // Once the database has answered, its open decisions are the truth. Only decisions this browser
+  // made and could not save yet are sent up; everything else held locally is replaced.
+  useEffect(() => {
+    if (!screeningRemote || !data || data.partial === "core" || syncModeRef.current !== "loading") return;
+    if (screeningRemote.failed) {
+      syncModeRef.current = "error";
+      setScreeningSync({ mode: "error", status: "error", unsaved: Object.keys(dirtyRef.current).length, message: screeningRemote.error });
+      return;
+    }
+    if (!screeningRemote.available) {
+      syncModeRef.current = "browser";
+      setScreeningSync({ mode: "browser", status: "saved", unsaved: 0, message: screeningRemote.error });
+      return;
+    }
+    syncModeRef.current = "store";
+    const saved = screeningRemote.decisions ?? {};
+    const pending = dirtyRef.current;
+    dirtyRef.current = {};
+    try {
+      // First visit since decisions moved to the database: carry over decisions this browser holds
+      // for works still waiting to be screened, where the database has none.
+      if (!localStorage.getItem("lit_screening_db_v1")) {
+        const open = new Set(data.nodes.filter((n) => stageOf(n) === 2).map((n) => n.id));
+        for (const [id, choice] of Object.entries(screeningDecisions)) {
+          if (open.has(id) && !saved[id] && !(id in pending)) pending[id] = choice;
+        }
+        localStorage.setItem("lit_screening_db_v1", "1");
+      }
+    } catch {
+      // ignore unreadable storage
+    }
+    const merged = { ...saved };
+    for (const [id, choice] of Object.entries(pending)) {
+      const same = choice ? saved[id]?.decision === choice.decision && (saved[id]?.note ?? "") === (choice.note ?? "") : !saved[id];
+      if (same) continue;
+      dirtyRef.current[id] = choice;
+      if (choice) merged[id] = choice;
+      else delete merged[id];
+    }
+    setScreeningDecisions(merged);
+    storeLocally(merged);
+    rememberUnsaved();
+    const unsaved = Object.keys(dirtyRef.current).length;
+    setScreeningSync({ mode: "store", status: unsaved ? "unsaved" : "saved", unsaved });
+    if (unsaved) scheduleFlush();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screeningRemote, data]);
+
+  const decideCandidate = (id: string, choice: ScreeningChoice | null) => {
+    setScreeningDecisions((prev) => {
+      const next = { ...prev };
+      if (choice) next[id] = choice;
+      else delete next[id];
+      storeLocally(next);
+      return next;
+    });
+    // Held as unsaved until the database confirms it. Without a database (or before it has answered)
+    // it waits here and is sent the next time this browser reaches one.
+    dirtyRef.current[id] = choice;
+    rememberUnsaved();
+    if (syncModeRef.current === "error") {
+      setScreeningSync((p) => ({ ...p, unsaved: Object.keys(dirtyRef.current).length }));
+    }
+    if (syncModeRef.current === "store") {
+      setScreeningSync((p) => ({ ...p, status: p.status === "passcode" ? "passcode" : "unsaved", unsaved: Object.keys(dirtyRef.current).length }));
+      scheduleFlush();
+    }
+  };
+
+  const applyScreening = async (passcode?: string) => {
+    await flushScreening(passcode);
+    if (Object.keys(dirtyRef.current).length > 0) return;
+    const result = await applyScreeningDecisions(passcode);
+    setScreeningSync((p) => ({
+      ...p,
+      status: result.passcodeRequired ? "passcode" : p.status,
+      applyUrl: result.ok ? result.workflowUrl : undefined,
+      applyMessage: result.ok
+        ? "Applying: the catalogue and this viewer update in a few minutes."
+        : result.error,
+    }));
+  };
+
+  const exportScreeningDecisions = () => {
+    const rows = Object.entries(screeningDecisions).map(([id, d]) => ({ id, ...d }));
+    const blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `screening-decisions-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  /** A single paper check: show its Zotero result (including any recovered abstract) for this session. */
+  const noteZoteroCheck = (
+    id: string,
+    patch: { zotero_status?: LiveZotero["zotero_status"]; zotero_item_key?: string; zotero_pdf_synced?: false | null; abstract?: string }
+  ) => {
+    setZoteroSession((prev) => ({ ...prev, [id]: { ...(prev[id] ?? {}), ...patch } }));
+  };
+
+  const hydrateCandidates = useCallback(async (corePayload: GraphPayload, signal?: AbortSignal) => {
+    const pendingCount = corePayload.pending_candidates_count ?? 0;
+    setBgStatus({
+      kind: "hydrating",
+      label: pendingCount > 0 ? `Hydrating ${pendingCount.toLocaleString()} candidates…` : "Loading screening queue…",
+    });
+    const res = await fetch("/api/graph?tier=candidates", { signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const candidatePayload = (await res.json()) as CandidateTierPayload;
+    const merged = mergeCandidateTier(corePayload, candidatePayload);
+    return merged;
+  }, []);
+
+  useEffect(() => {
+    const inlineData = (window as unknown as { __INLINE_GRAPH__?: GraphPayload }).__INLINE_GRAPH__;
+    if (inlineData) {
+      setData(inlineData);
+      return;
+    }
+
+    let cancelled = false;
+    const ac = new AbortController();
+    const live = isLiveDataSource();
+
+    if (!live) {
+      setError(null);
+      setLoadingStage("loading_core");
+      fetch("/graph.json", { signal: ac.signal })
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then((json: GraphPayload) => {
+          if (!cancelled) {
+            setLoadingStage("preparing");
+            setData(json);
+          }
+        })
+        .catch((err) => {
+          if (!cancelled && !ac.signal.aborted) {
+            setError(`Failed to load /graph.json (${String(err)}). Run 'lit export' first.`);
+          }
+        });
+      return () => {
+        cancelled = true;
+        ac.abort();
+      };
+    }
+
+    (async () => {
+      setError(null);
+      setLoadingStage("connecting");
+      const cached = await readCachedGraph();
+      if (cancelled) return;
+
+      if (cached) {
+        setData(cached.payload);
+        setBgStatus({ kind: "refreshing", label: "Refreshing live data…" });
+        try {
+          const [coreRes, candRes] = await Promise.all([
+            fetch("/api/graph?tier=core", { signal: ac.signal }),
+            fetch("/api/graph?tier=candidates", { signal: ac.signal }),
+          ]);
+          if (!coreRes.ok) throw new Error(`HTTP ${coreRes.status}`);
+          if (!candRes.ok) throw new Error(`HTTP ${candRes.status}`);
+          const [corePayload, candPayload] = (await Promise.all([coreRes.json(), candRes.json()])) as [
+            GraphPayload,
+            CandidateTierPayload,
+          ];
+          if (cancelled) return;
+          const merged = mergeCandidateTier(corePayload, candPayload);
+          setData(merged);
+          setBgStatus({ kind: "none" });
+          void writeCachedGraph(merged);
+        } catch (err) {
+          if (!cancelled && !ac.signal.aborted) {
+            setBgStatus({
+              kind: "error",
+              message: `Refresh failed (${err instanceof Error ? err.message : String(err)})`,
+              retryMode: "all",
+            });
+          }
+        }
+        return;
+      }
+
+      // Cold load: fetch tier=core first so Library/Graph/Reading List/Projects render immediately,
+      // then hydrate tier=candidates in the background.
+      let corePayload: GraphPayload;
+      try {
+        setLoadingStage("loading_core");
+        const coreRes = await fetch("/api/graph?tier=core", { signal: ac.signal });
+        if (!coreRes.ok) throw new Error(`HTTP ${coreRes.status}`);
+        corePayload = (await coreRes.json()) as GraphPayload;
+        if (cancelled) return;
+        setLoadingStage("preparing");
+        setData(corePayload);
+      } catch (err) {
+        if (!cancelled && !ac.signal.aborted) {
+          setError(`Failed to load /api/graph?tier=core (${err instanceof Error ? err.message : String(err)}).`);
+        }
+        return;
+      }
+
+      try {
+        const merged = await hydrateCandidates(corePayload, ac.signal);
+        if (cancelled) return;
+        setData(merged);
+        setBgStatus({ kind: "none" });
+        void writeCachedGraph(merged);
+      } catch (err) {
+        if (!cancelled && !ac.signal.aborted) {
+          setBgStatus({
+            kind: "error",
+            message: `Candidates failed (${err instanceof Error ? err.message : String(err)})`,
+            retryMode: "candidates",
+            coreSnapshot: corePayload,
+          });
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      ac.abort();
+    };
+  }, [loadAttempt, hydrateCandidates]);
+
+  const retryLoad = () => {
+    setError(null);
+    setLoadingStage("connecting");
+    setLoadAttempt((n) => n + 1);
+  };
+
+  const retryBgLoad = () => {
+    if (bgStatus.kind !== "error") return;
+    if (bgStatus.retryMode === "candidates" && bgStatus.coreSnapshot) {
+      const coreSnapshot = bgStatus.coreSnapshot;
+      void hydrateCandidates(coreSnapshot)
+        .then((merged) => {
+          setData(merged);
+          setBgStatus({ kind: "none" });
+          void writeCachedGraph(merged);
+        })
+        .catch((err) => {
+          setBgStatus({
+            kind: "error",
+            message: `Candidates failed (${err instanceof Error ? err.message : String(err)})`,
+            retryMode: "candidates",
+            coreSnapshot,
+          });
+        });
+      return;
+    }
+    setLoadAttempt((n) => n + 1);
+  };
+
+  // graph.json is a snapshot. The Zotero state of papers that changed in the database since it was
+  // generated is fetched once the snapshot has loaded, and again after a resync or a finished import.
+  const [liveZotero, setLiveZotero] = useState<Record<string, LiveZotero>>({});
+  // What a single paper check learnt in this session (shown at once, before the next live fetch).
+  const [zoteroSession, setZoteroSession] = useState<Record<string, Partial<LiveZotero> & { abstract?: string }>>({});
+  const generatedAt = data?.generated_at;
+  const refreshLiveZotero = useCallback(() => {
+    if (!generatedAt) return;
+    void fetchLiveZotero(generatedAt).then((live) => {
+      setLiveZotero(live);
+      setZoteroSession({});
+    });
+  }, [generatedAt]);
+  useEffect(() => refreshLiveZotero(), [refreshLiveZotero]);
+  const zoteroJobs = useZoteroJobs(refreshLiveZotero);
+
+  const mergedNodes = useMemo(() => {
+    return (data?.nodes ?? []).map((raw) => {
+      const session = zoteroSession[raw.id];
+      const live = liveZotero[raw.id];
+      let n = applyLiveZotero(raw, live);
+      if (session) {
+        n = syncStageWithZotero({
+          ...n,
+          zotero_status: session.zotero_status ?? n.zotero_status,
+          zotero_item_key: session.zotero_item_key ?? n.zotero_item_key,
+          zotero_pdf_synced: session.zotero_pdf_synced !== undefined ? session.zotero_pdf_synced : n.zotero_pdf_synced,
+          abstract: session.abstract ?? n.abstract,
+        });
+      }
+      return n;
+    });
+  }, [data, liveZotero, zoteroSession]);
+
+  // The graph draws every library work (stage 3 and above), so it shows the same works as the Library
+  // tab; a screening candidate (stage 2) is drawn only with an abstract.
+  const inGraph = (n: PaperNode) => stageOf(n) >= 3 || hasAbstract(n);
+  const stageNodes = useMemo(() => {
+    return mergedNodes.filter((n) => inGraph(n) && (stageOnly ? stageOf(n) === minStage : stageOf(n) >= minStage));
+  }, [mergedNodes, minStage, stageOnly]);
+
+  const libraryNodes = useMemo(() => mergedNodes.filter((n) => stageOf(n) >= 3), [mergedNodes]);
+  const candidateNodes = useMemo(() => mergedNodes.filter((n) => stageOf(n) === 2), [mergedNodes]);
+  const admittedCount = useMemo(() => candidateNodes.filter(isAdmitted).length, [candidateNodes]);
+  const libLinks = useMemo(() => buildLibraryLinks(mergedNodes, data?.edges ?? []), [mergedNodes, data?.edges]);
+
+  const [overflowOpen, setOverflowOpen] = useState(false);
+  const overflowRef = useRef<HTMLDivElement | null>(null);
+  // The tab strip scrolls sideways on narrow screens, which would clip an absolutely positioned
+  // menu, so the menu is placed in viewport coordinates under its button.
+  const [overflowPos, setOverflowPos] = useState<{ top: number; right: number } | null>(null);
+  const toggleOverflow = (btn: HTMLElement) => {
+    const r = btn.getBoundingClientRect();
+    setOverflowPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
+    setOverflowOpen((v) => !v);
+  };
+  // Graph tab filters: a column beside the graph on wide screens, a drawer on phones.
+  // Open or closed with the other views' sidebars on a wide screen; a drawer, closed at first, on a phone.
+  const graphSidebar = useFilterSidebar();
+  const filtersOpen = graphSidebar.open;
+  // On phones the tab strip scrolls sideways: keep the current tab in view.
+  useEffect(() => {
+    document.querySelector(".tabs .tab-btn.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab, !!data]);
+  useEffect(() => {
+    if (!overflowOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (overflowRef.current && !overflowRef.current.contains(e.target as Node)) {
+        setOverflowOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOverflowOpen(false);
+    };
+    const close = () => setOverflowOpen(false);
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown as unknown as EventListener);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown as unknown as EventListener);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", close);
+    };
+  }, [overflowOpen]);
+
+  const allNodesMap = useMemo(() => {
+    return new Map(mergedNodes.map((n) => [n.id, n]));
+  }, [mergedNodes]);
+
+  const activeRun = useMemo(() => {
+    return data?.prisma?.runs.find((r) => r.id === activeRunId) ?? null;
+  }, [data, activeRunId]);
+
+  const venueGroups = useMemo(() => {
+    const map = new Map<VenueClusterId, Map<string, number>>();
+    for (const n of stageNodes) {
+      const { key, cluster } = normalizeVenue(n);
+      if (!map.has(cluster)) map.set(cluster, new Map());
+      const cm = map.get(cluster)!;
+      cm.set(key, (cm.get(key) || 0) + 1);
+    }
+    return VENUE_CLUSTERS.map((cl) => {
+      const cm = map.get(cl.id) ?? new Map<string, number>();
+      const items = [...cm.entries()]
+        .map(([key, count]) => ({ key, count }))
+        .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+      const total = items.reduce((s, it) => s + it.count, 0);
+      return { ...cl, items, total };
+    }).filter((g) => g.total > 0);
+  }, [stageNodes]);
+
+  // The graph's own filters (run, depth, venues, held back, provenance, search), then the shared ones.
+  const applyFilters = (pool: typeof mergedNodes, skip?: SectionId[]) => {
+    const q = deferredSearch.trim().toLowerCase();
+    return pool.filter((n) => {
+      if (activeRunId && !(n.discovery_events ?? []).some((e) => e.run_id === activeRunId)) return false;
+      if (selectedDepths.size > 0 && !selectedDepths.has(n.read_depth)) return false;
+      if (selectedVenues.size > 0 && !selectedVenues.has(normalizeVenue(n).key)) return false;
+      if (admittedOnly && stageOf(n) === 2 && !isAdmitted(n)) return false;
+      if (prismaFilter !== "all" && stageOf(n) >= 3) {
+        const st = getPrismaVerification(n);
+        if (prismaFilter === "verified" && st === "unverified_curated") return false;
+        if (prismaFilter === "unverified" && st !== "unverified_curated") return false;
+      }
+      if (!matchesUnifiedFilters(n, uf, { view: "graph", readingListIds: readingList.ids, skip })) return false;
+      if (q && !searchTextOf(n).includes(q)) return false;
+      return true;
+    });
+  };
+  // Every graph filter except the proximity cut, so the sidebar histogram shows what the cut removes.
+  const preProxNodes = useMemo(
+    () => applyFilters(stageNodes, ["proximity"]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stageNodes, uf, readingList.ids, activeRunId, deferredSearch, selectedDepths, selectedVenues, prismaFilter, admittedOnly]
+  );
+  const minProx = uf.agent.minProximity;
+  const filteredNodes = useMemo(
+    () => (minProx > 0 ? preProxNodes.filter((n) => (agentScreenOf(n)?.proximity ?? -1) >= minProx) : preProxNodes),
+    [preProxNodes, minProx]
+  );
+
+  // Authors mode: identities over the whole corpus (never the filtered set), counts over the works shown.
+  const authorsMode = graphView === "authors";
+  // Authors mode shares the papers graph's size choice; proximity has no author meaning, so it sizes by in-library citations.
+  const authorSizeBy: "local" | "global" = sizeBy === "global" ? "global" : "local";
+  const authorIndex = useMemo(() => (data && authorsMode ? authorIndexOf(data.nodes) : null), [data, authorsMode]);
+  // A URL author id that no longer exists is resolved by name once, or dropped.
+  useEffect(() => {
+    if (!authorIndex) return;
+    if (selectedAuthor && !authorIndex.authors.has(selectedAuthor)) {
+      const next = resolveAuthorId(authorIndex, selectedAuthor);
+      setSelectedAuthor(next);
+      if (!next) setWithAuthor(null);
+    }
+    if (withAuthor && !authorIndex.authors.has(withAuthor)) setWithAuthor(resolveAuthorId(authorIndex, withAuthor));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authorIndex]);
+  const aTopEffective = aTop ?? defaultTop(isPhone);
+  const authorStatsMap = useMemo(
+    () => (authorIndex && data ? authorStats(filteredNodes, data.edges, authorIndex) : null),
+    [authorIndex, filteredNodes, data]
+  );
+  const authorExtra = useMemo(() => [selectedAuthor, withAuthor].filter((x): x is string => !!x), [selectedAuthor, withAuthor]);
+  const authorGraph = useMemo(
+    () =>
+      authorStatsMap && authorIndex && data
+        ? buildAuthorGraph(authorStatsMap, filteredNodes, data.edges, authorIndex, {
+            topN: aTopEffective,
+            minPapers: aPapers,
+            linksPerAuthor: aLinks,
+            minWeight: aMinW,
+            extra: authorExtra,
+          })
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [authorStatsMap, aTopEffective, aPapers, aLinks, aMinW, authorExtra]
+  );
+  // The ranked top without the selected authors added to it.
+  const authorTopIds = useMemo(() => {
+    if (!authorStatsMap) return new Set<string>();
+    const top = [...authorStatsMap.values()]
+      .filter((s) => s.papers >= aPapers && s.cited >= 1)
+      .sort((x, y) => y.cited - x.cited || (x.id < y.id ? -1 : 1))
+      .slice(0, aTopEffective);
+    return new Set(top.map((s) => s.id));
+  }, [authorStatsMap, aPapers, aTopEffective]);
+  const authorWMax = useMemo(() => {
+    let m = 2;
+    for (const l of authorGraph?.links ?? []) m = Math.max(m, l.weight);
+    return m;
+  }, [authorGraph]);
+  // Escape returns focus to the control that opened the author.
+  const authorOpenerRef = useRef<HTMLElement | null>(null);
+  const selectAuthor = useCallback((id: string | null, partner: string | null = null) => {
+    const el = document.activeElement as HTMLElement | null;
+    if (id && el && el !== document.body && el.tagName !== "CANVAS" && !el.closest(".inspector")) authorOpenerRef.current = el;
+    setSelectedAuthor(id);
+    setWithAuthor(id ? partner : null);
+  }, []);
+  const clearAuthor = useCallback(() => {
+    setSelectedAuthor(null);
+    setWithAuthor(null);
+  }, []);
+  const onAuthorPick = useCallback(
+    (id: string) => {
+      selectAuthor(id);
+      if (isPhoneNow()) graphSidebar.close();
+    },
+    [selectAuthor, graphSidebar.close]
+  );
+  useEffect(() => {
+    if (!authorsMode || tab !== "graph") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !selectedAuthor) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+      setSelectedAuthor(null);
+      setWithAuthor(null);
+      const opener = authorOpenerRef.current;
+      if (opener && document.contains(opener)) opener.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [authorsMode, tab, selectedAuthor]);
+  // The fetch queue lists every catalogued work, with or without an abstract, and has its own Zotero/conversion filter tabs.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const queueNodes = libraryNodes;
+  const lensNames = useMemo(() => new Map((data?.lenses ?? []).map((l) => [l.id, l.name])), [data?.lenses]);
+
+  const toggleVenue = (vKey: string) => {
+    setSelectedVenues((prev) => {
+      const next = new Set(prev);
+      if (next.has(vKey)) next.delete(vKey);
+      else next.add(vKey);
+      return next;
+    });
+  };
+
+  const toggleVenueCluster = (keys: string[]) => {
+    setSelectedVenues((prev) => {
+      const next = new Set(prev);
+      const allSelected = keys.every((k) => next.has(k));
+      for (const k of keys) {
+        if (allSelected) next.delete(k);
+        else next.add(k);
+      }
+      return next;
+    });
+  };
+
+  const toggleClusterCollapse = (id: VenueClusterId) => {
+    setCollapsedClusters((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const renderStageGlyph = (stage: number) => {
+    const ink = "#57534e";
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" style={{ flexShrink: 0 }}>
+        {stage >= 6 && <circle cx="8" cy="8" r="7" fill="none" stroke="#1c1917" strokeWidth={stage === 7 ? 2 : 1.1} />}
+        <circle
+          cx="8"
+          cy="8"
+          r={stage >= 6 ? 4.2 : 5}
+          fill={stage >= 5 ? ink : "#faf9f6"}
+          stroke={ink}
+          strokeWidth={stage === 2 ? 1.2 : 1.7}
+          strokeDasharray={stage === 2 ? "2,1.6" : undefined}
+        />
+        {stage === 4 && <circle cx="8" cy="8" r="2" fill={ink} />}
+        {stage === 5 && <circle cx="8" cy="8" r="1.7" fill="#ffffff" />}
+      </svg>
+    );
+  };
+
+  const pipeline = (data?.pipeline ?? []).filter((p) => p.stage >= 2);
+  const pickStage = (stage: number) => {
+    const nextStageOnly = stage === minStage ? !stageOnly : false;
+    if (stage === minStage) setStageOnly(nextStageOnly);
+    else {
+      setMinStage(stage);
+      setStageOnly(false);
+    }
+    if (
+      (ingestionFilter === "no_pdf" && (stage > 3 || (nextStageOnly && stage !== 3))) ||
+      (ingestionFilter === "awaiting_ingest" && (stage > 4 || (nextStageOnly && stage !== 4))) ||
+      (ingestionFilter === "not_ingested" && stage >= 5) ||
+      (ingestionFilter === "ingested" && nextStageOnly && stage < 5)
+    ) {
+      setIngestionFilter("all");
+    }
+  };
+
+  // Choosing a Full text state (in any view) brings the graph back to a stage where such works exist.
+  const lastFullText = useRef(uf.fullText);
+  lastFullTextRef.current = lastFullText;
+  useEffect(() => {
+    const next = uf.fullText;
+    if (next === lastFullText.current) return;
+    lastFullText.current = next;
+    const lower =
+      (next === "no_pdf" && (minStage > 3 || (stageOnly && minStage !== 3))) ||
+      (next === "awaiting_ingest" && (minStage > 4 || (stageOnly && minStage !== 4))) ||
+      (next === "not_ingested" && (minStage > 4 || (stageOnly && minStage >= 5))) ||
+      (next === "ingested" && stageOnly && minStage < 5);
+    if (lower) {
+      // One history entry for the filter and the stage together.
+      replaceNextRef.current = true;
+      setMinStage(3);
+      setStageOnly(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uf.fullText]);
+
+  /** Open a work in the graph, lowering the stage and clearing the Full text filter if they would hide it. */
+  const showInGraph = (id: string) => {
+    const target = allNodesMap.get(id);
+    if (target) {
+      const st = stageOf(target);
+      if (st < minStage || (stageOnly && st !== minStage)) {
+        setMinStage(Math.min(minStage, st));
+        setStageOnly(false);
+      }
+      if (st === 2 && admittedOnly && !isAdmitted(target)) setAdmittedOnly(false);
+      if (!matchesIngestionFilter(target, ingestionFilter)) setIngestionFilter("all");
+    }
+    setSelectedId(id);
+    setTab("graph");
+  };
+
+  if (!data) {
+    return (
+      <LoadingOverlay
+        projectName={viewerConfig.projectName}
+        stage={loadingStage}
+        error={error}
+        onRetry={retryLoad}
+      />
+    );
+  }
+
+  const selectedPaper = selectedId ? allNodesMap.get(selectedId) ?? null : null;
+  const selectedIdentity = authorsMode && selectedAuthor && authorIndex ? authorIndex.authors.get(selectedAuthor) ?? null : null;
+  const withIdentity = selectedIdentity && withAuthor && withAuthor !== selectedAuthor ? authorIndex?.authors.get(withAuthor) ?? null : null;
+  const hasInspector = authorsMode ? !!selectedIdentity : !!selectedPaper;
+  const screeningCount = Object.keys(screeningDecisions).length;
+
+  return (
+    <AbstractHighlightsContext.Provider value={abstractHighlights}>
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <h1>
+            <button
+              type="button"
+              className="brand-link"
+              onClick={() => setTab("library")}
+              title="Go to Library"
+            >
+              {viewerConfig.projectName}
+            </button>
+          </h1>
+          <span className="subtitle">
+            {data.stats.total_papers} works · {data.stats.total_edges} links · {data.stats.total_cards} cards ·{" "}
+            {data.prisma?.runs.length ?? 0} PRISMA runs
+          </span>
+          {bgStatus.kind === "refreshing" || bgStatus.kind === "hydrating" ? (
+            <span className="topbar-status-pill" role="status" aria-live="polite">
+              <span className="topbar-status-spinner" aria-hidden="true" />
+              <span>{bgStatus.label}</span>
+            </span>
+          ) : bgStatus.kind === "error" ? (
+            <span className="topbar-status-pill is-error" role="status" aria-live="polite">
+              <span>{bgStatus.message}</span>
+              <button type="button" className="topbar-status-retry" onClick={retryBgLoad}>
+                Retry
+              </button>
+            </span>
+          ) : null}
+        </div>
+        <div className="tabs">
+          <button className={`tab-btn ${tab === "library" ? "active" : ""}`} onClick={() => setTab("library")}>
+            Library ({libraryNodes.length.toLocaleString()})
+          </button>
+          <button className={`tab-btn ${tab === "graph" ? "active" : ""}`} onClick={() => setTab("graph")}>
+            Graph
+          </button>
+          <button className={`tab-btn ${tab === "prisma" ? "active" : ""}`} onClick={() => setTab("prisma")}>
+            Searches
+          </button>
+          <button className={`tab-btn ${tab === "screen" ? "active" : ""}`} onClick={() => setTab("screen")}>
+            Screening ({data.partial === "core" ? "…" : admittedCount.toLocaleString()})
+          </button>
+          <button className={`tab-btn ${tab === "queue" ? "active" : ""}`} onClick={() => setTab("queue")}>
+            Triage
+          </button>
+          <button className={`tab-btn ${tab === "reading" ? "active" : ""}`} onClick={() => setTab("reading")}>
+            Reading List ({readingList.items.length})
+          </button>
+          <button className={`tab-btn ${tab === "highlights" ? "active" : ""}`} onClick={() => setTab("highlights")}>
+            Highlights
+          </button>
+          <button className={`tab-btn ${tab === "thesis" ? "active" : ""}`} onClick={() => setTab("thesis")}>
+            Thesis idea
+          </button>
+          <div className="topbar-overflow" ref={overflowRef}>
+            <button
+              type="button"
+              className={`tab-btn ${overflowOpen ? "active" : ""}`}
+              onClick={(e) => toggleOverflow(e.currentTarget)}
+              aria-haspopup="menu"
+              aria-expanded={overflowOpen}
+              aria-label="More actions"
+              title="More actions"
+            >
+              <svg className="topbar-dots" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="3" cy="8" r="1.5" fill="currentColor" />
+                <circle cx="8" cy="8" r="1.5" fill="currentColor" />
+                <circle cx="13" cy="8" r="1.5" fill="currentColor" />
+              </svg>
+            </button>
+            {overflowOpen && (
+              <div
+                className="topbar-overflow-menu"
+                role="menu"
+                style={overflowPos ? { position: "fixed", top: overflowPos.top, right: overflowPos.right } : undefined}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="topbar-overflow-item"
+                  disabled={screeningCount === 0}
+                  onClick={() => {
+                    exportScreeningDecisions();
+                    setOverflowOpen(false);
+                  }}
+                  title="Download screening decisions for `lit candidates apply`"
+                >
+                  Export Decisions ({screeningCount})
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+      {tab === "reading" && <ProjectScopeBar listCount={readingList.items.length} nodes={allNodesMap} list={readingList} />}
+
+      <ErrorBoundary label={TAB_LABELS[tab]} resetKey={tab}>
+      {tab === "library" ? (
+        <LibraryTable
+          onOpenPage={openPaperPage}
+          nodes={libraryNodes}
+          lensNames={lensNames}
+          allNodes={allNodesMap}
+          libLinks={libLinks}
+          pipeline={data.pipeline ?? []}
+          weights={data.relevance_weights}
+          readingList={readingList}
+          onZoteroSynced={noteZoteroCheck}
+          zoteroJobs={zoteroJobs}
+          onResynced={refreshLiveZotero}
+          onShowInGraph={showInGraph}
+        />
+      ) : tab === "prisma" ? (
+        <PrismaView
+          prisma={data.prisma}
+          onFilterByRun={(runId) => {
+            setActiveRunId(runId);
+            setPrismaFilter("all");
+            setTab("graph");
+          }}
+          onFilterUnverified={() => {
+            setActiveRunId(null);
+            setPrismaFilter("unverified");
+            setTab("graph");
+          }}
+          onSelectPaper={showInGraph}
+          onOpenQueue={() => setTab("queue")}
+          pipeline={data.pipeline}
+          onOpenStage={(stage) => {
+            setMinStage(Math.max(2, stage));
+            setStageOnly(false);
+            setActiveRunId(null);
+            setPrismaFilter("all");
+            setIngestionFilter("all");
+            setTab("graph");
+          }}
+          onOpenScreening={() => setTab("screen")}
+        />
+      ) : tab === "screen" ? (
+        <ScreeningTable
+          onOpenPage={openPaperPage}
+          candidates={candidateNodes}
+          lensNames={lensNames}
+          readingListIds={readingList.ids}
+          admissionRule={data.admission_rule}
+          allNodes={allNodesMap}
+          weights={data.relevance_weights}
+          decisions={screeningDecisions}
+          onDecide={decideCandidate}
+          onExport={exportScreeningDecisions}
+          sync={screeningSync}
+          onSubmitPasscode={(code) => void flushScreening(code)}
+          onRetrySave={() => void flushScreening()}
+          onRetryLoad={retryScreeningLoad}
+          onApply={() => void applyScreening()}
+          onShowInGraph={showInGraph}
+        />
+      ) : tab === "queue" ? (
+        <QueueTable
+          onOpenPage={openPaperPage}
+          missingAbstracts={data.missing_abstracts}
+          lensNames={lensNames}
+          relevanceWeights={data.relevance_weights}
+          nodes={queueNodes}
+          libLinks={libLinks}
+          onSelectPaper={showInGraph}
+          onZoteroSynced={noteZoteroCheck}
+          zoteroJobs={zoteroJobs}
+          onResynced={refreshLiveZotero}
+          readingList={readingList}
+        />
+      ) : tab === "highlights" ? (
+        <HighlightsView
+          onOpenPage={openPaperPage}
+          nodes={allNodesMap}
+          paperId={selectedId}
+          onSelectPaper={setSelectedId}
+          onOpenInGraph={showInGraph}
+        />
+      ) : tab === "thesis" ? (
+        <ThesisIdeaView />
+      ) : tab === "paper" ? (
+        selectedPaper ? (
+          <PaperPage
+            paper={selectedPaper}
+            allNodes={allNodesMap}
+            edges={data.edges}
+            backLabel={TAB_LABELS[pageFrom]}
+            onBack={() => setTab(pageFrom)}
+            onOpenPaper={openPaperPage}
+            onOpenHighlights={() => setTab("highlights")}
+            onOpenInGraph={() => showInGraph(selectedPaper.id)}
+            onDecide={selectedPaper.candidate ? (choice) => decideCandidate(selectedPaper.id, choice) : undefined}
+            screeningChoice={screeningDecisions[selectedPaper.id]}
+            screeningSync={screeningSync}
+            onOpenScreening={selectedPaper.candidate ? () => setTab("screen") : undefined}
+            readingList={readingList}
+          />
+        ) : (
+          <div style={{ padding: 32, color: "var(--ink-faint)" }}>
+            No paper selected.{" "}
+            <button className="tab-btn" onClick={() => setTab("graph")}>
+              Back to the graph
+            </button>
+          </div>
+        )
+      ) : tab === "reading" && projectNav.project ? (
+        <ProjectView
+          list={readingList}
+          nodes={allNodesMap}
+          onOpenPage={openPaperPage}
+          onSelectPaper={showInGraph}
+        />
+      ) : tab === "reading" ? (
+        <ReadingListTable
+          onOpenPage={openPaperPage}
+          list={readingList}
+          nodes={allNodesMap}
+          lensNames={lensNames}
+          relevanceWeights={data.relevance_weights}
+          libLinks={libLinks}
+          onSelectPaper={showInGraph}
+        />
+      ) : (
+        <div className={`workspace ${hasInspector ? "" : "no-inspector"} ${filtersOpen ? "" : "no-sidebar"}`}>
+          {filtersOpen && <div className="sidebar-backdrop" onClick={graphSidebar.close} aria-hidden="true" />}
+          <aside id={graphSidebar.id} className={`sidebar fs-graph ${filtersOpen ? "open" : ""}`} aria-label="Graph filters">
+            <div className="sidebar-drawer-head">
+              <strong>Filters</strong>
+              <button type="button" className="pill active" onClick={graphSidebar.close}>
+                {authorsMode && authorGraph
+                  ? `Show ${authorGraph.shown.length.toLocaleString()} authors`
+                  : `Show ${filteredNodes.length.toLocaleString()} works`}
+              </button>
+            </div>
+            {authorsMode && authorGraph && authorStatsMap && authorIndex && (
+              <AuthorsBlock
+                stats={authorStatsMap}
+                graph={authorGraph}
+                index={authorIndex}
+                topIds={authorTopIds}
+                topN={aTopEffective}
+                minPapers={aPapers}
+                linksPerAuthor={aLinks}
+                minWeight={aMinW}
+                sizeBy={authorSizeBy}
+                onSizeBy={setSizeBy}
+                isDefault={aTop === null && aPapers === DEFAULT_AUTHOR_OPTIONS.minPapers && aLinks === DEFAULT_AUTHOR_OPTIONS.linksPerAuthor && aMinW === DEFAULT_AUTHOR_OPTIONS.minWeight}
+                selectedId={selectedAuthor}
+                onTopN={(n) => setATop(n === defaultTop(isPhone) ? null : n)}
+                onMinPapers={setAPapers}
+                onLinksPerAuthor={setALinks}
+                onMinWeight={setAMinW}
+                onReset={() => {
+                  setATop(null);
+                  setAPapers(DEFAULT_AUTHOR_OPTIONS.minPapers);
+                  setALinks(DEFAULT_AUTHOR_OPTIONS.linksPerAuthor);
+                  setAMinW(DEFAULT_AUTHOR_OPTIONS.minWeight);
+                }}
+                onPick={onAuthorPick}
+              />
+            )}
+            <div className="fs-graph-head">
+              <strong>Filters</strong>
+              {graphFilterCount > 0 ? (
+                <button type="button" className="as-link fs-clear" onClick={clearGraphFilters}>
+                  Clear {graphFilterCount}
+                </button>
+              ) : (
+                <span className="fs-none">none set</span>
+              )}
+              <button type="button" className="fs-close fs-graph-close" onClick={graphSidebar.close} aria-label="Hide the filters" title="Hide the filters">
+                ×
+              </button>
+            </div>
+            <UnifiedFilterSections
+              view="graph"
+              pool={stageNodes}
+              histPool={preProxNodes}
+              filters={uf}
+              onChange={setUf}
+              lensNames={lensNames}
+              readingListIds={readingList.ids}
+              relevanceWeights={data.relevance_weights}
+              after={
+                <>
+                  <FilterSection id="graph-admitted" title="Screening candidates" defaultOpen={false} count={admittedOnly ? 0 : 1}>
+                    <label className="fs-check" title="Stage 2 shows only candidates the admission rule lets into Screening. Turn off to draw held back ones too.">
+                      <input type="checkbox" checked={admittedOnly} onChange={(e) => setAdmittedOnly(e.target.checked)} />
+                      Admitted only (hide held back candidates)
+                    </label>
+                  </FilterSection>
+                  {data.prisma?.provenance_audit && (
+                    <FilterSection id="graph-provenance" title="PRISMA provenance" defaultOpen={false} count={prismaFilter !== "all" ? 1 : 0}>
+                      <div className="pill-group">
+                  <button
+                    className={`pill ${prismaFilter === "verified" ? "active" : ""}`}
+                    onClick={() => setPrismaFilter(prismaFilter === "verified" ? "all" : "verified")}
+                    title="Papers retrieved by formal PRISMA-S DB search or verified citation chain"
+                  >
+                    ✓ Verified ({data.prisma.provenance_audit.database_verified + data.prisma.provenance_audit.citation_verified})
+                  </button>
+                  <button
+                    className={`pill ${prismaFilter === "unverified" ? "active" : ""}`}
+                    onClick={() => setPrismaFilter(prismaFilter === "unverified" ? "all" : "unverified")}
+                    title="Papers only from curated_map / hand-search (not yet retrieved by formal PRISMA-S search)"
+                  >
+                    ⚠ Unverified ({data.prisma.provenance_audit.unverified_curated_only})
+                  </button>
+                      </div>
+                    </FilterSection>
+                  )}
+                  <FilterSection id="graph-venues" title="Venues" defaultOpen={false} count={selectedVenues.size}>
+                    {selectedVenues.size > 0 && (
+                      <button className="as-link" style={{ marginBottom: 6 }} onClick={() => setSelectedVenues(new Set())}>
+                        Clear {selectedVenues.size} venue{selectedVenues.size === 1 ? "" : "s"}
+                      </button>
+                    )}
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {venueGroups.map((grp) => {
+                    const isCollapsed = collapsedClusters.has(grp.id);
+                    const keys = grp.items.map((it) => it.key);
+                    const selectedInGroup = keys.filter((k) => selectedVenues.has(k)).length;
+                    const allSelected = selectedInGroup === keys.length && keys.length > 0;
+                    return (
+                      <div
+                        key={grp.id}
+                        style={{
+                          borderLeft: "2px solid var(--border)",
+                          paddingLeft: 8,
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4, marginBottom: isCollapsed ? 0 : 4 }}>
+                          <button
+                            onClick={() => toggleClusterCollapse(grp.id)}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: 0,
+                              cursor: "pointer",
+                              fontSize: 11,
+                              fontWeight: 600,
+                              color: "var(--ink-muted)",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 4,
+                              fontFamily: "inherit",
+                            }}
+                          >
+                            <span style={{ fontSize: 9 }}>{isCollapsed ? "▸" : "▾"}</span>
+                            <span>{grp.label}</span>
+                            <span className="mono" style={{ fontSize: 10, color: "var(--ink-faint)" }}>
+                              ({grp.total})
+                            </span>
+                            {selectedInGroup > 0 && (
+                              <span style={{ fontSize: 10, color: "var(--accent)", fontWeight: 700 }}>
+                                · {selectedInGroup}
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            className={`pill ${allSelected ? "active" : ""}`}
+                            style={{ padding: "0 5px", fontSize: 9.5 }}
+                            onClick={() => toggleVenueCluster(keys)}
+                            title={allSelected ? `Deselect all ${grp.label}` : `Select all ${grp.label}`}
+                          >
+                            {allSelected ? "All ✓" : "All"}
+                          </button>
+                        </div>
+
+                        {!isCollapsed && (
+                          <div className="pill-group" style={{ gap: 4 }}>
+                            {grp.items.map((it) => (
+                              <button
+                                key={it.key}
+                                className={`pill ${selectedVenues.has(it.key) ? "active" : ""}`}
+                                style={{ fontSize: 11, padding: "2px 7px" }}
+                                onClick={() => toggleVenue(it.key)}
+                              >
+                                {it.key} ({it.count})
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                  </FilterSection>
+                </>
+              }
+            />
+
+            <div style={{ marginTop: "auto", borderTop: "1px solid var(--border)", paddingTop: 10, fontSize: 11, color: "var(--ink-faint)" }}>
+              <div>
+                <strong>Token Spend Ledger:</strong> {data.stats.budget.total_runs} runs · $
+                {data.stats.budget.total_usd.toFixed(2)}
+              </div>
+              <div className="mono" style={{ marginTop: 2 }}>
+                {authorsMode && authorGraph
+                  ? `${authorGraph.shown.length.toLocaleString()} of ${authorGraph.eligible.toLocaleString()} authors from ${filteredNodes.length.toLocaleString()} works`
+                  : `Showing ${filteredNodes.length} / ${stageNodes.length} works`}
+              </div>
+            </div>
+          </aside>
+
+          <main className="canvas-area">
+            <div className="canvas-toolbar">
+              <FilterToggle state={graphSidebar} activeCount={graphFilterCount} />
+              <SearchBox className="graph-search" value={search} onChange={setSearch} placeholder={SEARCH_PLACEHOLDER} label="Search the graph" />
+              <div className="view-toggle" role="group" aria-label="Graph of">
+                <button type="button" className={graphView === "papers" ? "active" : ""} aria-pressed={graphView === "papers"} onClick={() => setGraphView("papers")}>
+                  Papers
+                </button>
+                <button type="button" className={graphView === "authors" ? "active" : ""} aria-pressed={graphView === "authors"} onClick={() => setGraphView("authors")}>
+                  Authors
+                </button>
+              </div>
+              <div className="legend-row">
+                {pipeline.map((p) => (
+                  <button
+                    key={p.stage}
+                    className={`pill ${p.stage === minStage ? "active" : ""}`}
+                    style={{ opacity: (stageOnly ? p.stage === minStage : p.stage >= minStage) ? 1 : 0.5 }}
+                    onClick={() => pickStage(p.stage)}
+                    title={`${p.description} (${p.in_graph.toLocaleString()} in graph)`}
+                  >
+                    {renderStageGlyph(p.stage)}
+                    {p.label}
+                  </button>
+                ))}
+                {authorsMode && authorGraph ? (
+                  <AuthorLegend graph={authorGraph} wMax={authorWMax} sizeBy={authorSizeBy} onSizeBy={setSizeBy} />
+                ) : (
+                  <span className="legend-item" style={{ borderLeft: "1px solid var(--border)", paddingLeft: 10 }}>
+                    <svg
+                      width="92"
+                      height="16"
+                      viewBox="0 0 92 16"
+                      role="img"
+                      aria-label="Ten size steps by citations"
+                    >
+                      <title>
+                        {sizeBy === "prox"
+                          ? "Ten size steps by agent proximity, 0 to 10"
+                          : `Ten size steps. ${sizeBy === "global" ? "Global citations" : "Citations within the library"} at least: ${SIZE_THRESHOLDS[sizeBy].join(", ")}`}
+                      </title>
+                      {Array.from({ length: SIZE_TIERS }, (_, i) => {
+                        const r = 1 + i * 0.6;
+                        let cx = 2;
+                        for (let j = 0; j < i; j++) cx += 2 * (1 + j * 0.6) + 1.6;
+                        return <circle key={i} cx={cx + r - 1} cy={15 - r} r={r} fill="#a8a29e" />;
+                      })}
+                    </svg>
+                    Size =
+                    <button
+                      className={`pill ${sizeBy === "local" ? "active" : ""}`}
+                      style={{ padding: "1px 6px", fontSize: 10.5 }}
+                      onClick={() => setSizeBy("local")}
+                    >
+                      In-Lib Cites
+                    </button>
+                    <button
+                      className={`pill ${sizeBy === "global" ? "active" : ""}`}
+                      style={{ padding: "1px 6px", fontSize: 10.5 }}
+                      onClick={() => setSizeBy("global")}
+                    >
+                      Global Cites
+                    </button>
+                    <button
+                      className={`pill ${sizeBy === "prox" ? "active" : ""}`}
+                      style={{ padding: "1px 6px", fontSize: 10.5 }}
+                      onClick={() => setSizeBy("prox")}
+                      title="Size by the agent proximity score, 0 to 10 (agent draft). Unscored works are smallest."
+                    >
+                      Proximity
+                    </button>
+                  </span>
+                )}
+                <span className="legend-item" style={{ color: "#dc2626", fontWeight: 600 }}>
+                  <span className="dot" style={{ background: "#dc2626" }} /> Selected
+                </span>
+              </div>
+              <div className="canvas-hint">
+                <span className="hint-pointer">{authorsMode ? "Scroll to zoom · Click an author or a link" : "Scroll to zoom · Click node to inspect"}</span>
+                <span className="hint-touch">{authorsMode ? "Pinch to zoom · Tap an author" : "Pinch to zoom · Tap a node to inspect"}</span>
+              </div>
+            </div>
+
+            {activeRun && (
+              <div className="lineage-banner" style={{ background: "#f0fdf4", borderBottomColor: "#bbf7d0" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <div>
+                    <strong>PRISMA Run Filter:</strong> <span className="mono">{activeRun.id}</span> ({sourceLabel(activeRun.source)},{" "}
+                    {activeRun.date}) — “{activeRun.query}”
+                  </div>
+                  <button className="close-btn" onClick={() => setActiveRunId(null)}>
+                    Clear Run Filter
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {authorsMode ? (
+              authorGraph && authorIndex ? (
+                <AuthorGraph
+                  graph={authorGraph}
+                  works={filteredNodes}
+                  edges={data.edges}
+                  index={authorIndex}
+                  nodesById={allNodesMap}
+                  minWeight={aMinW}
+                  sizeBy={authorSizeBy}
+                  selectedId={selectedIdentity ? selectedAuthor : null}
+                  withId={withIdentity ? withAuthor : null}
+                  onSelectAuthor={selectAuthor}
+                  onSelectPair={selectAuthor}
+                  onClear={clearAuthor}
+                />
+              ) : (
+                <div className="graph-wrap" />
+              )
+            ) : (
+              <AncestryGraph
+                nodes={filteredNodes}
+                edges={data.edges}
+                selectedId={selectedId}
+                sizeBy={sizeBy}
+                onSelect={setSelectedId}
+              />
+            )}
+          </main>
+
+          {authorsMode && selectedIdentity && authorIndex && (
+            <AuthorInspector
+              identity={selectedIdentity}
+              stat={authorStatsMap?.get(selectedIdentity.id) ?? null}
+              withIdentity={withIdentity}
+              works={filteredNodes}
+              edges={data.edges}
+              index={authorIndex}
+              nodesById={allNodesMap}
+              stageGlyph={renderStageGlyph}
+              onSelectAuthor={selectAuthor}
+              onSelectPair={selectAuthor}
+              onClearPair={() => setWithAuthor(null)}
+              onClose={clearAuthor}
+              onOpenPaper={openPaperPage}
+            />
+          )}
+
+          {!authorsMode && selectedPaper && (
+            <ErrorBoundary label="paper inspector" resetKey={selectedPaper.id} compact onReset={() => setSelectedId(null)}>
+              <PaperInspector
+                paper={selectedPaper}
+                allNodes={allNodesMap}
+                edges={data.edges}
+                onClose={() => setSelectedId(null)}
+                onSelectPaper={setSelectedId}
+                onZoteroSynced={(patch) => noteZoteroCheck(selectedPaper.id, patch)}
+                zoteroJob={zoteroJobs.latest}
+                onResynced={(job) => {
+                  refreshLiveZotero();
+                  zoteroJobs.refresh(job ?? undefined);
+                }}
+                screeningChoice={screeningDecisions[selectedPaper.id]}
+                onDecide={selectedPaper.candidate ? (choice) => decideCandidate(selectedPaper.id, choice) : undefined}
+                readingList={readingList}
+                onOpenHighlights={() => setTab("highlights")}
+                onOpenPage={() => openPaperPage(selectedPaper.id)}
+              />
+            </ErrorBoundary>
+          )}
+        </div>
+      )}
+      </ErrorBoundary>
+      <ReadingListNotice list={readingList} />
+    </div>
+    </AbstractHighlightsContext.Provider>
+  );
+};

@@ -1,0 +1,593 @@
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  ABSTRACT_PALETTE,
+  MAX_COMMENT,
+  MAX_QUOTE,
+  PALETTE_BY_KEY,
+  anchor,
+  labelOf,
+  newHighlightId,
+  paletteOf,
+  segments,
+  toMarkdown,
+  trimRange,
+  zoteroText,
+  type AbstractHighlight,
+  type PaletteEntry,
+} from "../utils/abstractHighlights";
+import { useAbstractHighlights, type AbstractHighlightStore } from "../utils/abstractHighlightStore";
+
+// An abstract the owner can highlight in the colours of their Zotero scheme. Select text and pick a colour
+// (or press 1 to 8); click a highlight (or Tab to it and press Enter) to change its colour, add a
+// comment, or remove it. Each highlight carries a letter chip and, for the colours most easily
+// confused, an underline, so colour is never the only cue. Outside AbstractHighlightsContext it is
+// plain text.
+
+interface Props {
+  paperId: string;
+  text: string;
+  /** Class of the paragraph, so each view keeps its own type style. */
+  className?: string;
+  style?: React.CSSProperties;
+  /** List the highlights and their comments under the abstract (paper page, Read view). */
+  showList?: boolean;
+}
+
+type Pop =
+  | { kind: "new"; start: number; end: number; rect: DOMRect }
+  | { kind: "edit"; id: string; rect: DOMRect; focusComment?: boolean; keyboard?: boolean; opener?: HTMLElement | null; others?: string[] };
+
+/** The offset of (node, offset) in the text of `root`. Chips are CSS content, so they do not count. */
+function offsetIn(root: HTMLElement, node: Node, offset: number): number {
+  const r = document.createRange();
+  r.setStart(root, 0);
+  r.setEnd(node, offset);
+  return r.toString().length;
+}
+
+const isTyping = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  return Boolean(el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.tagName === "SELECT" || el.isContentEditable));
+};
+
+/** True when a key pressed with focus on `t` may be taken as a highlight shortcut. */
+const shortcutTarget = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  if (!el || el === document.body || el === document.documentElement) return true;
+  return Boolean(el.closest?.(".ah-pop, .ah-mark"));
+};
+
+export function HighlightableAbstract({ paperId, text, className, style, showList }: Props) {
+  const store = useAbstractHighlights();
+  if (!store) return <p className={className} style={style}>{text}</p>;
+  return <Highlightable store={store} paperId={paperId} text={text} className={className} style={style} showList={showList} />;
+}
+
+function Highlightable({ store, paperId, text, className, style, showList }: Props & { store: AbstractHighlightStore }) {
+  const highlights = store.forPaper(paperId);
+  const { anchored, detached } = useMemo(() => anchor(text, highlights), [text, highlights]);
+  const segs = useMemo(() => segments(text, anchored), [text, anchored]);
+  const byId = useMemo(() => new Map(highlights.map((h) => [h.id, h])), [highlights]);
+  const rootRef = useRef<HTMLParagraphElement>(null);
+  const [pop, setPop] = useState<Pop | null>(null);
+  const [tooLong, setTooLong] = useState(false);
+  const pointerDown = useRef(false);
+  const uid = useId();
+  const editable = store.mode === "database" || store.mode === "browser";
+
+  /** Read the selection: a toolbar when it touches this abstract and covers some text. */
+  const readSelection = useCallback(() => {
+    const root = rootRef.current;
+    const sel = window.getSelection();
+    if (!root || !sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0);
+    const startIn = root.contains(range.startContainer);
+    const endIn = root.contains(range.endContainer);
+    if (!startIn && !endIn) return;
+    // A selection that runs past either end of the abstract (a triple click, a drag past the last
+    // line) is clipped to it.
+    const a = startIn ? offsetIn(root, range.startContainer, range.startOffset) : 0;
+    const b = endIn ? offsetIn(root, range.endContainer, range.endOffset) : text.length;
+    const t = trimRange(text, a, b);
+    if (!t) return;
+    if (t.end - t.start > MAX_QUOTE) {
+      setTooLong(true);
+      setPop(null);
+      return;
+    }
+    setTooLong(false);
+    setPop((prev) =>
+      prev?.kind === "new" && prev.start === t.start && prev.end === t.end ? prev : { kind: "new", start: t.start, end: t.end, rect: range.getBoundingClientRect() }
+    );
+  }, [text]);
+
+  // Touch and keyboard selection: read once the selection settles. Mouse: read on release, wherever
+  // the button is let go.
+  useEffect(() => {
+    if (!editable) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onChange = () => {
+      clearTimeout(timer);
+      if (pointerDown.current) return;
+      timer = setTimeout(() => {
+        const sel = window.getSelection();
+        const root = rootRef.current;
+        if (!sel || !root || sel.isCollapsed || !sel.rangeCount) return;
+        const r = sel.getRangeAt(0);
+        if (root.contains(r.startContainer) || root.contains(r.endContainer)) readSelection();
+      }, 350);
+    };
+    document.addEventListener("selectionchange", onChange);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("selectionchange", onChange);
+    };
+  }, [editable, readSelection]);
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType !== "mouse" || !editable) return;
+    pointerDown.current = true;
+    const up = () => {
+      pointerDown.current = false;
+      setTimeout(readSelection, 0);
+    };
+    document.addEventListener("pointerup", up, { once: true, capture: true });
+  };
+
+  const close = useCallback(() => setPop(null), []);
+
+  const create = (p: PaletteEntry, start: number, end: number) => {
+    const id = newHighlightId();
+    store.save({ id, paper_id: paperId, start, end, quote: text.slice(start, end), colour: p.cls });
+    const rect = pop?.rect;
+    window.getSelection()?.removeAllRanges();
+    setPop(p.askComment && rect ? { kind: "edit", id, rect, focusComment: true } : null);
+  };
+
+  const open = (h: AbstractHighlight, el: HTMLElement, others: AbstractHighlight[], keyboard: boolean) =>
+    setPop({ kind: "edit", id: h.id, rect: el.getBoundingClientRect(), keyboard, opener: el, others: others.map((o) => o.id) });
+
+  const onMarkClick = (e: React.MouseEvent, top: AbstractHighlight, covering: AbstractHighlight[]) => {
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    e.stopPropagation();
+    if (editable) open(top, e.currentTarget as HTMLElement, covering.filter((c) => c.id !== top.id), false);
+  };
+
+  const onMarkKey = (e: React.KeyboardEvent, top: AbstractHighlight, covering: AbstractHighlight[]) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (editable) open(top, e.currentTarget as HTMLElement, covering.filter((c) => c.id !== top.id), true);
+  };
+
+  const editing = pop?.kind === "edit" ? byId.get(pop.id) : undefined;
+  // The highlight was removed (here, in another tab or on another device): close its editor.
+  useEffect(() => {
+    if (pop?.kind === "edit" && !byId.has(pop.id)) setPop(null);
+  }, [pop, byId]);
+
+  const coloursUsed = useMemo(() => [...new Set(highlights.map((h) => h.colour))], [highlights]);
+
+  return (
+    <div className="ah-wrap" onClick={(e) => (pop || window.getSelection()?.isCollapsed === false ? e.stopPropagation() : undefined)}>
+      <p ref={rootRef} className={`ah-text ${className ?? ""}`} style={style} onPointerDown={onPointerDown}>
+        {segs.map((s) =>
+          s.top ? (
+            <mark
+              key={s.start}
+              className={`ah-mark ah-${s.top.colour}${s.top.comment && s.first ? " ah-has-comment" : ""}${pop?.kind === "edit" && pop.id === s.top.id ? " ah-active" : ""}`}
+              data-chip={s.first ? paletteOf(s.top.colour).chip : undefined}
+              title={`${labelOf(s.top)}${s.top.comment ? `: ${s.top.comment}` : ""}${s.covering.length > 1 ? ` (and ${s.covering.length - 1} more under it)` : ""}`}
+              tabIndex={s.first && editable ? 0 : undefined}
+              aria-describedby={s.first ? `${uid}-${s.top.colour}${s.top.comment ? ` ${uid}-comment` : ""}` : undefined}
+              onClick={(e) => onMarkClick(e, s.top!, s.covering)}
+              onKeyDown={(e) => onMarkKey(e, s.top!, s.covering)}
+            >
+              {s.text}
+            </mark>
+          ) : (
+            <React.Fragment key={s.start}>{s.text}</React.Fragment>
+          )
+        )}
+      </p>
+      {/* What a screen reader announces on a focused highlight; the words themselves stay readable. */}
+      {coloursUsed.length > 0 && (
+        <span hidden>
+          {coloursUsed.map((c) => (
+            <span key={c} id={`${uid}-${c}`}>
+              {labelOf({ colour: c })} highlight. Press Enter to change.
+            </span>
+          ))}
+          <span id={`${uid}-comment`}>Has a comment.</span>
+        </span>
+      )}
+      {tooLong && <p className="ah-faint">That selection is too long to highlight (at most {MAX_QUOTE.toLocaleString("en-GB")} characters).</p>}
+      {store.mode === "error" && store.loadError && (
+        <p className="ah-problem" role="status">
+          Highlights unavailable: {store.loadError} ·{" "}
+          <button type="button" className="proj-linkbtn" onClick={store.retryLoad}>
+            Retry
+          </button>
+        </p>
+      )}
+      {(store.error || store.needPasscode) && highlights.length > 0 && <SaveProblem store={store} />}
+      {showList && highlights.length > 0 && (
+        <HighlightList
+          text={text}
+          anchored={anchored.map((a) => a.h)}
+          detached={detached}
+          onOpen={(h, el) => editable && setPop({ kind: "edit", id: h.id, rect: el.getBoundingClientRect(), keyboard: true, opener: el })}
+        />
+      )}
+      {pop?.kind === "new" && editable && (
+        <Popover rect={pop.rect} onClose={close} label="Highlight the selection">
+          <Toolbar onPick={(p) => create(p, pop.start, pop.end)} onClose={close} />
+        </Popover>
+      )}
+      {pop?.kind === "edit" && editing && (
+        <Popover rect={pop.rect} onClose={close} label={`${labelOf(editing)} highlight`} focusFirst={pop.keyboard && !pop.focusComment} returnTo={pop.opener}>
+          <Editor
+            key={editing.id}
+            h={editing}
+            store={store}
+            others={(pop.others ?? []).map((id) => byId.get(id)).filter((x): x is AbstractHighlight => Boolean(x))}
+            onSwitch={(o) => setPop({ ...pop, id: o.id, others: [editing.id, ...(pop.others ?? []).filter((x) => x !== o.id)] })}
+            focusComment={pop.focusComment}
+            onClose={close}
+          />
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+/** A floating panel by the selection or the highlight, kept on screen; closes on Escape or a click outside. */
+function Popover({
+  rect,
+  onClose,
+  label,
+  focusFirst,
+  returnTo,
+  children,
+}: {
+  rect: DOMRect;
+  onClose: () => void;
+  label: string;
+  focusFirst?: boolean;
+  returnTo?: HTMLElement | null;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const place = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let top = rect.bottom + 8;
+    if (top + h > vh - 8 && rect.top - h - 8 > 8) top = rect.top - h - 8;
+    top = Math.max(8, Math.min(top, vh - h - 8));
+    const left = Math.max(8, Math.min(vw - w - 8, rect.left + rect.width / 2 - w / 2));
+    setPos((p) => (p && p.top === top && p.left === left ? p : { top, left }));
+  }, [rect]);
+  useLayoutEffect(place, [place]);
+  // The panel grows (a save problem, a longer comment): keep it on screen.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => place());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [place]);
+  useEffect(() => {
+    const panel = ref.current;
+    if (focusFirst) panel?.querySelector<HTMLElement>("button, textarea")?.focus();
+    return () => {
+      if (returnTo && document.contains(returnTo) && (!document.activeElement || document.activeElement === document.body || panel?.contains(document.activeElement))) {
+        returnTo.focus();
+      }
+    };
+  }, [focusFirst, returnTo]);
+  useEffect(() => {
+    const typingInside = () => Boolean(ref.current?.contains(document.activeElement) && isTyping(document.activeElement));
+    const down = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    // The page moved under a fixed panel: close it, unless the owner is typing in it.
+    const scrolled = (e: Event) => {
+      if (typingInside()) return;
+      if (ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;
+      onClose();
+    };
+    // The window changed size (on a phone, often the keyboard opening): move the panel, don't close it.
+    const resized = () => place();
+    document.addEventListener("pointerdown", down, true);
+    window.addEventListener("scroll", scrolled, true);
+    window.addEventListener("resize", resized);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("scroll", scrolled, true);
+      window.removeEventListener("resize", resized);
+    };
+  }, [onClose, place]);
+  return createPortal(
+    <div ref={ref} className="ah-pop" role="dialog" aria-label={label} style={pos ? { top: pos.top, left: pos.left } : { top: -9999, left: -9999 }}>
+      {children}
+    </div>,
+    document.body
+  );
+}
+
+function Swatch({ p }: { p: PaletteEntry }) {
+  return (
+    <span className={`ah-swatch ah-${p.cls}`} aria-hidden="true">
+      {p.chip}
+    </span>
+  );
+}
+
+/** The colours for a new highlight. 1 to 8 pick one, Escape closes. */
+function Toolbar({ onPick, onClose }: { onPick: (p: PaletteEntry) => void; onClose: () => void }) {
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || !shortcutTarget(e.target)) return;
+      const p = PALETTE_BY_KEY.get(e.key);
+      if (p) {
+        e.preventDefault();
+        e.stopPropagation();
+        pick.current(p);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [onClose]);
+  return (
+    <div className="ah-toolbar">
+      {ABSTRACT_PALETTE.map((p) => (
+        <button key={p.cls} type="button" className="ah-colour" title={`${p.meaning} (${p.key})`} onClick={() => onPick(p)}>
+          <Swatch p={p} />
+          <span>{p.label}</span>
+          <kbd>{p.key}</kbd>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** One highlight: its colour, its comment, and Remove. */
+function Editor({
+  h,
+  store,
+  others,
+  onSwitch,
+  focusComment,
+  onClose,
+}: {
+  h: AbstractHighlight;
+  store: AbstractHighlightStore;
+  /** Older highlights under this one, which can only be reached from here. */
+  others: AbstractHighlight[];
+  onSwitch: (o: AbstractHighlight) => void;
+  focusComment?: boolean;
+  onClose: () => void;
+}) {
+  const [comment, setComment] = useState(h.comment ?? "");
+  const area = useRef<HTMLTextAreaElement>(null);
+  // Refs, so the unmount commit below sees the latest of everything and runs only once.
+  const latest = useRef({ h, comment, store });
+  latest.current = { h, comment, store };
+  /** Set by Remove, so closing does not save the comment back onto a removed highlight. */
+  const removed = useRef(false);
+  const p = paletteOf(h.colour);
+
+  useEffect(() => {
+    if (focusComment) area.current?.focus();
+  }, [focusComment]);
+
+  /** Save the comment if it changed, onto the highlight as it is now; never onto one that is gone. */
+  const commitComment = useCallback(() => {
+    const { h: cur, comment: c, store: s } = latest.current;
+    if (removed.current) return;
+    const now = s.byId.get(cur.id);
+    if (!now) return;
+    if ((now.comment ?? "") !== c.trim()) s.save({ ...now, comment: c.trim() || undefined });
+  }, []);
+  useEffect(() => commitComment, [commitComment]);
+
+  const removeIt = useCallback(() => {
+    removed.current = true;
+    latest.current.store.remove(latest.current.h.id);
+    onClose();
+  }, [onClose]);
+
+  const recolour = useCallback((to: PaletteEntry) => {
+    const { h: cur, comment: c, store: s } = latest.current;
+    s.save({ ...cur, colour: to.cls, comment: c.trim() || undefined });
+  }, []);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!shortcutTarget(e.target)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (isTyping(e.target)) return;
+      const onControl = Boolean((e.target as HTMLElement | null)?.closest?.("button, a"));
+      const to = PALETTE_BY_KEY.get(e.key);
+      if (to) {
+        e.preventDefault();
+        e.stopPropagation();
+        recolour(to);
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        e.stopPropagation();
+        removeIt();
+      } else if (e.key === "c" || (e.key === "Enter" && !onControl)) {
+        e.preventDefault();
+        e.stopPropagation();
+        area.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [recolour, removeIt, onClose]);
+
+  return (
+    <div className="ah-editor">
+      <div className="ah-editor-head">
+        <Swatch p={p} />
+        <strong>{labelOf(h)}</strong>
+        <span className="ah-faint">{p.meaning}</span>
+      </div>
+      <div className="ah-toolbar ah-recolour" role="group" aria-label="Change colour">
+        {ABSTRACT_PALETTE.map((q) => (
+          <button
+            key={q.cls}
+            type="button"
+            className={`ah-dot ah-${q.cls}`}
+            aria-pressed={q.cls === h.colour}
+            aria-label={`${q.label} (${q.key})`}
+            title={`${q.label}: ${q.meaning} (${q.key})`}
+            onClick={() => recolour(q)}
+          >
+            {q.chip}
+          </button>
+        ))}
+      </div>
+      <textarea
+        ref={area}
+        className="ah-comment"
+        aria-label="Comment on this highlight"
+        placeholder={p.askComment ? "Which author or source does this connect to?" : "Comment (optional)"}
+        value={comment}
+        maxLength={MAX_COMMENT}
+        rows={3}
+        onChange={(e) => setComment(e.target.value)}
+        onBlur={commitComment}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            onClose();
+          }
+        }}
+      />
+      {others.length > 0 && (
+        <p className="ah-under">
+          Also under it:{" "}
+          {others.map((o) => (
+            <button key={o.id} type="button" className="ah-under-btn" onClick={() => onSwitch(o)} title={o.quote}>
+              <Swatch p={paletteOf(o.colour)} /> {labelOf(o)}
+            </button>
+          ))}
+        </p>
+      )}
+      <div className="ah-editor-foot">
+        <button type="button" className="ah-remove" onClick={removeIt}>
+          Remove
+        </button>
+        <span className="ah-faint ah-keys">1–8 colour · Del remove · ⌘↵ done</span>
+        <button type="button" className="tab-btn" onClick={onClose}>
+          Done
+        </button>
+      </div>
+      {store.mode === "browser" ? <p className="ah-faint">Kept in this browser only.</p> : h.zotero && <p className="ah-faint ah-zotero">{zoteroText(h.zotero)}</p>}
+      {(store.error || store.needPasscode) && <SaveProblem store={store} />}
+    </div>
+  );
+}
+
+function SaveProblem({ store }: { store: AbstractHighlightStore }) {
+  const [code, setCode] = useState("");
+  if (store.needPasscode) {
+    return (
+      <form
+        className="ah-problem"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (code) store.submitPasscode(code);
+        }}
+      >
+        <span>Highlights not saved: passcode needed.</span>
+        <input type="password" aria-label="Sync passcode" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Passcode" />
+        <button type="submit" className="tab-btn">
+          Save
+        </button>
+      </form>
+    );
+  }
+  return (
+    <p className="ah-problem" role="status">
+      {store.error}
+      {store.pendingCount > 0 && ` (${store.pendingCount} waiting, kept in this browser)`} ·{" "}
+      <button type="button" className="proj-linkbtn" onClick={store.retry}>
+        {store.pendingCount > 0 ? "Retry" : "Dismiss"}
+      </button>
+    </p>
+  );
+}
+
+/** The highlights in abstract order with their comments, and a Markdown copy for notes. */
+function HighlightList({
+  text,
+  anchored,
+  detached,
+  onOpen,
+}: {
+  text: string;
+  anchored: AbstractHighlight[];
+  detached: AbstractHighlight[];
+  onOpen: (h: AbstractHighlight, el: HTMLElement) => void;
+}) {
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const all = [...anchored, ...detached];
+  const detachedIds = new Set(detached.map((d) => d.id));
+  const withComments = all.filter((h) => h.comment).length;
+  const copy = () => {
+    const md = toMarkdown(text, all);
+    if (!navigator.clipboard) return setCopied("no");
+    void navigator.clipboard.writeText(md).then(
+      () => setCopied("yes"),
+      () => setCopied("no")
+    );
+  };
+  return (
+    <details className="ah-list">
+      <summary>
+        My highlights ({all.length}){withComments ? `, ${withComments} with comments` : ""}
+      </summary>
+      <ul>
+        {all.map((h) => (
+          <li key={h.id}>
+            <button type="button" className="ah-list-item" onClick={(e) => onOpen(h, e.currentTarget as HTMLElement)}>
+              <Swatch p={paletteOf(h.colour)} />
+              <span>
+                <b>{labelOf(h)}</b> “{h.quote}”
+                {detachedIds.has(h.id) && <span className="ah-faint"> (no longer in the abstract)</span>}
+                {h.comment && <span className="ah-list-comment">{h.comment}</span>}
+                {h.zotero && h.zotero.state !== "synced" && h.zotero.state !== "pending" && <span className="ah-faint ah-list-zotero">{zoteroText(h.zotero)}</span>}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="proj-linkbtn" onClick={copy}>
+        Copy as Markdown
+      </button>
+      {copied && <span className="ah-faint"> {copied === "yes" ? "Copied." : "Could not copy."}</span>}
+    </details>
+  );
+}

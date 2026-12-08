@@ -1,0 +1,189 @@
+// Tests for src/utils/urlRouter.ts: round-trip URL parsing & serialization across tabs, paper deep links, filters, and ?source=live.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  DEFAULT_STAGE,
+  TAB_LABELS,
+  VALID_TABS,
+  buildSearchString,
+  navKeyOf,
+  parseUrlState,
+  type Tab,
+  type UrlState,
+} from "../src/utils/urlRouter.ts";
+import { EMPTY_UNIFIED_FILTERS } from "../src/utils/unifiedFilters.ts";
+import { DEFAULT_AUTHOR_OPTIONS } from "../src/utils/authorGraph.ts";
+
+function canonicalizeState(s: UrlState): Record<string, unknown> {
+  return {
+    ...s,
+    depth: [...s.depth].sort(),
+    venues: [...s.venues].sort(),
+  };
+}
+
+test("parseUrlState returns clean defaults on empty query string", () => {
+  const s = parseUrlState("");
+  assert.equal(s.live, true);
+  assert.equal(s.tab, "graph");
+  assert.equal(s.paper, null);
+  assert.equal(s.run, null);
+  assert.equal(s.filters, null);
+  assert.equal(s.depth.size, 0);
+  assert.equal(s.venues.size, 0);
+  assert.equal(s.prismaFilter, "all");
+  assert.equal(s.size, "local");
+  assert.equal(s.admittedOnly, true);
+  assert.equal(s.q, "");
+  assert.equal(s.stage, DEFAULT_STAGE);
+  assert.equal(s.stageOnly, false);
+  assert.equal(s.view, "papers");
+  assert.equal(s.author, null);
+  assert.equal(s.with, null);
+  assert.equal(s.atop, null);
+  assert.equal(s.apapers, DEFAULT_AUTHOR_OPTIONS.minPapers);
+  assert.equal(s.alinks, DEFAULT_AUTHOR_OPTIONS.linksPerAuthor);
+  assert.equal(s.aminw, DEFAULT_AUTHOR_OPTIONS.minWeight);
+  assert.equal(buildSearchString(s, { phone: false }), "");
+});
+
+test("round-trips every valid tab and preserves ?source=static", () => {
+  for (const tab of VALID_TABS) {
+    assert.ok(TAB_LABELS[tab]);
+    const base = parseUrlState("");
+    const state: UrlState = { ...base, tab, live: false };
+    const search = buildSearchString(state, { phone: false });
+    assert.ok(search.includes("source=static"), `expected source=static in ${search}`);
+    if (tab === "graph") {
+      assert.equal(search.includes("tab="), false);
+    } else {
+      assert.ok(search.includes(`tab=${tab}`), `expected tab=${tab} in ${search}`);
+    }
+    const reparsed = parseUrlState(search);
+    assert.deepEqual(canonicalizeState(reparsed), canonicalizeState(state));
+  }
+});
+
+test("round-trips paper deep links, run filters, and ?source=static", () => {
+  const urls = [
+    "?tab=paper&paper=smith2024offloading",
+    "?source=static&tab=paper&paper=doe2025bridge",
+    "?paper=smith2024offloading&run=S01-20261201&source=static",
+    "?tab=highlights&paper=smith2024offloading",
+  ];
+  for (const url of urls) {
+    const parsed = parseUrlState(url);
+    const rebuilt = buildSearchString(parsed, { phone: false });
+    const reparsed = parseUrlState(rebuilt);
+    assert.deepEqual(canonicalizeState(reparsed), canonicalizeState(parsed));
+  }
+  assert.equal(parseUrlState("?source=live&tab=paper&paper=doe2025bridge").live, true);
+});
+
+test("round-trips unified filters, depth, venues, stage, size, and graph search", () => {
+  const input: UrlState = {
+    live: false,
+    tab: "graph",
+    paper: "p1",
+    run: "S02-20261201",
+    filters: {
+      ...EMPTY_UNIFIED_FILTERS,
+      disciplines: ["CogPsy", "HCI"],
+      tiers: ["1", "2"],
+      minRelevance: 50,
+      lenses: ["hci-offloading-reliance"],
+      includeInferredLens: false,
+      fullText: "ingested",
+      onReadingList: true,
+      keywords: ["cognitive offloading"],
+      agent: {
+        ...EMPTY_UNIFIED_FILTERS.agent,
+        minProximity: 6,
+        kinds: ["empirical_study"],
+        ceOnly: true,
+        foundationsOnly: true,
+        crit: { H: 2, M: 0, L: 1, S: 0 },
+      },
+    },
+    depth: new Set(["human_read_deep", "human_skimmed"]),
+    venues: new Set(["CHI", "CSCW"]),
+    prismaFilter: "verified",
+    size: "prox",
+    admittedOnly: false,
+    q: "offloading",
+    stage: 5,
+    stageOnly: true,
+    view: "papers",
+    author: null,
+    with: null,
+    atop: null,
+    apapers: DEFAULT_AUTHOR_OPTIONS.minPapers,
+    alinks: DEFAULT_AUTHOR_OPTIONS.linksPerAuthor,
+    aminw: DEFAULT_AUTHOR_OPTIONS.minWeight,
+  };
+
+  const search = buildSearchString(input, { phone: false });
+  assert.ok(search.includes("source=static"));
+  assert.ok(search.includes("held=1"));
+  assert.ok(search.includes("only=1"));
+  assert.ok(search.includes("stage=5"));
+  assert.ok(search.includes("q=offloading"));
+
+  const roundTripped = parseUrlState(search);
+  assert.deepEqual(canonicalizeState(roundTripped), canonicalizeState(input));
+});
+
+test("round-trips authors view parameters including alinks=all and pair partner", () => {
+  const input: UrlState = {
+    ...parseUrlState(""),
+    view: "authors",
+    author: "auth:alice-smith",
+    with: "auth:bob-jones",
+    atop: 300,
+    apapers: 3,
+    alinks: Infinity,
+    aminw: 4,
+  };
+  const search = buildSearchString(input, { phone: false });
+  assert.ok(search.includes("view=authors"));
+  assert.ok(search.includes("alinks=all"));
+  assert.ok(search.includes("atop=300"));
+  const roundTripped = parseUrlState(search);
+  assert.deepEqual(canonicalizeState(roundTripped), canonicalizeState(input));
+});
+
+test("ignores malformed params and omits graph search q outside graph tab", () => {
+  const s = parseUrlState("?tab=invalid&stage=99&prisma=bogus&with=orphan&depth=bogus,human_read_deep&aminw=99");
+  assert.equal(s.tab, "graph" satisfies Tab);
+  assert.equal(s.stage, 7);
+  assert.equal(s.prismaFilter, "all");
+  assert.equal(s.with, null);
+  assert.deepEqual([...s.depth], ["human_read_deep"]);
+  assert.equal(s.aminw, 10);
+
+  const nonGraphSearch = buildSearchString({ ...parseUrlState(""), tab: "library", q: "hello" }, { phone: false });
+  assert.equal(nonGraphSearch, "?tab=library");
+});
+
+test("navKeyOf ignores search q and numeric author controls, and scopes filters to graph tab", () => {
+  const base = parseUrlState("?source=static&view=authors&author=a1");
+  const withTypingAndSliders: UrlState = {
+    ...base,
+    q: "typing",
+    atop: 300,
+    apapers: 5,
+    alinks: Infinity,
+    aminw: 7,
+  };
+  assert.equal(navKeyOf(base, { phone: false }), navKeyOf(withTypingAndSliders, { phone: false }));
+
+  const libraryWithFilters: UrlState = {
+    ...parseUrlState("?tab=library"),
+    filters: { ...EMPTY_UNIFIED_FILTERS, disciplines: ["HCI"] },
+  };
+  const libraryWithoutFilters: UrlState = {
+    ...parseUrlState("?tab=library"),
+    filters: null,
+  };
+  assert.equal(navKeyOf(libraryWithFilters, { phone: false }), navKeyOf(libraryWithoutFilters, { phone: false }));
+});

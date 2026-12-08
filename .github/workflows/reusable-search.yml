@@ -1,0 +1,189 @@
+name: Reusable Search & Screen
+
+on:
+  workflow_call:
+    inputs:
+      workbench_ref:
+        description: "Git ref of ssfgreen/literature-workbench to run"
+        required: false
+        type: string
+        default: "main"
+      job_id:
+        description: "Jobs row id to report to (set by the viewer)"
+        required: false
+        type: string
+        default: ""
+      query:
+        description: "Manual search query (ignored when job_id is set)"
+        required: false
+        type: string
+        default: ""
+      sources:
+        description: "Comma-separated sources (openalex, semantic-scholar, crossref, arxiv, eric)"
+        required: false
+        type: string
+        default: "openalex,semantic-scholar,crossref"
+      limit:
+        description: "Maximum records per source (1 to 100)"
+        required: false
+        type: string
+        default: "25"
+      from_year:
+        description: "Only records published in this year or later"
+        required: false
+        type: string
+        default: ""
+      lens_id:
+        description: "Lens id to file the run under"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: corpus-writer
+  cancel-in-progress: false
+
+env:
+  JOB_ID: ${{ inputs.job_id || format('search-manual-{0}', github.run_id) }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  HAND_QUERY: ${{ inputs.job_id == '' && inputs.query || '' }}
+  HAND_SOURCES: ${{ inputs.sources }}
+  HAND_LIMIT: ${{ inputs.limit }}
+  HAND_FROM_YEAR: ${{ inputs.from_year }}
+  HAND_LENS: ${{ inputs.lens_id }}
+  TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+  TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+  SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
+  OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+  CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+
+jobs:
+  search-and-screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout corpus repository
+        uses: actions/checkout@v4
+        with:
+          path: corpus
+          ref: main
+          token: ${{ secrets.LIT_REVIEW_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Checkout literature-workbench
+        uses: actions/checkout@v4
+        with:
+          repository: ssfgreen/literature-workbench
+          ref: ${{ inputs.workbench_ref || 'main' }}
+          path: workbench
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install CLI dependencies
+        working-directory: workbench
+        run: npm ci --workspace=packages/cli --no-audit --no-fund
+
+      - name: Mark the job as running
+        working-directory: corpus
+        run: |
+          echo "Mark the job as running" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          : > "$RUNNER_TEMP/search-args"
+          PAYLOAD=""
+          if [ -n "$HAND_QUERY" ]; then
+            PAYLOAD="$(jq -cn --arg query "$HAND_QUERY" --arg sources "$HAND_SOURCES" --arg limit "$HAND_LIMIT" --arg from_year "$HAND_FROM_YEAR" --arg lens "$HAND_LENS" \
+              '{query: $query, sources: ($sources | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != "")))}
+               + (if $limit != "" then {limit: ($limit | tonumber)} else {} end)
+               + (if $from_year != "" then {from_year: ($from_year | tonumber)} else {} end)
+               + (if $lens != "" then {lens_id: $lens} else {} end)')"
+            printf '%s\0' --query "$HAND_QUERY" >> "$RUNNER_TEMP/search-args"
+            if [ -n "$HAND_SOURCES" ]; then printf '%s\0' --sources "$HAND_SOURCES" >> "$RUNNER_TEMP/search-args"; fi
+            if [ -n "$HAND_LIMIT" ]; then printf '%s\0' --limit "$HAND_LIMIT" >> "$RUNNER_TEMP/search-args"; fi
+            if [ -n "$HAND_FROM_YEAR" ]; then printf '%s\0' --from-year "$HAND_FROM_YEAR" >> "$RUNNER_TEMP/search-args"; fi
+            if [ -n "$HAND_LENS" ]; then printf '%s\0' --lens "$HAND_LENS" >> "$RUNNER_TEMP/search-args"; fi
+          fi
+          if [ -n "$PAYLOAD" ]; then
+            node --no-warnings ../workbench/packages/cli/src/index.ts db job start "$JOB_ID" --run-url "$RUN_URL" --create --type search --payload "$PAYLOAD"
+          else
+            node --no-warnings ../workbench/packages/cli/src/index.ts db job start "$JOB_ID" --run-url "$RUN_URL"
+          fi
+
+      - name: Pull state from the database
+        working-directory: corpus
+        run: |
+          echo "Pull state from the database (lit db pull)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          if [ -z "$TURSO_DATABASE_URL" ] || [ -z "$TURSO_AUTH_TOKEN" ]; then
+            echo "TURSO_DATABASE_URL / TURSO_AUTH_TOKEN not set; skipping 'lit db pull'."
+            exit 0
+          fi
+          set -o pipefail
+          node --no-warnings ../workbench/packages/cli/src/index.ts db pull 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Search, record the run & pre-screen
+        working-directory: corpus
+        run: |
+          echo "Search, record the run & pre-screen (lit search-job)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          mapfile -d '' -t ARGS < "$RUNNER_TEMP/search-args"
+          node --no-warnings ../workbench/packages/cli/src/index.ts search-job "$JOB_ID" --result-file "$RUNNER_TEMP/search-result.json" "${ARGS[@]}" 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Re-rank candidates & export
+        working-directory: corpus
+        run: |
+          echo "Re-rank candidates & export" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          LIT="node --no-warnings ../workbench/packages/cli/src/index.ts"
+          $LIT db job progress "$JOB_ID" "Ranking the candidates and exporting the viewer data"
+          {
+            $LIT candidates link
+            $LIT export
+          } 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Push state to the database
+        working-directory: corpus
+        run: |
+          echo "Push state to the database (lit db push)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          if [ -z "$TURSO_DATABASE_URL" ] || [ -z "$TURSO_AUTH_TOKEN" ]; then
+            echo "TURSO_DATABASE_URL / TURSO_AUTH_TOKEN not set; skipping 'lit db push'."
+            exit 0
+          fi
+          set -o pipefail
+          node --no-warnings ../workbench/packages/cli/src/index.ts db push 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+
+      - name: Commit & push corpus snapshot
+        working-directory: corpus
+        run: |
+          echo "Commit & push corpus snapshot" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          for d in data bibliography research; do
+            if [ -e "$d" ]; then git add "$d"; fi
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m "Search run for job ${JOB_ID}" 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+            git pull --rebase --autostash origin main 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+            git push origin HEAD:main 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
+          else
+            echo "No corpus changes to commit."
+          fi
+
+      - name: Mark the job as succeeded
+        working-directory: corpus
+        run: |
+          echo "Mark the job as succeeded" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job finish "$JOB_ID" --result-file "$RUNNER_TEMP/search-result.json"
+
+      - name: Mark the job as failed
+        if: ${{ failure() || cancelled() }}
+        working-directory: corpus
+        run: |
+          STEP="$(cat "$RUNNER_TEMP/current-step" 2>/dev/null || echo "setting up the run")"
+          TAIL="$(tail -n 6 "$RUNNER_TEMP/worker.log" 2>/dev/null | tr '\n' ' ' | cut -c1-900)"
+          REASON="${{ job.status == 'cancelled' && 'The run was cancelled or timed out' || 'The run failed' }}"
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job fail "$JOB_ID" --result-file "$RUNNER_TEMP/search-result.json" --error "$REASON at: $STEP. $TAIL"

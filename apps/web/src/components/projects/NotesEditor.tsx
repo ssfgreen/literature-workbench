@@ -1,0 +1,154 @@
+import React, { forwardRef, useState } from "react";
+import { MAX_NOTES } from "../../utils/projectStore";
+import { PRIORITY_LABELS, STATUSES, STATUS_LABELS, type QueueItem } from "../../utils/projectModel";
+import type { ProjectCtx } from "./ctx";
+import { PriorityChip } from "./PriorityChip";
+import { shortLabel } from "./parts";
+import { RichNotes, type RichNotesHandle } from "./RichNotes";
+
+const clock = (at: string) => {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+};
+
+interface Props {
+  ctx: ProjectCtx;
+  item: QueueItem;
+  /** Ctrl or Cmd with Enter: save, mark done, go on. */
+  onFinish: () => void;
+  onEscape: () => void;
+  onFocusChange: (focused: boolean) => void;
+  /** Focus mode: only the editor and its save line, without the heading, status or priority. */
+  bare?: boolean;
+  placeholder?: string;
+}
+
+/** the owner's free text notes for one work: the editor, its save line, the conflict bar, status and priority. */
+export const NotesEditor = forwardRef<RichNotesHandle, Props>(({ ctx, item, onFinish, onEscape, onFocusChange, bare, placeholder }, ref) => {
+  const { store } = ctx;
+  const id = item.entry.id;
+  const text = store.notesFor(id);
+  const state = store.noteState(id);
+  const [showTheirs, setShowTheirs] = useState(false);
+  const [taken, setTaken] = useState<"copied" | "failed" | null>(null);
+  const locked = ctx.locked;
+  const label = shortLabel(item.entry);
+
+  const change = (value: string) => {
+    store.setNotes(id, value);
+    // The first character of a note on a "To read" work starts it.
+    if (text === "" && value !== "" && item.status === "to_read") store.setStatus(id, "reading");
+  };
+
+  let line: React.ReactNode = "";
+  switch (state.kind) {
+    case "loading":
+      line = "Loading your notes...";
+      break;
+    case "saved":
+      line = `Saved ${clock(state.at)}`.trim();
+      break;
+    case "typing":
+    case "saving":
+      line = "Saving...";
+      break;
+    case "browser":
+      line = "Kept in this browser only";
+      break;
+    case "unsaved":
+      line = (
+        <>
+          Not saved ·{" "}
+          <button className="proj-linkbtn" onClick={() => store.retryNotes(id)}>
+            Retry
+          </button>
+        </>
+      );
+      break;
+    case "conflict":
+      line = "Changed on another device";
+      break;
+  }
+  if (store.mode === "error" && store.unsavedIds.includes(id)) line = "Not saved";
+  const conflict = state.kind === "conflict" ? state.conflict : undefined;
+
+  return (
+    <div className={`proj-notes ${bare ? "is-bare" : ""}`}>
+      <div className="proj-notes-head">
+        {!bare && <h3>My notes</h3>}
+        <span className={`proj-saveline ${state.kind === "unsaved" || state.kind === "conflict" || (store.mode === "error" && store.unsavedIds.includes(id)) ? "bad" : ""}`} role="status" aria-live="polite">
+          {line}
+        </span>
+      </div>
+      {conflict && (
+        <div className="proj-conflict" role="alert">
+          <p>These notes were changed on another device.</p>
+          <div className="proj-conflict-actions">
+            <button className="tab-btn" onClick={() => store.keepMine(id)}>
+              Keep mine
+            </button>
+            <button
+              className="tab-btn"
+              onClick={() => {
+                setShowTheirs(false);
+                void store.takeTheirs(id).then((ok) => setTaken(ok ? "copied" : "failed"));
+              }}
+            >
+              Take theirs
+            </button>
+            <button className="tab-btn" aria-pressed={showTheirs} onClick={() => setShowTheirs(!showTheirs)}>
+              {showTheirs ? "Hide theirs" : "Show theirs"}
+            </button>
+          </div>
+          {showTheirs && <textarea className="proj-theirs" readOnly aria-label="The notes on the other device" value={conflict.theirs} />}
+        </div>
+      )}
+      {taken && (
+        <p className="proj-faint" role="status">
+          {taken === "copied" ? "Your text was copied to the clipboard before it was replaced." : "Your text could not be copied. It is kept in this browser."}
+        </p>
+      )}
+      <RichNotes
+        ref={ref}
+        value={text}
+        ariaLabel={`Your notes on ${label}`}
+        placeholder={placeholder ?? "Your notes on this work. Saved as you type."}
+        maxLength={MAX_NOTES}
+        disabled={locked}
+        onChange={change}
+        onFocus={() => onFocusChange(true)}
+        onBlur={() => {
+          onFocusChange(false);
+          store.flushNotes(id);
+        }}
+        onEscape={onEscape}
+        onFinish={onFinish}
+      />
+      {text.length >= 18000 && (
+        <p className="proj-faint" aria-live="polite">
+          {text.length.toLocaleString("en-GB")} of {MAX_NOTES.toLocaleString("en-GB")} characters
+        </p>
+      )}
+      {!bare && (
+      <div className="proj-notes-foot">
+        <div className="proj-fgroup" role="group" aria-label="Status">
+          <span className="proj-flabel">Status</span>
+          <div className="proj-fpills">
+            {STATUSES.map((s) => (
+              <button key={s} className={`pill ${item.status === s ? "active" : ""}`} aria-pressed={item.status === s} disabled={locked} onClick={() => store.setStatus(id, s)}>
+                {STATUS_LABELS[s]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="proj-fgroup">
+          <span className="proj-flabel">Priority</span>
+          <PriorityChip priority={item.priority} listPriority={item.entry.priority} disabled={locked} onChange={(p) => store.setPriority(id, p)} />
+        </div>
+      </div>
+      )}
+      <span className="proj-sr">Priority is {PRIORITY_LABELS[item.priority]}.</span>
+    </div>
+  );
+});
+NotesEditor.displayName = "NotesEditor";

@@ -1,0 +1,22 @@
+name: Zotero Sync & PDF Import
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id: { required: false, default: "" }
+      paper_id: { required: false, default: "" }
+      limit: { required: false, default: "12" }
+      full_sync: { type: boolean, required: false, default: false }
+
+permissions:
+  contents: write
+
+jobs:
+  sync-and-import:
+    uses: ssfgreen/literature-workbench/.github/workflows/reusable-zotero-sync.yml@main
+    with:
+      job_id: ${{ inputs.job_id }}
+      paper_id: ${{ inputs.paper_id }}
+      limit: ${{ inputs.limit }}
+      full_sync: ${{ inputs.full_sync }}
+    secrets: inherit

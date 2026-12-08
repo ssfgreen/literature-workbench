@@ -1,0 +1,83 @@
+# lit.config.yaml — domain configuration for literature-search
+# Run 'lit config show' to inspect the effective resolved configuration.
+
+project:
+  name: "My Literature Review"
+  owner_label: "Researcher"
+  contact_email: "researcher@example.edu"
+  # ezproxy_prefix: "https://ezproxy.example.edu/login?url="
+  # library_discovery_url: "https://library.example.edu/discovery?q="
+
+disciplines:
+  - id: Primary
+    color: "#2ea8e5"
+    venue_patterns:
+      - '\bjournal of\b'
+    doi_prefixes: []
+  - id: Methods
+    color: "#5fb236"
+    venue_patterns:
+      - '\bmethods\b'
+
+screening:
+  pre_screen:
+    context_terms:
+      - 'empirical'
+      - 'study'
+      - 'experiment\w*'
+    mechanism_terms:
+      - 'effect\w*'
+      - 'evaluat\w*'
+      - 'outcome\w*'
+    exclusion_reason: "off_topic"
+  rubric:
+    proximity_range: [0, 10]
+    criterion_range: [0, 3]
+    criteria:
+      - id: domain_fit
+        label: "Domain Fit"
+        short: "DF"
+        required: true
+      - id: mechanism_fit
+        label: "Mechanism Fit"
+        short: "MF"
+        required: true
+      - id: lineage_role
+        label: "Foundational / Lineage Role"
+        short: "LR"
+        required: true
+      - id: setting_closeness
+        label: "Setting Closeness"
+        short: "SC"
+        required: true
+    floors: []
+
+zotero:
+  highlight_palette:
+    purple:
+      hex: "#a28ae5"
+      label: "section heading"
+    yellow:
+      hex: "#ffd400"
+      label: "important author claim"
+    green:
+      hex: "#5fb236"
+      label: "agree / quotable"
+    red:
+      hex: "#ff6666"
+      label: "disagree / sceptical"
+    blue:
+      hex: "#2ea8e5"
+      label: "citation to other work"
+    magenta:
+      hex: "#e56eee"
+      label: "confusion / open question"
+    orange:
+      hex: "#f19837"
+      label: "definition"
+    grey:
+      hex: "#aaaaaa"
+      label: "other"
+
+pdf:
+  converter: pymupdf4llm
