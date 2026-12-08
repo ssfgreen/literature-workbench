@@ -36,7 +36,7 @@ jobs:
         with:
           path: corpus
           ref: main
-          token: ${{ secrets.LIT_REVIEW_PUSH_TOKEN || secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Checkout literature-workbench
         uses: actions/checkout@v4
