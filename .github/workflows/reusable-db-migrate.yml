@@ -67,6 +67,15 @@ jobs:
             echo "No lit.config.yaml found; skipping lit config push."
           fi
 
+      - name: Sync corpus projects/*.json seeds to Turso
+        working-directory: corpus
+        run: |
+          if [ -d "projects" ]; then
+            node --no-warnings ../workbench/packages/cli/src/index.ts projects push
+          else
+            echo "No projects/ directory found; skipping projects push."
+          fi
+
       - name: Pull latest remote base snapshot
         working-directory: corpus
         run: node --no-warnings ../workbench/packages/cli/src/index.ts db pull

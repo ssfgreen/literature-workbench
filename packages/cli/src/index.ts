@@ -48,7 +48,7 @@ import { agentScreenStatus, importAgentScreens } from "./agentScreen.ts";
 import { checkGraph, syncGraph } from "./graphSync.ts";
 import { loadAdmissionConfig, summariseAdmission } from "./admission.ts";
 import { hasUsableAbstract, isMissingAbstract } from "./abstractPolicy.ts";
-import { runConfigPush, runDbCommand } from "./dbSync.ts";
+import { runConfigPush, runDbCommand, runProjectsPush } from "./dbSync.ts";
 import { extractMarkdownCitations } from "./localRefs.ts";
 import { runReadingListCommand } from "./readingList.ts";
 import { runWorksCommand } from "./workRepo.ts";
@@ -279,6 +279,7 @@ Commands:
   config init [--preset generic|cs-hci-ai] [--force]
                                           Write a starter lit.config.yaml into the corpus repository root
   config push [--dry-run]                 Sync non-sensitive viewer settings from lit.config.yaml to Turso (documents.lit_config)
+  projects push [--dry-run]               Sync projects/*.json seed files to Turso (documents.project_seed:<id>)
   works list [--status S] [--discipline D] [--search Q] [--limit N] [--json]
                                           List works directly from the unified Turso works table
   works get <work_id|citekey>             Inspect a unified work, its identifiers, and screening events from Turso
@@ -1092,6 +1093,15 @@ async function main() {
         return;
       }
       throw new Error("Usage: lit config <show | init [--preset generic|cs-hci-ai] [--force] | push [--dry-run]>");
+    }
+
+    case "projects": {
+      const sub = positional[0];
+      if (sub === "push") {
+        await runProjectsPush({ dryRun: Boolean(flags["dry-run"]) });
+        return;
+      }
+      throw new Error("Usage: lit projects push [--dry-run]");
     }
 
     default:
