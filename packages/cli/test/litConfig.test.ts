@@ -1,16 +1,27 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { setupRepo } from "./helpers/repo.ts";
+import { startFakeTurso } from "./helpers/fakeTurso.ts";
 
 const dir = setupRepo();
-const { loadLitConfig, resetLitConfigCache, generateStarterConfig, findLitConfigPath } = await import("../src/litConfig.ts");
+const turso = await startFakeTurso();
+after(() => turso.close());
+
+const {
+  loadLitConfig,
+  resetLitConfigCache,
+  generateStarterConfig,
+  findLitConfigPath,
+  extractViewerConfig,
+} = await import("../src/litConfig.ts");
 const { loadEnv, makeProxyUrl, resetEnvCache } = await import("../src/config.ts");
 const { disciplineFromVenue, resolveDiscipline, splitEducation } = await import("../src/discipline.ts");
 const { preScreenCandidate } = await import("../src/prisma.ts");
 const { parseAgentScreen } = await import("../src/agentScreen.ts");
 const { colourClassOf } = await import("../src/zoteroReading.ts");
+const { runConfigPush, runDbMigrate, runDbPush } = await import("../src/dbSync.ts");
 
 const run = { run_id: "test-run", model: "sonnet", prompt: "v1", date: "2026-12-07" };
 
@@ -383,4 +394,134 @@ screening:
   clearConfigs();
   writeConfig("project: [\n  unclosed\n");
   assert.throws(() => loadLitConfig(), /Malformed YAML/);
+});
+
+test("6. extractViewerConfig and lit config push upsert documents.lit_config without leaking contact_email or API keys", async () => {
+  clearConfigs();
+  const prevUrl = process.env.TURSO_DATABASE_URL;
+  process.env.TURSO_DATABASE_URL = turso.url;
+  resetEnvCache();
+
+  try {
+    const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
+      const log = console.log;
+      const table = console.table;
+      console.log = () => {};
+      console.table = () => {};
+      try {
+        return await fn();
+      } finally {
+        console.log = log;
+        console.table = table;
+      }
+    };
+
+    await quiet(() => runDbMigrate());
+
+    writeConfig(`
+project:
+  name: "Open Science Review"
+  owner_label: "Dr. Chen"
+  contact_email: "private-person@example.edu"
+  ezproxy_prefix: "https://proxy.example.edu/login?url="
+  library_discovery_url: "https://lib.example.edu/search?q={query}"
+  default_project_tags:
+    - "core"
+    - "empirical"
+`);
+
+    const cfg = loadLitConfig();
+    const extracted = extractViewerConfig({
+      ...cfg,
+      project: {
+        ...cfg.project,
+        api_key: "secret-should-never-appear",
+      } as typeof cfg.project,
+    });
+    assert.deepEqual(extracted, {
+      projectName: "Open Science Review",
+      ownerLabel: "Dr. Chen",
+      libraryDiscoveryUrl: "https://lib.example.edu/search?q={query}",
+      ezproxyPrefix: "https://proxy.example.edu/login?url=",
+      defaultProjectTags: ["core", "empirical"],
+    });
+    assert.equal("contact_email" in extracted, false);
+    assert.equal("api_key" in extracted, false);
+
+    const dryRes = await runConfigPush({ dryRun: true });
+    assert.equal(dryRes.pushed, false);
+    assert.equal(dryRes.dry_run, true);
+    assert.equal(turso.db.prepare("SELECT data FROM documents WHERE key = 'lit_config'").get(), undefined);
+
+    const pushRes = await runConfigPush();
+    assert.equal(pushRes.pushed, true);
+    assert.deepEqual(pushRes.viewer_config, extracted);
+
+    const row = turso.db
+      .prepare("SELECT data, updated_at FROM documents WHERE key = 'lit_config'")
+      .get() as { data: string; updated_at: string } | undefined;
+    assert.ok(row);
+    assert.ok(row.updated_at);
+    assert.equal(row.data.includes("private-person@example.edu"), false);
+    assert.deepEqual(JSON.parse(row.data), {
+      projectName: "Open Science Review",
+      ownerLabel: "Dr. Chen",
+      libraryDiscoveryUrl: "https://lib.example.edu/search?q={query}",
+      ezproxyPrefix: "https://proxy.example.edu/login?url=",
+      defaultProjectTags: ["core", "empirical"],
+    });
+
+    // Re-running runConfigPush updates the existing row cleanly via ON CONFLICT(key) DO UPDATE
+    writeConfig(`
+project:
+  name: "Open Science Review v2"
+  owner_label: "Dr. Chen"
+  contact_email: "still-private@example.edu"
+  default_project_tags:
+    - "reading"
+`);
+    await runConfigPush();
+    const row2 = turso.db
+      .prepare("SELECT data FROM documents WHERE key = 'lit_config'")
+      .get() as { data: string };
+    assert.equal(row2.data.includes("still-private@example.edu"), false);
+    assert.deepEqual(JSON.parse(row2.data), {
+      projectName: "Open Science Review v2",
+      ownerLabel: "Dr. Chen",
+      defaultProjectTags: ["reading"],
+    });
+
+    // Subsequent `lit db push` leaves DB-only `documents.lit_config` intact (no conflict or deletion)
+    await quiet(() => runDbPush());
+    const rowAfterDbPush = turso.db
+      .prepare("SELECT data FROM documents WHERE key = 'lit_config'")
+      .get() as { data: string } | undefined;
+    assert.ok(rowAfterDbPush);
+    assert.equal(JSON.parse(rowAfterDbPush.data).projectName, "Open Science Review v2");
+  } finally {
+    if (prevUrl === undefined) delete process.env.TURSO_DATABASE_URL;
+    else process.env.TURSO_DATABASE_URL = prevUrl;
+    resetEnvCache();
+  }
+});
+
+test("7. loadEnv falls back to TURSO_DB_URL when TURSO_DATABASE_URL is unset", () => {
+  const prevPrimary = process.env.TURSO_DATABASE_URL;
+  const prevAlias = process.env.TURSO_DB_URL;
+  try {
+    delete process.env.TURSO_DATABASE_URL;
+    process.env.TURSO_DB_URL = "libsql://alias-db.example.turso.io";
+    resetEnvCache();
+    assert.equal(loadEnv().tursoDatabaseUrl, "libsql://alias-db.example.turso.io");
+
+    process.env.TURSO_DATABASE_URL = "libsql://primary-db.example.turso.io";
+    resetEnvCache();
+    assert.equal(loadEnv().tursoDatabaseUrl, "libsql://primary-db.example.turso.io");
+  } finally {
+    if (prevPrimary === undefined) delete process.env.TURSO_DATABASE_URL;
+    else process.env.TURSO_DATABASE_URL = prevPrimary;
+    if (prevAlias === undefined) delete process.env.TURSO_DB_URL;
+    else process.env.TURSO_DB_URL = prevAlias;
+    resetEnvCache();
+  }
 });

@@ -1,7 +1,7 @@
 // Hardening checks for api/_db.js (parseBody, constant-time passcodeOk) and api/_match.js (en-dash, cache cap).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseBody, passcodeOk } from "../api/_db.js";
+import { dbConfigured, parseBody, passcodeOk } from "../api/_db.js";
 import { titleTokens } from "../api/_match.js";
 import middleware from "../middleware.js";
 
@@ -102,5 +102,27 @@ test("/__logout serves confirmation form on GET without clearing cookie, and cle
   } finally {
     if (savedPassword === undefined) delete process.env.VIEWER_PASSWORD;
     else process.env.VIEWER_PASSWORD = savedPassword;
+  }
+});
+
+test("dbConfigured accepts TURSO_DATABASE_URL or TURSO_DB_URL alias", () => {
+  const savedPrimary = process.env.TURSO_DATABASE_URL;
+  const savedAlias = process.env.TURSO_DB_URL;
+  try {
+    delete process.env.TURSO_DATABASE_URL;
+    delete process.env.TURSO_DB_URL;
+    assert.equal(dbConfigured(), false);
+
+    process.env.TURSO_DB_URL = "libsql://alias.example.turso.io";
+    assert.equal(dbConfigured(), true);
+
+    delete process.env.TURSO_DB_URL;
+    process.env.TURSO_DATABASE_URL = "libsql://primary.example.turso.io";
+    assert.equal(dbConfigured(), true);
+  } finally {
+    if (savedPrimary === undefined) delete process.env.TURSO_DATABASE_URL;
+    else process.env.TURSO_DATABASE_URL = savedPrimary;
+    if (savedAlias === undefined) delete process.env.TURSO_DB_URL;
+    else process.env.TURSO_DB_URL = savedAlias;
   }
 });

@@ -8,6 +8,7 @@ export interface LitConfigProject {
   contact_email?: string;
   ezproxy_prefix?: string;
   library_discovery_url?: string;
+  default_project_tags?: string[];
 }
 
 export interface LitConfigDiscipline {
@@ -172,6 +173,9 @@ function validateLitConfig(raw: unknown, configPath: string): LitConfig {
     if (!isPlainObject(raw.project)) throw new Error(`Invalid ${configPath}: project must be an object`);
     for (const k of ["name", "owner_label", "contact_email", "ezproxy_prefix", "library_discovery_url"]) {
       assertOptionalString(raw.project, k, `${configPath}: project`);
+    }
+    if (raw.project.default_project_tags !== undefined) {
+      assertStringArray(raw.project.default_project_tags, `${configPath}: project.default_project_tags`);
     }
   }
 
@@ -338,6 +342,39 @@ export function loadLitConfig(repoRoot?: string): LitConfig {
   const validated = validateLitConfig(parsed, configPath);
   configCache.set(root, validated);
   return validated;
+}
+
+export interface ViewerConfigPayload {
+  projectName?: string;
+  ownerLabel?: string;
+  libraryDiscoveryUrl?: string;
+  ezproxyPrefix?: string;
+  defaultProjectTags?: string[];
+}
+
+/**
+ * Extract only non-sensitive viewer-facing fields from `LitConfig` for `documents.lit_config`
+ * (never `contact_email` or API keys).
+ */
+export function extractViewerConfig(cfg: LitConfig): ViewerConfigPayload {
+  const project = cfg.project;
+  const out: ViewerConfigPayload = {};
+  if (typeof project?.name === "string" && project.name.trim()) {
+    out.projectName = project.name.trim();
+  }
+  if (typeof project?.owner_label === "string" && project.owner_label.trim()) {
+    out.ownerLabel = project.owner_label.trim();
+  }
+  if (typeof project?.library_discovery_url === "string") {
+    out.libraryDiscoveryUrl = project.library_discovery_url.trim();
+  }
+  if (typeof project?.ezproxy_prefix === "string") {
+    out.ezproxyPrefix = project.ezproxy_prefix.trim();
+  }
+  if (Array.isArray(project?.default_project_tags)) {
+    out.defaultProjectTags = project.default_project_tags.map((t) => t.trim()).filter(Boolean);
+  }
+  return out;
 }
 
 /** Generate a starter `lit.config.yaml` for `lit config init`. */
