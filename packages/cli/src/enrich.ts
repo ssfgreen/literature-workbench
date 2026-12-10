@@ -10,9 +10,9 @@ import {
 } from "./apis/clients.ts";
 import { loadEdges, loadPapers, rebuildSqliteIndex, saveEdges, savePapers } from "./store.ts";
 import { loadPaperRelevanceMap, tierFromScore } from "./relevance.ts";
-import type { Edge, Paper } from "./schema.ts";
-import { IdClaims } from "./idClaims.ts";
-import { MAX_STORED_ABSTRACT_CHARS } from "./abstractPolicy.ts";
+import type { Edge, Paper } from "@lit-workbench/core/schema";
+import { IdClaims } from "@lit-workbench/core/idClaims";
+import { MAX_STORED_ABSTRACT_CHARS } from "@lit-workbench/core/abstractPolicy";
 
 export interface EnrichOptions {
   limit?: number;

@@ -7,9 +7,9 @@ import path from "node:path";
 import { PATHS } from "./config.ts";
 import { loadPapers, loadScreeningLog, savePapers, saveScreeningLog } from "./store.ts";
 import { admit, loadAdmissionConfig, type AdmissionConfig } from "./admission.ts";
-import { hasUsableAbstract } from "./abstractPolicy.ts";
+import { hasUsableAbstract } from "@lit-workbench/core/abstractPolicy";
 import { loadLitConfig, type LitConfig, type LitConfigRubricCriterion } from "./litConfig.ts";
-import type { AgentScreen, Paper, ScreeningDecision } from "./schema.ts";
+import type { AgentScreen, Paper, ScreeningDecision } from "@lit-workbench/core/schema";
 
 export interface AgentScreenRun {
   /** Names the scoring run, for example "haiku-v5-20261203". */

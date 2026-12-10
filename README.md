@@ -16,6 +16,8 @@ An open-source, epistemic-provenance literature review workbench: a token-consci
 ```
 literature-workbench/
 ├── packages/
+│   ├── core/                # @lit-workbench/core (pure shared logic: matching, abstract policy, discipline,
+│   │                        #   pre-screen, relevance, admission, lens inference, palette, record schema)
 │   └── cli/                 # @lit-workbench/cli (`lit` CLI, PRISMA-S, Zotero, Turso sync, mupdf WASM)
 ├── apps/
 │   └── web/                 # @lit-workbench/web (React + Vite + D3 ancestry viewer + Vercel /api/router)
@@ -25,6 +27,11 @@ literature-workbench/
 │   └── corpus/              # Starter corpus repo template (lit.config.yaml, charter, lens, workflows)
 └── .github/workflows/       # CI + reusable GitHub Actions workflows for corpus repos
 ```
+
+`@lit-workbench/core` holds the logic the CLI and the viewer must agree on, so `lit export` and the live
+`/api/graph` endpoint compute the same thing. The CLI and the React viewer import it from source
+(`@lit-workbench/core/match`); the Vercel API under `apps/web/api/` imports the compiled copy
+(`@lit-workbench/core/dist/match.js`), which `npm run build` and `npm test` in `apps/web` build first.
 
 ## 2-Minute Quickstart
 

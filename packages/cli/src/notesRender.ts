@@ -14,7 +14,8 @@ import path from "node:path";
 import { PATHS, ensureDir } from "./config.ts";
 import { loadPapers } from "./store.ts";
 import { readZoteroAnnotationState } from "./zoteroSyncState.ts";
-import type { Paper } from "./schema.ts";
+import type { Paper } from "@lit-workbench/core/schema";
+import { documentOrder, pageOf } from "@lit-workbench/core/highlights";
 import {
   COLOUR_ORDER,
   PALETTE,
@@ -46,12 +47,6 @@ const yamlString = (s: string): string => JSON.stringify(s);
 const oneLine = (s: string | null | undefined): string => (s ?? "").replace(/\s+/g, " ").trim();
 const cmp = (a: string | null | undefined, b: string | null | undefined): number => (String(a ?? "") < String(b ?? "") ? -1 : String(a ?? "") > String(b ?? "") ? 1 : 0);
 
-function pageOf(a: ZoteroAnnotation): string | null {
-  if (a.page_label) return a.page_label;
-  if (a.page_index !== null && a.page_index !== undefined) return String(a.page_index + 1);
-  return null;
-}
-
 const pageSuffix = (a: ZoteroAnnotation): string => (pageOf(a) ? ` (p. ${pageOf(a)})` : "");
 const anchor = (a: ZoteroAnnotation): string => `ann-${a.key}`;
 const MEANING = new Map(PALETTE.map((p) => [p.cls, p.meaning]));
@@ -69,16 +64,7 @@ function quoteBlock(text: string): string {
     .join("\n");
 }
 
-/** Annotations in reading order: the paper's main PDF first, then other attachments, each by Zotero's sort index. */
-export function documentOrder(anns: ZoteroAnnotation[], primaryAttachment?: string): ZoteroAnnotation[] {
-  return [...anns].sort(
-    (a, b) =>
-      Number(b.attachment_key === primaryAttachment) - Number(a.attachment_key === primaryAttachment) ||
-      cmp(a.attachment_key, b.attachment_key) ||
-      cmp(a.sort_index, b.sort_index) ||
-      cmp(a.key, b.key)
-  );
-}
+export { documentOrder };
 
 function renderCallout(a: ZoteroAnnotation): string {
   const head = `[!${a.colour_class}] ${label(a.colour_class)} · ${MEANING.get(a.colour_class)}${pageOf(a) ? ` · p. ${pageOf(a)}` : ""}`;

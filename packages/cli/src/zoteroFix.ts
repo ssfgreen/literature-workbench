@@ -10,7 +10,7 @@ import {
   type AuditFinding,
   type ZoteroSnapshot,
 } from "./audit.ts";
-import { titleMatchScore } from "./match.ts";
+import { titleMatchScore } from "@lit-workbench/core/match";
 
 // ---------------------------------------------------------------------------
 // Zotero fixer: rewrite preprint / DOI-less Zotero items as the official published record

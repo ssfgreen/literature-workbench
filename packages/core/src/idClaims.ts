@@ -6,6 +6,9 @@
 // identity onto another. `conflictOf` finds that case so the caller can skip the whole hit.
 import type { Paper } from "./schema.ts";
 
+/** Writes a line to stderr (console.error) without needing the DOM or Node type libraries. */
+const stderrLine = (line: string): void => (globalThis as { console?: { error(msg: string): void } }).console?.error(line);
+
 export const ID_FIELDS = ["doi", "openalex_id", "s2_id", "arxiv_id"] as const;
 export type IdField = (typeof ID_FIELDS)[number];
 export type IdHit = Partial<Record<IdField, string | undefined | null>>;
@@ -69,7 +72,7 @@ export class IdClaims {
   /**
    * True when `hit` may be applied to `p`. Otherwise logs why it was skipped and returns false.
    */
-  allow(p: Paper, hit: IdHit, source: string, log: (line: string) => void = (l) => process.stderr.write(l + "\n")): boolean {
+  allow(p: Paper, hit: IdHit, source: string, log: (line: string) => void = stderrLine): boolean {
     const c = this.conflictOf(p, hit);
     if (!c) return true;
     log(`[${source}] skipped hit for ${p.id}: ${c.field} ${c.value} already belongs to ${c.owners.join(", ")}`);

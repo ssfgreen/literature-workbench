@@ -16,7 +16,7 @@ import {
   saveLineages,
   savePapers,
 } from "./store.ts";
-import type { Discipline, Edge, Lineage, Paper, ReadingTier, WorkType } from "./schema.ts";
+import type { Discipline, Edge, Lineage, Paper, ReadingTier, WorkType } from "@lit-workbench/core/schema";
 
 // RFC 4180 CSV parser supporting multiline quotes and escaped ""
 function parseCsv(text: string): Record<string, string>[] {

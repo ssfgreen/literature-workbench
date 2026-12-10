@@ -1,7 +1,7 @@
 import { normalizeArxivId, normalizeDoi, normalizeTitle } from "./config.ts";
 import { loadScreeningLog, loadSearchRunHits, loadSearchRuns, saveScreeningLog, saveSearchRunHits, writeSearchRuns } from "./store.ts";
-import { MISSING_ABSTRACT_RATIONALE, cleanAbstract, hasUsableAbstract, hitStatusFor, storedAbstract } from "./abstractPolicy.ts";
-import type { ScreeningDecision, SearchRun, SearchRunHit } from "./schema.ts";
+import { MISSING_ABSTRACT_RATIONALE, cleanAbstract, hasUsableAbstract, hitStatusFor, storedAbstract } from "@lit-workbench/core/abstractPolicy";
+import type { ScreeningDecision, SearchRun, SearchRunHit } from "@lit-workbench/core/schema";
 import { formatCreators, parseYear, type ZoteroApiItem } from "./zotero.ts";
 
 // ---------------------------------------------------------------------------

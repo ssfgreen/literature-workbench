@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { parse as parseYaml } from "yaml";
 import { PATHS, ensureDir } from "./config.ts";
 import { reclassifyDisciplines } from "./discipline.ts";
-import type { Edge, Idea, LensConfig, Lineage, Paper, PaperCard } from "./schema.ts";
+import type { Edge, Idea, LensConfig, Lineage, Paper, PaperCard } from "@lit-workbench/core/schema";
 
 export function readJsonl<T>(filePath: string): T[] {
   if (!fs.existsSync(filePath)) return [];
@@ -113,48 +113,48 @@ export function loadLenses(): LensConfig[] {
   return files.map((f) => parseYaml(fs.readFileSync(path.join(PATHS.lensesDir, f), "utf8")) as LensConfig);
 }
 
-export function loadSearchRuns(): import("./schema.ts").SearchRun[] {
-  return readJsonl<import("./schema.ts").SearchRun>(PATHS.searchRunsJsonl);
+export function loadSearchRuns(): import("@lit-workbench/core/schema").SearchRun[] {
+  return readJsonl<import("@lit-workbench/core/schema").SearchRun>(PATHS.searchRunsJsonl);
 }
 
-export function saveSearchRuns(runs: import("./schema.ts").SearchRun[]): void {
+export function saveSearchRuns(runs: import("@lit-workbench/core/schema").SearchRun[]): void {
   writeJsonl(PATHS.searchRunsJsonl, runs);
 }
 
-export function appendSearchRun(run: import("./schema.ts").SearchRun): void {
+export function appendSearchRun(run: import("@lit-workbench/core/schema").SearchRun): void {
   appendJsonl(PATHS.searchRunsJsonl, run);
 }
 
-export function writeSearchRuns(runs: import("./schema.ts").SearchRun[]): void {
+export function writeSearchRuns(runs: import("@lit-workbench/core/schema").SearchRun[]): void {
   writeJsonl(PATHS.searchRunsJsonl, runs);
 }
 
-export function loadSearchRunHits(): Record<string, import("./schema.ts").SearchRunHit[]> {
+export function loadSearchRunHits(): Record<string, import("@lit-workbench/core/schema").SearchRunHit[]> {
   if (!fs.existsSync(PATHS.searchRunHitsJson)) return {};
   try {
     return JSON.parse(fs.readFileSync(PATHS.searchRunHitsJson, "utf8")) as Record<
       string,
-      import("./schema.ts").SearchRunHit[]
+      import("@lit-workbench/core/schema").SearchRunHit[]
     >;
   } catch {
     return {};
   }
 }
 
-export function saveSearchRunHits(map: Record<string, import("./schema.ts").SearchRunHit[]>): void {
+export function saveSearchRunHits(map: Record<string, import("@lit-workbench/core/schema").SearchRunHit[]>): void {
   ensureDir(path.dirname(PATHS.searchRunHitsJson));
   fs.writeFileSync(PATHS.searchRunHitsJson, JSON.stringify(map, null, 2) + "\n", "utf8");
 }
 
-export function loadScreeningLog(): import("./schema.ts").ScreeningDecision[] {
-  return readJsonl<import("./schema.ts").ScreeningDecision>(PATHS.screeningLogJsonl);
+export function loadScreeningLog(): import("@lit-workbench/core/schema").ScreeningDecision[] {
+  return readJsonl<import("@lit-workbench/core/schema").ScreeningDecision>(PATHS.screeningLogJsonl);
 }
 
-export function saveScreeningLog(rows: import("./schema.ts").ScreeningDecision[]): void {
+export function saveScreeningLog(rows: import("@lit-workbench/core/schema").ScreeningDecision[]): void {
   writeJsonl(PATHS.screeningLogJsonl, rows);
 }
 
-export function appendScreeningDecision(row: import("./schema.ts").ScreeningDecision): void {
+export function appendScreeningDecision(row: import("@lit-workbench/core/schema").ScreeningDecision): void {
   appendJsonl(PATHS.screeningLogJsonl, row);
 }
 

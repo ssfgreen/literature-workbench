@@ -35,6 +35,7 @@ Contributions to the CLI, screening pipeline, or viewer must preserve the projec
 ## Pull Request Checklist
 
 - `npm run typecheck` passes with 0 errors.
-- `npm test` passes with 0 failures across both `@lit-workbench/cli` and `@lit-workbench/web`.
-- `npm run build` succeeds for both `packages/cli` and `apps/web`.
+- `npm test` passes with 0 failures across `@lit-workbench/core`, `@lit-workbench/cli` and `@lit-workbench/web`.
+- `npm run build` succeeds for `packages/core`, `packages/cli` and `apps/web`.
+- Logic both the CLI and the viewer (or its API) need goes in `packages/core`, not in a copy on each side.
 - Changes to `.github/workflows/*.yml` or `templates/corpus/.github/workflows/*.yml` remain valid YAML and contain no hardcoded private repository names.

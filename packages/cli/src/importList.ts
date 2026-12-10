@@ -19,9 +19,9 @@ import {
   type CrossrefCandidate,
 } from "./audit.ts";
 import { parseOpenAlexWork, type ApiWork, type OpenAlexWorkRaw } from "./apis/clients.ts";
-import { NO_AUTHOR_DICE, firstSurname, isPreprintDoi, surnameMatches, titleDice, titleMatchScore } from "./match.ts";
-import type { Discipline, Paper, ReadingTier, SearchRun, SearchRunHit, WorkType } from "./schema.ts";
-import { storedAbstract } from "./abstractPolicy.ts";
+import { NO_AUTHOR_DICE, firstSurname, isPreprintDoi, surnameMatches, titleDice, titleMatchScore } from "@lit-workbench/core/match";
+import type { Discipline, Paper, ReadingTier, SearchRun, SearchRunHit, WorkType } from "@lit-workbench/core/schema";
+import { storedAbstract } from "@lit-workbench/core/abstractPolicy";
 
 // ---------------------------------------------------------------------------
 // PRISMA known-item import of a curated citation list (CSV).

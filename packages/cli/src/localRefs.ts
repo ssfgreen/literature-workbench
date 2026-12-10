@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PATHS, normalizeArxivId, normalizeDoi } from "./config.ts";
 import { loadEdges, loadPapers, rebuildSqliteIndex, saveEdges, savePapers } from "./store.ts";
-import type { Edge, Paper, WorkType } from "./schema.ts";
+import type { Edge, Paper, WorkType } from "@lit-workbench/core/schema";
 
 /**
  * Citation edges from the reference list in a work's own Markdown.

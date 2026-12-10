@@ -47,7 +47,7 @@ import type { CandidateDecision } from "./candidates.ts";
 import { agentScreenStatus, importAgentScreens } from "./agentScreen.ts";
 import { checkGraph, syncGraph } from "./graphSync.ts";
 import { loadAdmissionConfig, summariseAdmission } from "./admission.ts";
-import { hasUsableAbstract, isMissingAbstract } from "./abstractPolicy.ts";
+import { hasUsableAbstract, isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
 import { runConfigPush, runDbCommand, runProjectsPush } from "./dbSync.ts";
 import { extractMarkdownCitations } from "./localRefs.ts";
 import { runReadingListCommand } from "./readingList.ts";
@@ -55,7 +55,7 @@ import { runWorksCommand } from "./workRepo.ts";
 import { loadPaperRelevanceMap, tierFromScore } from "./relevance.ts";
 import { findLitConfigPath, generateStarterConfig, loadLitConfig, resetLitConfigCache } from "./litConfig.ts";
 import { effectivePalette } from "./zoteroReading.ts";
-import type { BudgetMeasurement, Paper, ReadDepth, TaskType, WorkType } from "./schema.ts";
+import type { BudgetMeasurement, Paper, ReadDepth, TaskType, WorkType } from "@lit-workbench/core/schema";
 
 /** Exit code of `lit notes render` when it left hand-edited files alone (every other file was rendered). */
 const NOTES_RENDER_REFUSED_EXIT = 3;
@@ -442,7 +442,7 @@ async function main() {
       const q = positional.join(" ");
       if (!q) throw new Error("Provide a query: lit search-run <query> --source eric|crossref|arxiv|all");
       const source = (flags.source as "all" | "crossref" | "eric" | "arxiv" | "openalex" | "semantic-scholar") || "all";
-      const channel = (flags.channel as import("./schema.ts").SearchChannel) || "database_search";
+      const channel = (flags.channel as import("@lit-workbench/core/schema").SearchChannel) || "database_search";
       const res = await runLoggedSearch({
         query: q,
         source,
@@ -543,9 +543,9 @@ async function main() {
       if (sub === "backfill") {
         const res = await abstracts.runAbstractBackfill({
           limit: flags.limit ? Number(flags.limit) : undefined,
-          sources: typeof flags.sources === "string" ? (flags.sources.split(",").map((x) => x.trim()) as import("./schema.ts").AbstractSource[]) : undefined,
+          sources: typeof flags.sources === "string" ? (flags.sources.split(",").map((x) => x.trim()) as import("@lit-workbench/core/schema").AbstractSource[]) : undefined,
           noTitle: Boolean(flags["no-title"]),
-          titleSources: typeof flags["title-sources"] === "string" ? (flags["title-sources"].split(",").map((x) => x.trim()) as import("./schema.ts").AbstractSource[]) : undefined,
+          titleSources: typeof flags["title-sources"] === "string" ? (flags["title-sources"].split(",").map((x) => x.trim()) as import("@lit-workbench/core/schema").AbstractSource[]) : undefined,
           dryRun: Boolean(flags["dry-run"]),
           refresh: Boolean(flags.refresh),
         });
@@ -556,9 +556,9 @@ async function main() {
         const res = await abstracts.runAbstractBackfill({
           truncated: true,
           limit: flags.limit ? Number(flags.limit) : undefined,
-          sources: typeof flags.sources === "string" ? (flags.sources.split(",").map((x) => x.trim()) as import("./schema.ts").AbstractSource[]) : undefined,
+          sources: typeof flags.sources === "string" ? (flags.sources.split(",").map((x) => x.trim()) as import("@lit-workbench/core/schema").AbstractSource[]) : undefined,
           noTitle: Boolean(flags["no-title"]),
-          titleSources: typeof flags["title-sources"] === "string" ? (flags["title-sources"].split(",").map((x) => x.trim()) as import("./schema.ts").AbstractSource[]) : undefined,
+          titleSources: typeof flags["title-sources"] === "string" ? (flags["title-sources"].split(",").map((x) => x.trim()) as import("@lit-workbench/core/schema").AbstractSource[]) : undefined,
           dryRun: Boolean(flags["dry-run"]),
           refresh: Boolean(flags.refresh),
         });

@@ -7,7 +7,7 @@ import { paper, setupRepo, writePapers } from "./helpers/repo.ts";
 const dir = setupRepo();
 process.env.LIT_ABSTRACT_CACHE_DIR = path.join(dir, ".abstract-cache");
 
-const { extendsAbstract, looksTruncated, storedAbstract, MAX_STORED_ABSTRACT_CHARS } = await import("../src/abstractPolicy.ts");
+const { extendsAbstract, looksTruncated, storedAbstract, MAX_STORED_ABSTRACT_CHARS } = await import("@lit-workbench/core/abstractPolicy");
 const { runAbstractBackfill, takeLongerLocalCopies, lengthenHitAbstracts, continuesAbstract } = await import("../src/abstracts.ts");
 
 // A real abstract longer than every old cut, with no keyword-screen terms in its first 600 characters.

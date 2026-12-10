@@ -1,4 +1,4 @@
-import { normalizeTitle } from "./config.ts";
+import { normalizeTitle } from "./normalize.ts";
 
 // Shared bibliographic matching helpers: abbreviation-aware title similarity,
 // robust first-author surname extraction and preprint DOI detection.
@@ -186,8 +186,8 @@ export interface MatchableZoteroItem {
 /**
  * How well a Zotero item matches a record: 3 = same DOI, 2.5 = same arXiv id, otherwise the title
  * score (0..1) when it clears the bar for its author evidence, else 0. The viewer's resync endpoint
- * (literature-review/api/_match.js, `matchStrength`) applies the same rule, so the site and the
- * worker link the same items.
+ * (`matchStrength` in zoteroItem.ts, called by apps/web/api/_zotero.js) applies this same function, so
+ * the site and the worker link the same items.
  */
 export function zoteroMatchStrength(rec: MatchableRecord, item: MatchableZoteroItem): number {
   const rDoi = (rec.doi ?? "").toLowerCase();

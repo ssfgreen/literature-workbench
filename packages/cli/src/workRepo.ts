@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { hasUsableAbstract } from "./abstractPolicy.ts";
+import { hasUsableAbstract } from "@lit-workbench/core/abstractPolicy";
 import { normalizeArxivId, normalizeDoi } from "./config.ts";
 import { openDb, type DbClient, type SqlValue, type Statement } from "./db.ts";
 import { deterministicWorkId, type IdentifierScheme, type WorkLifecycleStatus } from "./migrations.ts";

@@ -17,9 +17,10 @@
 // SYNC_COLUMNS). Each row carries `zotero: { state, page? }`, where state is pending, synced, no_pdf,
 // wrong_pdf, pdf_unavailable, not_found, changed_in_zotero or failed. Reads are open; writes are gated by the optional SYNC_PASSCODE, like project notes.
 
+import { COLOUR_CLASSES } from "@lit-workbench/core/dist/highlights.js";
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 
-export const COLOURS = new Set(["yellow", "red", "green", "blue", "purple", "magenta", "orange", "grey"]);
+export const COLOURS = COLOUR_CLASSES;
 export const HIGHLIGHT_ID = /^[a-z0-9-]{8,64}$/;
 export const MAX_COMMENT = 4000;
 export const MAX_QUOTE = 8000;

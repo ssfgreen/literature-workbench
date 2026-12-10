@@ -18,8 +18,8 @@ import {
   titleMatchScore,
   titleDice,
   NO_AUTHOR_DICE,
-} from "./match.ts";
-import type { Paper } from "./schema.ts";
+} from "@lit-workbench/core/match";
+import type { Paper } from "@lit-workbench/core/schema";
 
 // ---------------------------------------------------------------------------
 // Metadata audit: find records (corpus and/or Zotero) whose DOI, title or

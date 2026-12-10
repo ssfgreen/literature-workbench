@@ -9,9 +9,9 @@
     "apps/*"
   ],
   "scripts": {
-    "typecheck": "npm -w packages/cli run typecheck && npm -w apps/web run typecheck",
-    "test": "npm -w packages/cli run test && npm -w apps/web run test",
-    "build": "npm -w packages/cli run build && npm -w apps/web run build",
+    "typecheck": "npm -w packages/core run typecheck && npm -w packages/cli run typecheck && npm -w apps/web run typecheck",
+    "test": "npm -w packages/core run test && npm -w packages/cli run test && npm -w apps/web run test",
+    "build": "npm -w packages/core run build && npm -w packages/cli run build && npm -w apps/web run build",
     "lit": "npm -w packages/cli run lit --",
     "dev": "npm -w apps/web run dev"
   },

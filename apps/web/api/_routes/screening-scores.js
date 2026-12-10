@@ -8,14 +8,9 @@
 //          Sets Cache-Control: private, max-age=30, ETag (SHA-256), supports If-None-Match -> 304.
 
 import { dbConfigured, query } from "../_db.js";
-import {
-  DEFAULT_ADMISSION,
-  admit,
-  computeEtag,
-  hasUsableAbstract,
-  matchesIfNoneMatch,
-  parseJsonSafe,
-} from "../_graphLogic.js";
+import { computeEtag, matchesIfNoneMatch, parseJsonSafe } from "../_http.js";
+import { hasUsableAbstract } from "@lit-workbench/core/dist/abstractPolicy.js";
+import { DEFAULT_ADMISSION, admit } from "@lit-workbench/core/dist/admission.js";
 
 const PAGE_SIZE = 2000;
 const NOTE =

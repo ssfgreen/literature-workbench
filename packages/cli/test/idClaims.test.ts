@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { IdClaims } from "../src/idClaims.ts";
-import type { Paper } from "../src/schema.ts";
+import { IdClaims } from "@lit-workbench/core/idClaims";
+import type { Paper } from "@lit-workbench/core/schema";
 
 const paper = (id: string, over: Partial<Paper> = {}): Paper => ({ id, title: id, authors: [], ...over }) as Paper;
 

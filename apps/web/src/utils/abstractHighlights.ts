@@ -3,7 +3,9 @@
 // abstract is drawn in. Same colours and meanings as the owner's Zotero annotations (highlights.ts), so the
 // two can be read and exported side by side.
 //
-// Pure functions only (no React, no imports at run time), so that `npm test` can run them directly.
+// Pure functions only (no React), so that `npm test` can run them directly. Hex values are Zotero's own,
+// from @lit-workbench/core/highlights.
+import { ZOTERO_HEX } from "@lit-workbench/core/highlights";
 import type { ColourClass } from "./highlights";
 
 export interface AbstractHighlight {
@@ -68,14 +70,14 @@ export interface PaletteEntry {
 
 /** In Zotero 7's palette order, which is also the number key order. Hex values are Zotero's own. */
 export const ABSTRACT_PALETTE: PaletteEntry[] = [
-  { cls: "yellow", hex: "#ffd400", key: "1", chip: "C", label: "Claim", meaning: "Central claim or result to remember" },
-  { cls: "red", hex: "#ff6666", key: "2", chip: "!", label: "Issue", meaning: "Disagree, sceptical or debunked", underline: "wavy" },
-  { cls: "green", hex: "#5fb236", key: "3", chip: "R", label: "Relevant", meaning: "Agree and relevant to my work; quotable" },
-  { cls: "blue", hex: "#2ea8e5", key: "4", chip: "L", label: "Link", meaning: "Cited or connected work: say which", askComment: true },
-  { cls: "purple", hex: "#a28ae5", key: "5", chip: "H", label: "Heading", meaning: "Section or structured abstract label" },
-  { cls: "magenta", hex: "#e56eee", key: "6", chip: "?", label: "Confused", meaning: "Not understood, an open question, or its answer", underline: "dotted" },
-  { cls: "orange", hex: "#f19837", key: "7", chip: "D", label: "Definition", meaning: "The author defines a key term" },
-  { cls: "grey", hex: "#aaaaaa", key: "8", chip: "M", label: "Methods", meaning: "Design, sample, measures, analysis", underline: "dashed" },
+  { cls: "yellow", hex: ZOTERO_HEX.yellow, key: "1", chip: "C", label: "Claim", meaning: "Central claim or result to remember" },
+  { cls: "red", hex: ZOTERO_HEX.red, key: "2", chip: "!", label: "Issue", meaning: "Disagree, sceptical or debunked", underline: "wavy" },
+  { cls: "green", hex: ZOTERO_HEX.green, key: "3", chip: "R", label: "Relevant", meaning: "Agree and relevant to my work; quotable" },
+  { cls: "blue", hex: ZOTERO_HEX.blue, key: "4", chip: "L", label: "Link", meaning: "Cited or connected work: say which", askComment: true },
+  { cls: "purple", hex: ZOTERO_HEX.purple, key: "5", chip: "H", label: "Heading", meaning: "Section or structured abstract label" },
+  { cls: "magenta", hex: ZOTERO_HEX.magenta, key: "6", chip: "?", label: "Confused", meaning: "Not understood, an open question, or its answer", underline: "dotted" },
+  { cls: "orange", hex: ZOTERO_HEX.orange, key: "7", chip: "D", label: "Definition", meaning: "The author defines a key term" },
+  { cls: "grey", hex: ZOTERO_HEX.grey, key: "8", chip: "M", label: "Methods", meaning: "Design, sample, measures, analysis", underline: "dashed" },
 ];
 
 export const PALETTE_BY_CLASS = new Map(ABSTRACT_PALETTE.map((p) => [p.cls, p]));

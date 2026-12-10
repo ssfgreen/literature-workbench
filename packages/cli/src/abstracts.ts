@@ -12,7 +12,7 @@ import {
   saveSearchRunHits,
 } from "./store.ts";
 import { runS2Throttled, sleep } from "./apis/http.ts";
-import { titleMatchScore } from "./match.ts";
+import { titleMatchScore } from "@lit-workbench/core/match";
 import { preScreenCandidate } from "./prisma.ts";
 import { ZOTERO_PICK_RATIONALE, isZoteroPick } from "./zoteroScreening.ts";
 import {
@@ -24,8 +24,8 @@ import {
   isPolicyManaged,
   looksTruncated,
   storedAbstract,
-} from "./abstractPolicy.ts";
-import type { AbstractMatch, AbstractSource, Paper, ScreeningDecision, SearchRunHit } from "./schema.ts";
+} from "@lit-workbench/core/abstractPolicy";
+import type { AbstractMatch, AbstractSource, Paper, ScreeningDecision, SearchRunHit } from "@lit-workbench/core/schema";
 
 // ---------------------------------------------------------------------------
 // `lit abstracts backfill`: find the abstract of every record that lacks one, then apply the

@@ -33,7 +33,7 @@ import {
 } from "./apis/clients.ts";
 import type { ApiWork, OpenAlexBooleanOptions } from "./apis/clients.ts";
 import { sleep } from "./apis/http.ts";
-import { MISSING_ABSTRACT_RATIONALE, cleanAbstract, extendsAbstract, hasUsableAbstract, hitStatusFor, storedAbstract } from "./abstractPolicy.ts";
+import { MISSING_ABSTRACT_RATIONALE, cleanAbstract, extendsAbstract, hasUsableAbstract, hitStatusFor, storedAbstract } from "@lit-workbench/core/abstractPolicy";
 import type {
   Discipline,
   DiscoveryEvent,
@@ -44,10 +44,15 @@ import type {
   SearchChannel,
   SearchRun,
   SearchRunHit,
-} from "./schema.ts";
+} from "@lit-workbench/core/schema";
 import { disciplineFromVenue } from "./discipline.ts";
 import { ZOTERO_PICK_RATIONALE, isZoteroPick } from "./zoteroScreening.ts";
-import { compilePreScreenTermsRegex, loadLitConfig, type LitConfig } from "./litConfig.ts";
+import { loadLitConfig, type LitConfig } from "./litConfig.ts";
+import * as corePreScreen from "@lit-workbench/core/preScreen";
+import { classifyPaperVerification } from "@lit-workbench/core/pipeline";
+
+export { classifyPaperVerification } from "@lit-workbench/core/pipeline";
+import type { PreScreenVerdict, ScreenVerdict } from "@lit-workbench/core/preScreen";
 
 function makeRunId(prefix: string): string {
   const d = new Date().toISOString().slice(0, 10).replace(/-/g, "");
@@ -381,63 +386,9 @@ function matchPaperInCorpus(
   return best ? { paper: best, via: `Title Jaccard (${bestScore.toFixed(2)})` } : undefined;
 }
 
-const DOMAIN_CONTEXT_RE =
-  /\b(ai|artificial intelligence|llm|llms|large language model|language model|chatgpt|gpt-?4|gpt-?3|generative|chatbot|algorithm|automation|autonomous|assistant|tutor|copilot|agent|agentic|rlhf|dpo|post-training|teacher|teachers|teaching|pedagog\w*|classroom|school|metacognit\w*|cognitive offload\w*|extended mind|human-ai)\b/gi;
-
-const MECHANISM_RE =
-  /\b(offload\w*|metacognit\w*|reliance|overreliance|trust|calibrat\w*|deskilling|skill decay|atrophy|forcing function\w*|friction|critical thinking|agency|autonomy|sycophanc\w*|clarif\w*|abstain\w*|abstention|uncertain\w*|alignment|guardrail\w*|scaffold\w*|pedagog\w*|lesson plan\w*|relational|emotional labo\w*|connective labo\w*|orchestrat\w*|workload|deliberat\w*|authorship|ownership|cognitive load|cognitive debt|complacency|provocat\w*|reflective|competence|learning|self-regulat\w*|human-in-the-loop|decision-making|decision making|underspecif\w*)\b/gi;
-
-function extractDistinctMatches(hay: string, re: RegExp): string[] {
-  const out = new Set<string>();
-  for (const m of hay.matchAll(re)) {
-    if (m[0]) out.add(m[0].toLowerCase());
-  }
-  return [...out].slice(0, 8);
-}
-
-export function preScreenCandidate(
-  title: string,
-  abstract?: string,
-  config?: LitConfig
-): {
-  decision: "maybe" | "exclude";
-  reason?: ExclusionReason;
-  rationale: string;
-  matched_terms: { context: string[]; mechanism: string[] };
-} {
-  const cfg = config ?? loadLitConfig();
-  const preCfg = cfg.screening?.pre_screen;
-  const usable = hasUsableAbstract(abstract);
-  const hay = `${title} ${usable ? abstract : ""}`;
-
-  const contextRe =
-    preCfg?.context_terms !== undefined ? compilePreScreenTermsRegex(preCfg.context_terms) : DOMAIN_CONTEXT_RE;
-  const mechRe =
-    preCfg?.mechanism_terms !== undefined ? compilePreScreenTermsRegex(preCfg.mechanism_terms) : MECHANISM_RE;
-
-  const contextTerms = contextRe ? extractDistinctMatches(hay, contextRe) : [];
-  const mechTerms = mechRe ? extractDistinctMatches(hay, mechRe) : [];
-  const hasContext = contextTerms.length > 0;
-  const hasMech = mechTerms.length > 0;
-  const absNote = usable ? "title + abstract" : "title only (API omitted abstract)";
-
-  if (hasContext && hasMech) {
-    return {
-      decision: "maybe",
-      rationale: `Passed pre-screen on ${absNote}: matched domain [${contextTerms.slice(0, 3).join(", ")}] + mechanism [${mechTerms.slice(0, 3).join(", ")}].`,
-      matched_terms: { context: contextTerms, mechanism: mechTerms },
-    };
-  }
-  const missingMechReason: ExclusionReason = preCfg?.exclusion_reason ?? "no_metacognition_offloading";
-  const domainLabel = preCfg?.context_terms !== undefined ? "domain" : "domain/AI/teaching";
-  return {
-    decision: "exclude",
-    reason: hasContext ? missingMechReason : "off_topic",
-    rationale: hasContext
-      ? `Auto-excluded on ${absNote}: matched domain [${contextTerms.slice(0, 3).join(", ")}], but 0 mechanism terms.`
-      : `Auto-excluded on ${absNote}: 0 ${domainLabel} context terms matched.`,
-    matched_terms: { context: contextTerms, mechanism: mechTerms },
-  };
+/** The keyword pre-screen (@lit-workbench/core/preScreen) with the corpus's lit.config.yaml applied. */
+export function preScreenCandidate(title: string, abstract?: string, config: LitConfig = loadLitConfig()): PreScreenVerdict {
+  return corePreScreen.preScreenCandidate(title, abstract, config);
 }
 
 /**
@@ -445,19 +396,8 @@ export function preScreenCandidate(
  * hand: without one the record is "needs_abstract" (no decision) until `lit abstracts backfill`
  * finds its abstract or the owner fetches the full text.
  */
-export function screenRecord(
-  title: string,
-  abstract?: string,
-  config?: LitConfig
-): {
-  decision: "maybe" | "exclude" | "needs_abstract";
-  reason?: ExclusionReason;
-  rationale: string;
-  matched_terms: { context: string[]; mechanism: string[] };
-} {
-  const verdict = preScreenCandidate(title, abstract, config);
-  if (hasUsableAbstract(abstract)) return verdict;
-  return { decision: "needs_abstract", rationale: MISSING_ABSTRACT_RATIONALE, matched_terms: verdict.matched_terms };
+export function screenRecord(title: string, abstract?: string, config: LitConfig = loadLitConfig()): ScreenVerdict {
+  return corePreScreen.screenRecord(title, abstract, config);
 }
 
 export async function runLoggedSearch(opts: {
@@ -1537,17 +1477,6 @@ export interface PrismaSummary {
   }>;
   pending_candidates: PrismaPendingCandidate[];
   runs: SearchRun[];
-}
-
-export function classifyPaperVerification(p: Paper): "database_verified" | "citation_verified" | "unverified_curated" {
-  const evs = p.discovery_events ?? [];
-  if (evs.some((e) => e.method === "database_search" || e.method === "counter_hypothesis")) {
-    return "database_verified";
-  }
-  if (evs.some((e) => e.method === "citation_backward" || e.method === "citation_forward")) {
-    return "citation_verified";
-  }
-  return "unverified_curated";
 }
 
 export function computePrismaSummary(): PrismaSummary {

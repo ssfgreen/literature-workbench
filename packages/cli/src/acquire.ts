@@ -4,7 +4,7 @@ import { PATHS, ensureDir, loadEnv } from "./config.ts";
 import { loadPapers, rebuildSqliteIndex, savePapers } from "./store.ts";
 import { loadPaperRelevanceMap, tierFromScore } from "./relevance.ts";
 import { sleep } from "./apis/http.ts";
-import type { Paper } from "./schema.ts";
+import type { Paper } from "@lit-workbench/core/schema";
 
 export interface AcquireOptions {
   limit?: number;

@@ -15,9 +15,10 @@
 // Answers { configured: false } without a database and { migrated: false } before `lit db migrate`
 // has added the tables.
 
+import { COLOUR_CLASSES } from "@lit-workbench/core/dist/highlights.js";
 import { ID_PATTERN, dbConfigured, query } from "../_db.js";
 
-const COLOURS = new Set(["purple", "yellow", "green", "red", "blue", "magenta", "orange", "grey"]);
+const COLOURS = COLOUR_CLASSES;
 const PER_COLOUR_LIMIT = 2000;
 const TABLES = ["zotero_annotations", "zotero_notes", "paper_reading_state"];
 

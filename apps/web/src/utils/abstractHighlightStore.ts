@@ -3,6 +3,7 @@ import { timeoutSignal } from "./timeoutSignal.ts";
 import { classifyGet, describeFailure } from "./storeStatus.ts";
 import { getSavedSyncPasscode, saveSyncPasscode } from "./zoteroResync.ts";
 import type { AbstractHighlight } from "./abstractHighlights.ts";
+import { COLOUR_CLASSES, type ColourClass } from "@lit-workbench/core/highlights";
 
 // Client state for the owner's highlights on abstracts. The rows live in the database behind
 // /api/abstract-highlights, so they are the same on every device; where that endpoint does not exist
@@ -41,7 +42,6 @@ export interface AbstractHighlightStore {
 
 const LOCAL_KEY = "lit_abstract_highlights_v1";
 const PENDING_KEY = "lit_abstract_highlights_pending_v2";
-const COLOURS = new Set(["yellow", "red", "green", "blue", "purple", "magenta", "orange", "grey"]);
 const BATCH = 200;
 
 export function cleanRows(raw: unknown): AbstractHighlight[] {
@@ -49,7 +49,7 @@ export function cleanRows(raw: unknown): AbstractHighlight[] {
   const out: AbstractHighlight[] = [];
   for (const r of raw as Array<Record<string, unknown>>) {
     if (!r || typeof r.id !== "string" || typeof r.paper_id !== "string" || typeof r.quote !== "string") continue;
-    if (!COLOURS.has(String(r.colour))) continue;
+    if (!COLOUR_CLASSES.has(r.colour as ColourClass)) continue;
     const start = Number(r.start);
     const end = Number(r.end);
     if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start || start < 0) continue;

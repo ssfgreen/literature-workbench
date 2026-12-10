@@ -16,7 +16,7 @@
 //   both changed               merged field by field when the changes do not overlap, else a conflict
 // Writes are also conditional on the database row still holding the value that was compared, so a
 // change that lands between the comparison and the write is never overwritten.
-import { hasUsableAbstract } from "./abstractPolicy.ts";
+import { hasUsableAbstract } from "@lit-workbench/core/abstractPolicy";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -38,7 +38,7 @@ import {
   saveSearchRuns,
   writeJsonl,
 } from "./store.ts";
-import type { Edge, Paper, ScreeningDecision, SearchRun, SearchRunHit } from "./schema.ts";
+import type { Edge, Paper, ScreeningDecision, SearchRun, SearchRunHit } from "@lit-workbench/core/schema";
 import type { CandidateLink, CandidateLinksFile } from "./candidates.ts";
 import { RELEVANCE_WEIGHTS } from "./relevance.ts";
 import {

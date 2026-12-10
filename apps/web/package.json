@@ -4,13 +4,18 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "build:core": "tsc -p ../../packages/core/tsconfig.build.json",
+    "predev": "npm run build:core",
     "dev": "vite",
+    "prebuild": "npm run build:core",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "pretest": "npm run build:core",
     "test": "node --no-warnings --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@lit-workbench/core": "0.1.0",
     "@libsql/client": "^0.18.0",
     "@tiptap/extension-mathematics": "^3.35.2",
     "@tiptap/extension-subscript": "^3.35.2",

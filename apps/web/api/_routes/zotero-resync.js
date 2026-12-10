@@ -66,7 +66,7 @@
 
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { STALE_ERROR, ZOTERO_JOB_TYPE, activeJob, getJob } from "../_jobs.js";
-import { titleMatchScore, zoteroArxivId } from "../_match.js";
+import { titleMatchScore } from "@lit-workbench/core/dist/match.js";
 import {
   ZoteroTimeBudgetError,
   bestZoteroMatch,
@@ -77,6 +77,7 @@ import {
   normalizeDoi,
   overrideTagOf,
   resolveZoteroUserId,
+  zoteroItemArxivId,
 } from "../_zotero.js";
 
 const repoOwner = () => (process.env.GITHUB_REPO_OWNER || "").trim();
@@ -437,7 +438,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
   const byArxiv = new Map();
   for (const it of library.topItems) {
     const doi = normalizeDoi(it.data.DOI);
-    const ax = zoteroArxivId(it.data);
+    const ax = zoteroItemArxivId(it.data);
     // Prefer the published copy when Zotero holds duplicates of one paper.
     const better = (prev) => !prev || (prev.data.itemType === "preprint" && it.data.itemType !== "preprint");
     if (doi && better(byDoi.get(doi))) byDoi.set(doi, it);
@@ -514,7 +515,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
     for (const item of freeItems()) {
       const d = item.data;
       const doi = normalizeDoi(d.DOI);
-      const ax = zoteroArxivId(d);
+      const ax = zoteroItemArxivId(d);
       if (String(d.title || "").length < 12 && !doi && !ax) continue;
       let rec = (doi && recByDoi.get(doi)) || (ax && recByArxiv.get(ax)) || null;
       let strength = rec ? 3 : 0;
