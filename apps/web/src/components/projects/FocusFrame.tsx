@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from "react-dom";
 import { FindItButtons } from "../FindItLinks";
 import { HighlightableAbstract } from "../HighlightableAbstract";
+import { VenueTierBadge } from "../VenueTier";
 import type { PaperNode } from "../../types";
 import type { RichNotesHandle } from "./RichNotes";
 
@@ -55,6 +56,8 @@ export interface FocusWork {
   title: string;
   authors: string;
   year?: number | string | null;
+  /** The journal or conference; left out of the line when unknown. */
+  venue?: string | null;
   /** The catalogue paper, for its abstract and highlights. */
   paperId?: string;
   abstract?: string | null;
@@ -226,6 +229,15 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
           <p className="proj-focus-cite">
             {work.authors}
             {work.year ? ` · ${work.year}` : ""}
+            {work.venue?.trim() ? (
+              <>
+                {" · "}
+                <span className="proj-focus-venue">
+                  <VenueTierBadge venue={work.venue} />
+                  {work.venue.trim()}
+                </span>
+              </>
+            ) : null}
           </p>
           {work.abstract && work.paperId ? (
             <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" />
