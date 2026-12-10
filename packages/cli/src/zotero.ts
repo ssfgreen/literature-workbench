@@ -13,12 +13,12 @@ import {
 import { loadPapers, loadScreeningLog, rebuildSqliteIndex, savePapers } from "./store.ts";
 import { loadPaperRelevanceMap, tierFromScore } from "./relevance.ts";
 import { sleep } from "./apis/http.ts";
-import { hasWrongPdf } from "./schema.ts";
-import { IdClaims } from "./idClaims.ts";
-import type { Paper } from "./schema.ts";
-import { NO_AUTHOR_DICE, firstSurname, hasPlaceholderAuthors, surnameMatches, titleDice, titleMatchScore } from "./match.ts";
+import { hasWrongPdf } from "@lit-workbench/core/schema";
+import { IdClaims } from "@lit-workbench/core/idClaims";
+import type { Paper } from "@lit-workbench/core/schema";
+import { NO_AUTHOR_DICE, firstSurname, hasPlaceholderAuthors, surnameMatches, titleDice, titleMatchScore } from "@lit-workbench/core/match";
 import { disciplineFromVenue } from "./discipline.ts";
-import { MISSING_ABSTRACT_RATIONALE } from "./abstractPolicy.ts";
+import { MISSING_ABSTRACT_RATIONALE } from "@lit-workbench/core/abstractPolicy";
 import {
   ZOTERO_PICK_RATIONALE,
   ZOTERO_SCREENING_RUN_ID,
@@ -28,14 +28,10 @@ import {
   type ZoteroScreeningResult,
 } from "./zoteroScreening.ts";
 import { readZoteroSyncState, writeZoteroSyncState } from "./zoteroSyncState.ts";
-import { syncZoteroReading, type ReadingSyncResult } from "./zoteroReading.ts";
+import { formatCreators, isPdfAttachment, parseYear, type ZoteroCreator } from "@lit-workbench/core/zoteroItem";
 
-export interface ZoteroCreator {
-  firstName?: string;
-  lastName?: string;
-  name?: string;
-  creatorType?: string;
-}
+export { formatCreators, isPdfAttachment, parseYear, type ZoteroCreator } from "@lit-workbench/core/zoteroItem";
+import { syncZoteroReading, type ReadingSyncResult } from "./zoteroReading.ts";
 
 export interface ZoteroItemData {
   key: string;
@@ -87,9 +83,6 @@ interface ZoteroCollection {
 export function zoteroApiBase(): string {
   return (process.env.ZOTERO_API_BASE || "https://api.zotero.org").replace(/\/+$/, "");
 }
-
-export const isPdfAttachment = (d: ZoteroItemData): boolean =>
-  d.itemType === "attachment" && (d.contentType === "application/pdf" || /\.pdf$/i.test(d.filename ?? ""));
 
 export function getZoteroHeaders(): Record<string, string> {
   const { zoteroApiKey } = loadEnv();
@@ -291,26 +284,10 @@ export function setPdfSynced(p: Paper, synced: boolean): boolean {
   return true;
 }
 
-export function parseYear(dateStr?: string): number | null {
-  if (!dateStr) return null;
-  const m = dateStr.match(/\b(19\d{2}|20\d{2})\b/);
-  return m ? Number(m[1]) : null;
-}
-
 function parseBbtCitekey(extra?: string): string | undefined {
   if (!extra) return undefined;
   const m = extra.match(/^Citation Key:\s*(\S+)/im);
   return m ? m[1].trim() : undefined;
-}
-
-export function formatCreators(creators?: ZoteroCreator[]): string[] {
-  if (!creators) return [];
-  return normalizeAuthors(
-    creators
-      .filter((c) => !c.creatorType || c.creatorType === "author" || c.creatorType === "editor")
-      .map((c) => (c.name ? c.name : [c.firstName, c.lastName].filter(Boolean).join(" ").trim()))
-      .filter(Boolean)
-  );
 }
 
 export async function runZoteroCheck(): Promise<{

@@ -18,11 +18,11 @@ import { loadPapers, loadScreeningLog } from "./store.ts";
 import { loadPaperRelevanceMap, tierFromScore } from "./relevance.ts";
 import { forecastFullTextPapers, forecastTask, readCostPriors } from "./budget.ts";
 import type { BudgetForecast } from "./budget.ts";
-import { isMissingAbstract, isPolicyManaged } from "./abstractPolicy.ts";
+import { isMissingAbstract, isPolicyManaged } from "@lit-workbench/core/abstractPolicy";
 import { hasMarkdownOnDisk } from "./zotero.ts";
 import { findLocalZoteroPdf } from "./zoteroIngest.ts";
 import { openDb } from "./db.ts";
-import type { IngestDeferral, Paper } from "./schema.ts";
+import type { IngestDeferral, Paper } from "@lit-workbench/core/schema";
 
 export type QueueKind = "pdf" | "llm" | "all";
 

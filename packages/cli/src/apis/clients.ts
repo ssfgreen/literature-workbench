@@ -1,6 +1,6 @@
 import { loadEnv, normalizeArxivId, normalizeAuthors, normalizeDoi, normalizeTitle } from "../config.ts";
 import { cachedFetchJson, cachedFetchText, cachedPostJson, sleep } from "./http.ts";
-import { NO_AUTHOR_DICE, firstSurname, surnameMatches, titleDice, titleMatchScore } from "../match.ts";
+import { NO_AUTHOR_DICE, firstSurname, surnameMatches, titleDice, titleMatchScore } from "@lit-workbench/core/match";
 
 export interface ApiWork {
   source: "crossref" | "openalex" | "semantic-scholar" | "eric" | "arxiv";

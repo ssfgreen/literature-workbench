@@ -2,23 +2,18 @@
 // persistence code in zotero-resync.js can be exercised against a stub server: set ZOTERO_API_BASE to
 // its URL. (Files starting with "_" are not exposed as Vercel routes.)
 
-import { firstSurname, isPreprintDoi, matchStrength, normalizeTitle, zoteroArxivId, zoteroAuthors } from "./_match.js";
+import { firstSurname, isPreprintDoi } from "@lit-workbench/core/dist/match.js";
+import { normalizeDoi as coreNormalizeDoi, normalizeTitle } from "@lit-workbench/core/dist/normalize.js";
+import { formatCreators, isPdfAttachment, matchStrength, parseYear, zoteroItemArxivId } from "@lit-workbench/core/dist/zoteroItem.js";
+
+export { isPdfAttachment, zoteroItemArxivId };
+export { overrideTagOf } from "@lit-workbench/core/dist/highlights.js";
 
 const zoteroBase = () => (process.env.ZOTERO_API_BASE || "https://api.zotero.org").replace(/\/+$/, "");
 const headersFor = (apiKey) => ({ "Zotero-API-Version": "3", "Zotero-API-Key": apiKey });
 
-export function normalizeDoi(raw) {
-  if (!raw) return "";
-  return String(raw)
-    .trim()
-    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
-    .replace(/^doi:\s*/i, "")
-    .replace(/[.,;\]'"]+$/, "")
-    .toLowerCase();
-}
-
-export const isPdfAttachment = (d) =>
-  d?.itemType === "attachment" && (d.contentType === "application/pdf" || /\.pdf$/i.test(d.filename || ""));
+/** A DOI as a match key: normalised and lower case, or "" when there is none (see core normalizeDoi). */
+export const normalizeDoi = (raw) => coreNormalizeDoi(raw) ?? "";
 
 /** Best candidate for a record: identifier matches first, then title score; published copies beat preprints. */
 export function bestZoteroMatch(record, items) {
@@ -123,9 +118,9 @@ export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, t
     doi: normalizeDoi(d.DOI) || null,
     abstract: d.abstractNote || null,
     venue: d.publicationTitle || d.proceedingsTitle || d.bookTitle || null,
-    authors: zoteroAuthors(d),
-    year: Number(String(d.date || "").match(/\b(19|20)\d{2}\b/)?.[0] || 0) || null,
-    arxivId: zoteroArxivId(d) || null,
+    authors: formatCreators(d.creators),
+    year: parseYear(d.date),
+    arxivId: zoteroItemArxivId(d) || null,
   };
 }
 
@@ -256,13 +251,6 @@ export async function countReadingChangesSince({ apiKey, userId, sinceVersion, d
     changed: Number(changed.headers.get("Total-Results") || 0),
     deletedKeys: Array.isArray(body?.items) ? body.items.map(String) : [],
   };
-}
-
-/** The read-depth override on a Zotero item's tags (the deepest wins), as literature-search reads it. */
-export function overrideTagOf(tags) {
-  const present = new Set((tags ?? []).map((t) => String(t?.tag ?? "").trim().toLowerCase()));
-  for (const t of ["#deep", "#skimmed", "#unread"]) if (present.has(t)) return t;
-  return null;
 }
 
 /** Above this many items, one paged listing of every attachment is cheaper than a request per item. */

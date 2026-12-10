@@ -1,39 +1,24 @@
 // Vercel Serverless Function: /api/graph (via api/router.js)
 //
-// Builds the full GraphPayload JSON directly from Turso, matching literature-search/src/export.ts
-// and prisma.ts so ?source=live has 100% lossless parity with static public/graph.json.
+// Builds the full GraphPayload JSON directly from Turso, with the same @lit-workbench/core
+// functions as packages/cli/src/export.ts and prisma.ts, so ?source=live matches static public/graph.json.
+// One known gap: this passes no lit.config.yaml to core, so a corpus with custom pre_screen terms or
+// disciplines is scored here with the built-in rules, while `lit export` uses its config.
 //
 //   GET -> GraphPayload JSON with ETag (SHA-256) + Cache-Control: private, max-age=30
 //          Supports If-None-Match -> 304 Not Modified.
 
 import { dbConfigured, query } from "../_db.js";
-import {
-  DEFAULT_ADMISSION,
-  PIPELINE_STAGES,
-  RELEVANCE_WEIGHTS,
-  admit,
-  classifyPaperVerification,
-  computeEtag,
-  disciplineFromVenue,
-  evaluateLensInference,
-  hasUsableAbstract,
-  inferLenses,
-  isMissingAbstract,
-  makeProxyUrl,
-  matchesIfNoneMatch,
-  normalizeAuthors,
-  paperReadDepthFor,
-  paperStage,
-  parseJsonSafe,
-  preScreenCandidate,
-  resolveDiscipline,
-  scorePapers,
-  scoreRelevance,
-  splitEducation,
-  summariseAdmission,
-  summarizeLedger,
-  tierFromScore,
-} from "../_graphLogic.js";
+import { computeEtag, makeProxyUrl, matchesIfNoneMatch, parseJsonSafe } from "../_http.js";
+import { hasUsableAbstract, isMissingAbstract } from "@lit-workbench/core/dist/abstractPolicy.js";
+import { DEFAULT_ADMISSION, admit, summariseAdmission } from "@lit-workbench/core/dist/admission.js";
+import { disciplineFromVenue, resolveDiscipline, splitEducation } from "@lit-workbench/core/dist/discipline.js";
+import { paperReadDepthFor } from "@lit-workbench/core/dist/highlights.js";
+import { evaluateLensInference, inferLenses } from "@lit-workbench/core/dist/lensInfer.js";
+import { normalizeAuthors } from "@lit-workbench/core/dist/normalize.js";
+import { PIPELINE_STAGES, classifyPaperVerification, paperStage, summarizeLedgerRows } from "@lit-workbench/core/dist/pipeline.js";
+import { preScreenCandidate } from "@lit-workbench/core/dist/preScreen.js";
+import { RELEVANCE_WEIGHTS, scorePapers, scoreRelevance, tierFromScore } from "@lit-workbench/core/dist/relevance.js";
 import { DEFAULT_LENSES } from "../_lenses.js";
 
 const PAGE_SIZE = 1500;
@@ -275,7 +260,7 @@ export function buildGraphPayload(rows = {}, opts = {}) {
   }
 
   const knownRuns = new Set(searchRuns.map((r) => r.id));
-  const paperRelevance = scorePapers(papers, validEdges, hitsByRun, knownRuns, currentYear);
+  const paperRelevance = scorePapers(papers, validEdges, hitsByRun, knownRuns, { currentYear });
 
   const tier = opts.tier === "core" ? "core" : "all";
   const isCoreOnly = tier === "core";
@@ -578,7 +563,7 @@ export function buildGraphPayload(rows = {}, opts = {}) {
     runs: enrichedRuns,
   };
 
-  const budget = summarizeLedger(docs.ledger);
+  const budget = summarizeLedgerRows(docs.ledger);
 
   const result = {
     generated_at: nowIso,

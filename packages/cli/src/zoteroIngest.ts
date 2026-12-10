@@ -55,21 +55,19 @@ import { PATHS, ensureDir, normalizeArxivId, normalizeDoi } from "./config.ts";
 import { loadPapers, loadScreeningLog, loadSearchRunHits, rebuildSqliteIndex, savePapers, saveScreeningLog, saveSearchRunHits } from "./store.ts";
 import { loadPaperRelevanceMap } from "./relevance.ts";
 import { sleep } from "./apis/http.ts";
-import { cleanAbstract, hasUsableAbstract, isMissingAbstract, isPolicyManaged } from "./abstractPolicy.ts";
+import { cleanAbstract, hasUsableAbstract, isMissingAbstract, isPolicyManaged } from "@lit-workbench/core/abstractPolicy";
 import { applyAbstractPolicy } from "./abstracts.ts";
 import { extractAbstractFromMarkdown } from "./abstractExtract.ts";
-import { isPreprintDoi, zoteroMatchStrength } from "./match.ts";
-import type { MatchableZoteroItem } from "./match.ts";
+import { isPreprintDoi, zoteroMatchStrength, type MatchableZoteroItem } from "@lit-workbench/core/match";
+import { matchableZoteroItem } from "@lit-workbench/core/zoteroItem";
 import {
   downloadZoteroPdf,
   fetchAllZoteroParallel,
   fetchZoteroChildren,
   fetchZoteroItemsByKeys,
-  formatCreators,
   hasMarkdownOnDisk,
   isPdfAttachment,
   linkMarkdown,
-  parseYear,
   pdfFilenameFor,
   resolveZoteroUserId,
   setPdfSynced,
@@ -79,8 +77,8 @@ import type { ZoteroApiItem } from "./zotero.ts";
 import type { ZoteroScreeningResult } from "./zoteroScreening.ts";
 import { getJob, jobsDb, setJobProgress } from "./dbJobs.ts";
 import { runDbPush } from "./dbSync.ts";
-import { hasWrongPdf } from "./schema.ts";
-import type { IngestDeferral, Paper, ScreeningDecision } from "./schema.ts";
+import { hasWrongPdf } from "@lit-workbench/core/schema";
+import type { IngestDeferral, Paper, ScreeningDecision } from "@lit-workbench/core/schema";
 import { loadLitConfig } from "./litConfig.ts";
 import { getPdfConverter } from "./pdf/converter.ts";
 import { defaultPymupdfScriptPath, splitCommandArgs } from "./pdf/externalConverter.ts";
@@ -204,15 +202,7 @@ const DEFAULT_BATCH_SIZE = 8;
 
 const lookupTitle = (title: string) => title.replace(/^\s*\d{4}[a-z]?\.\s+/, "").trim();
 
-function itemArxivId(item: ZoteroApiItem): string | undefined {
-  const d = item.data;
-  return normalizeArxivId(`${d.url ?? ""} ${d.extra ?? ""} ${d.archiveID ?? ""} ${(d.tags ?? []).map((t) => t.tag).join(" ")}`) ?? normalizeArxivId(d.DOI);
-}
-
-function matchable(item: ZoteroApiItem): MatchableZoteroItem {
-  const d = item.data;
-  return { title: d.title ?? "", authors: formatCreators(d.creators), year: parseYear(d.date), doi: normalizeDoi(d.DOI), arxivId: itemArxivId(item) };
-}
+const matchable = (item: ZoteroApiItem): MatchableZoteroItem => matchableZoteroItem(item.data);
 
 interface Library {
   itemByKey: Map<string, ZoteroApiItem>;

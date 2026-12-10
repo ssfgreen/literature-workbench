@@ -26,26 +26,17 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { PATHS, loadEnv } from "./config.ts";
 import { readJsonl } from "./store.ts";
-import { hasWrongPdf, type Paper, type ScreeningDecision } from "./schema.ts";
+import { hasWrongPdf, type Paper, type ScreeningDecision } from "@lit-workbench/core/schema";
 import { downloadZoteroPdf, getZoteroHeaders, resolveZoteroUserId, zoteroApiBase } from "./zotero.ts";
 import { findLocalZoteroPdf } from "./zoteroIngest.ts";
 import { LIT_ABSTRACT_TAG, abstractPageIndex } from "./zoteroReading.ts";
 import { openDb, type SqlValue } from "./db.ts";
+import { ZOTERO_HEX, type ColourClass } from "@lit-workbench/core/highlights";
 
 /** Tag on every annotation this command makes, so they can be told apart in Zotero. */
 export const LIT_TAG = LIT_ABSTRACT_TAG;
 
-/** Zotero 7's hex for each colour class, as the viewer offers them. */
-export const ZOTERO_HEX: Record<string, string> = {
-  yellow: "#ffd400",
-  red: "#ff6666",
-  green: "#5fb236",
-  blue: "#2ea8e5",
-  purple: "#a28ae5",
-  magenta: "#e56eee",
-  orange: "#f19837",
-  grey: "#aaaaaa",
-};
+export { ZOTERO_HEX };
 
 export type ZoteroStatus = "synced" | "no_pdf" | "wrong_pdf" | "pdf_unavailable" | "not_found" | "changed_in_zotero" | "failed";
 
@@ -117,7 +108,7 @@ export function annotationItem(r: Pick<HighlightRow, "quote" | "colour" | "comme
     annotationType: "highlight",
     annotationText: r.quote.replace(/\s+/g, " ").trim(),
     annotationComment: r.comment ?? "",
-    annotationColor: ZOTERO_HEX[r.colour] ?? ZOTERO_HEX.yellow,
+    annotationColor: ZOTERO_HEX[r.colour as ColourClass] ?? ZOTERO_HEX.yellow,
     annotationPageLabel: loc.page_label ?? String((loc.page_index ?? 0) + 1),
     annotationSortIndex: loc.sort_index,
     annotationPosition: positionOf(loc),
@@ -416,7 +407,7 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
 
     for (const r of list) {
       if (inZotero(r)) {
-        const patch = { annotationColor: ZOTERO_HEX[r.colour] ?? ZOTERO_HEX.yellow, annotationComment: r.comment ?? "" };
+        const patch = { annotationColor: ZOTERO_HEX[r.colour as ColourClass] ?? ZOTERO_HEX.yellow, annotationComment: r.comment ?? "" };
         if (opts.dryRun) {
           result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "would_update" });
           continue;

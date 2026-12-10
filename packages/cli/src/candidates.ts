@@ -17,10 +17,10 @@ import {
 import { cachedFetchJson, sleep } from "./apis/http.ts";
 import { loadEnv } from "./config.ts";
 import { preScreenCandidate } from "./prisma.ts";
-import { isMissingAbstract } from "./abstractPolicy.ts";
+import { isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
 import { ZOTERO_SCREENING_RUN_ID, writeZoteroScreeningRun } from "./zoteroScreening.ts";
 import { RELEVANCE_WEIGHTS, scoreRelevance, tierFromScore, type RelevancePart, type RelevanceScore } from "./relevance.ts";
-import type { Discipline, Edge, ExclusionReason, Paper, ReadingTier, ScreeningDecision, SearchRun } from "./schema.ts";
+import type { Discipline, Edge, ExclusionReason, Paper, ReadingTier, ScreeningDecision, SearchRun } from "@lit-workbench/core/schema";
 
 export { RELEVANCE_WEIGHTS, type RelevancePart, type RelevanceScore };
 

@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { PATHS, ensureDir } from "./config.ts";
 import { appendJsonl, loadPapers, readJsonl } from "./store.ts";
-import type { BudgetMeasurement, CostPriors, LedgerEntry, TaskType } from "./schema.ts";
+import type { BudgetMeasurement, CostPriors, LedgerEntry, TaskType } from "@lit-workbench/core/schema";
+import { summarizeLedgerRows, type LedgerSummary } from "@lit-workbench/core/pipeline";
 
 const DEFAULT_PRIORS: CostPriors = {
   ewma_alpha: 0.3,
@@ -197,43 +198,7 @@ export function forecastTask(taskType: TaskType, unitCount: number, priors: Cost
   };
 }
 
-export function summarizeLedger(): {
-  total_runs: number;
-  total_input_tokens: number;
-  total_output_tokens: number;
-  total_usd: number;
-  by_measurement: Record<BudgetMeasurement, number>;
-  by_task: Record<string, { runs: number; usd: number; input: number; output: number }>;
-} {
-  const rows = readJsonl<LedgerEntry>(PATHS.ledgerJsonl);
-  const byMeasurement: Record<BudgetMeasurement, number> = {
-    exact_api: 0,
-    session_log: 0,
-    estimated_local: 0,
-  };
-  const byTask: Record<string, { runs: number; usd: number; input: number; output: number }> = {};
-  let totalIn = 0;
-  let totalOut = 0;
-  let totalUsd = 0;
-
-  for (const r of rows) {
-    totalIn += r.input_tokens;
-    totalOut += r.output_tokens;
-    totalUsd += r.estimated_usd;
-    byMeasurement[r.measurement] = (byMeasurement[r.measurement] || 0) + 1;
-    const t = (byTask[r.task_type] ||= { runs: 0, usd: 0, input: 0, output: 0 });
-    t.runs += 1;
-    t.usd = Number((t.usd + r.estimated_usd).toFixed(4));
-    t.input += r.input_tokens;
-    t.output += r.output_tokens;
-  }
-
-  return {
-    total_runs: rows.length,
-    total_input_tokens: totalIn,
-    total_output_tokens: totalOut,
-    total_usd: Number(totalUsd.toFixed(4)),
-    by_measurement: byMeasurement,
-    by_task: byTask,
-  };
+/** Totals of the token ledger (data/ledger.jsonl). */
+export function summarizeLedger(): LedgerSummary {
+  return summarizeLedgerRows(readJsonl<LedgerEntry>(PATHS.ledgerJsonl));
 }

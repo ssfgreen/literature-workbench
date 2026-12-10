@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PATHS } from "./config.ts";
 import { readJsonl, writeJsonl } from "./store.ts";
-import type { Paper, ReadDepth } from "./schema.ts";
+import type { Paper, ReadDepth } from "@lit-workbench/core/schema";
 import { htmlToMarkdown, parseHtml, textContent, type HtmlNode } from "./htmlToMarkdown.ts";
 import {
   fetchAllZoteroParallel,
@@ -31,88 +31,31 @@ import {
 import { sleep } from "./apis/http.ts";
 import { readZoteroAnnotationState, writeZoteroAnnotationState } from "./zoteroSyncState.ts";
 import { loadLitConfig, type LitConfig } from "./litConfig.ts";
+import * as coreHighlights from "@lit-workbench/core/highlights";
+import {
+  HUMAN_DEPTHS,
+  OVERRIDE_TAGS,
+  overrideTagOf,
+  paperReadDepthFor,
+  type ColourClass,
+  type PaletteColour,
+  type ZoteroReadDepth,
+} from "@lit-workbench/core/highlights";
 
 // ---------------------------------------------------------------------------------------------
 // Colours
 // ---------------------------------------------------------------------------------------------
 
-export type ColourClass = "purple" | "yellow" | "green" | "red" | "blue" | "magenta" | "orange" | "grey";
+export { COLOUR_ORDER, PALETTE, ZOTERO_HEX, type ColourClass, type PaletteColour } from "@lit-workbench/core/highlights";
 
-/** Zotero's eight annotation colours and what the owner uses each for. */
-export const PALETTE: Array<{ cls: ColourClass; hex: string; meaning: string }> = [
-  { cls: "purple", hex: "#a28ae5", meaning: "section heading" },
-  { cls: "yellow", hex: "#ffd400", meaning: "important author claim" },
-  { cls: "green", hex: "#5fb236", meaning: "agree / quotable" },
-  { cls: "red", hex: "#ff6666", meaning: "disagree / sceptical" },
-  { cls: "blue", hex: "#2ea8e5", meaning: "citation to other work" },
-  { cls: "magenta", hex: "#e56eee", meaning: "confusion / open question" },
-  { cls: "orange", hex: "#f19837", meaning: "definition" },
-  { cls: "grey", hex: "#aaaaaa", meaning: "other" },
-];
-
-export const COLOUR_ORDER: ColourClass[] = PALETTE.map((p) => p.cls);
-
-export function effectivePalette(config: LitConfig = loadLitConfig()): Array<{ cls: ColourClass; hex: string; meaning: string }> {
-  const overrides = config.zotero?.highlight_palette;
-  if (!overrides) return PALETTE;
-  return PALETTE.map((p) => {
-    const ov = overrides[p.cls];
-    if (!ov) return p;
-    return {
-      cls: p.cls,
-      hex: ov.hex ?? p.hex,
-      meaning: ov.label ?? p.meaning,
-    };
-  });
+/** The palette with the corpus's lit.config.yaml overrides (zotero.highlight_palette) applied. */
+export function effectivePalette(config: LitConfig = loadLitConfig()): PaletteColour[] {
+  return coreHighlights.effectivePalette(config);
 }
 
-function hexToRgb(hex: string): [number, number, number] | null {
-  let h = hex.trim().replace(/^#/, "").toLowerCase();
-  if (/^[0-9a-f]{3}$/.test(h)) h = h.split("").map((c) => c + c).join("");
-  if (/^[0-9a-f]{8}$/.test(h)) h = h.slice(0, 6);
-  if (!/^[0-9a-f]{6}$/.test(h)) return null;
-  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-}
-
-function hueSat(rgb: [number, number, number]): { h: number; s: number; l: number } {
-  const [r, g, b] = rgb.map((v) => v / 255);
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  const d = max - min;
-  if (d === 0) return { h: 0, s: 0, l };
-  const s = d / (1 - Math.abs(2 * l - 1));
-  let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  h *= 60;
-  if (h < 0) h += 360;
-  return { h, s, l };
-}
-
-/**
- * The palette colour nearest to `hex`. Nearest by hue (the way the colours are told apart by eye):
- * a washed-out colour (low saturation, or nearly black or white) is grey; anything else takes the
- * chromatic palette colour with the closest hue. Grey also when the colour cannot be read.
- */
+/** The palette colour nearest to `hex` (see core `colourClassOf`), with the lit.config.yaml palette. */
 export function colourClassOf(hex: string | null | undefined, config?: LitConfig): ColourClass {
-  const rgb = hex ? hexToRgb(hex) : null;
-  if (!rgb) return "grey";
-  const { h, s, l } = hueSat(rgb);
-  if (s < 0.2 || l < 0.08 || l > 0.95) return "grey";
-  const palette = effectivePalette(config);
-  let best: ColourClass = "grey";
-  let bestD = Infinity;
-  for (const p of palette) {
-    if (p.cls === "grey") continue;
-    const pRgb = hexToRgb(p.hex);
-    if (!pRgb) continue;
-    const ph = hueSat(pRgb).h;
-    const d = Math.min(Math.abs(h - ph), 360 - Math.abs(h - ph));
-    if (d < bestD) {
-      bestD = d;
-      best = p.cls;
-    }
-  }
-  return best;
+  return coreHighlights.colourClassOf(hex, effectivePalette(config));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -149,7 +92,7 @@ export interface ZoteroNote {
   version: number;
 }
 
-export type ZoteroReadDepth = "unread" | "abstract_read" | "skimmed" | "deep_read";
+export { OVERRIDE_TAGS, overrideTagOf, paperReadDepthFor, type ZoteroReadDepth } from "@lit-workbench/core/highlights";
 
 export interface PaperReadingState {
   paper_id: string;
@@ -379,15 +322,6 @@ export function saveReadingStates(rows: PaperReadingState[]): void {
 // ---------------------------------------------------------------------------------------------
 
 /** Zotero tags on the parent item that override the derived depth. */
-export const OVERRIDE_TAGS: Record<string, ZoteroReadDepth> = { "#deep": "deep_read", "#skimmed": "skimmed", "#unread": "unread" };
-
-export function overrideTagOf(tags: Array<{ tag: string }> | undefined): string | null {
-  const present = new Set((tags ?? []).map((t) => t.tag.trim().toLowerCase()));
-  // The deepest wins when several are present.
-  for (const t of ["#deep", "#skimmed", "#unread"]) if (present.has(t)) return t;
-  return null;
-}
-
 /** Colours whose commented annotations on body pages mark engaged, deep reading. */
 const DEEP_COLOURS = new Set<ColourClass>(["red", "blue", "magenta", "green"]);
 export const DEEP_MIN_PAGES = 2;
@@ -490,33 +424,6 @@ function readPaperMarkdown(p: Paper): string | null {
   if (!p.markdown_path) return null;
   const file = path.join(PATHS.repoRoot, p.markdown_path);
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
-}
-
-const HUMAN_DEPTHS = new Set<ReadDepth>(["human_skimmed", "human_read_deep"]);
-
-/**
- * papers.read_depth for a Zotero-derived depth. The viewer knows five values; the mapping is:
- *   deep_read      -> human_read_deep
- *   skimmed        -> human_skimmed
- *   abstract_read  -> the machine value (abstract_only, fulltext_unread or agent_extracted): an
- *   unread         -> abstract-page highlight is not a reading of the paper. A human_* mark that
- *                     Zotero does not back is reset to fulltext_unread (Markdown held) or abstract_only.
- * The fine grained value (including abstract_read) is in paper_reading_state.
- */
-export function paperReadDepthFor(
-  p: Pick<Paper, "read_depth" | "markdown_path">,
-  depth: ZoteroReadDepth,
-  machineDepth: ReadDepth | null = null,
-  hasAgentExtraction = false
-): ReadDepth {
-  if (depth === "deep_read") return "human_read_deep";
-  if (depth === "skimmed") return "human_skimmed";
-  if (!HUMAN_DEPTHS.has(p.read_depth)) return p.read_depth;
-  // An agent extraction made before Zotero raised the mark is still there. Marks set before the
-  // reading state existed have no machine_read_depth: an extraction on disk stands in for it.
-  if (machineDepth === "agent_extracted") return "agent_extracted";
-  if (machineDepth === null && hasAgentExtraction) return "agent_extracted";
-  return p.markdown_path ? "fulltext_unread" : "abstract_only";
 }
 
 /** An agent card (library/cards/<id>.json) or an exported extraction for the paper is on disk. */

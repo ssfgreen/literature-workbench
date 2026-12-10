@@ -1,8 +1,10 @@
+import { classifyPaperVerification, type PrismaVerificationStatus } from "@lit-workbench/core/pipeline";
+import type { ReadDepth, ReadingTier } from "@lit-workbench/core/schema";
+import type { RelevancePart, RelevanceScore } from "@lit-workbench/core/relevance";
 import { buildLibraryDiscoveryUrl } from "./utils/viewerConfig.ts";
 
 export type Discipline = "HCI" | "NLP" | "CogPsy" | "AIEd" | "Education" | "Philosophy" | "Multi" | "Other";
-export type ReadDepth = "abstract_only" | "fulltext_unread" | "agent_extracted" | "human_skimmed" | "human_read_deep";
-export type ReadingTier = "tier1" | "tier2" | "tier3" | "unscreened" | "excluded";
+export type { ReadDepth, ReadingTier };
 export type EdgeType =
   | "cites"
   | "extends"
@@ -311,12 +313,7 @@ export const agentScreenOf = (n: { agent_screen?: AgentScreen | null; candidate?
 /** Missing admission means admitted, so the viewer works on a snapshot from before the rule. */
 export const isAdmitted = (n: { candidate?: { admission?: Admission | null } }): boolean => n.candidate?.admission?.admitted ?? true;
 
-export type RelevancePart = "cited_by_included" | "cites_included" | "queries" | "terms" | "citations";
-
-export interface RelevanceScore {
-  score: number;
-  parts: Record<RelevancePart, number>;
-}
+export type { RelevancePart, RelevanceScore } from "@lit-workbench/core/relevance";
 
 export interface CandidateInfo {
   relevance: RelevanceScore | null;
@@ -515,15 +512,9 @@ export function uoeDiscoveryUrl(paper: Pick<PaperNode, "authors" | "title">): st
   return buildLibraryDiscoveryUrl(paper);
 }
 
-export type PrismaVerificationStatus = "database_verified" | "citation_verified" | "unverified_curated";
+export type { PrismaVerificationStatus };
 
+/** How a catalogued work entered: by a protocol database query, a citation chain, or by hand (as `lit export` classifies it). */
 export function getPrismaVerification(paper: Pick<PaperNode, "discovery_events">): PrismaVerificationStatus {
-  const evs = paper.discovery_events ?? [];
-  if (evs.some((e) => e.method === "database_search" || e.method === "counter_hypothesis")) {
-    return "database_verified";
-  }
-  if (evs.some((e) => e.method === "citation_backward" || e.method === "citation_forward")) {
-    return "citation_verified";
-  }
-  return "unverified_curated";
+  return classifyPaperVerification(paper);
 }

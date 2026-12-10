@@ -5,7 +5,7 @@ import path from "node:path";
 import { paper, setupRepo, writePapers } from "./helpers/repo.ts";
 
 const dir = setupRepo();
-const { hasWrongPdf } = await import("../src/schema.ts");
+const { hasWrongPdf } = await import("@lit-workbench/core/schema");
 const { exportFetchQueue } = await import("../src/export.ts");
 const { registerConvertedMarkdowns } = await import("../src/zotero.ts");
 const { loadPapers } = await import("../src/store.ts");

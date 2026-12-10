@@ -30,11 +30,11 @@ import { ensureDir } from "./config.ts";
 import { SEARCH_SOURCES, searchSource } from "./apis/clients.ts";
 import type { ApiWork, SearchSource, SourceSearchResult } from "./apis/clients.ts";
 import { sleep } from "./apis/http.ts";
-import { hasUsableAbstract } from "./abstractPolicy.ts";
+import { hasUsableAbstract } from "@lit-workbench/core/abstractPolicy";
 import { getJob, jobsDb, setJobProgress } from "./dbJobs.ts";
 import { runLoggedSearch } from "./prisma.ts";
 import { loadLenses, loadScreeningLog, loadSearchRunHits, loadSearchRuns, saveSearchRuns } from "./store.ts";
-import type { ScreeningDecision, SearchRun } from "./schema.ts";
+import type { ScreeningDecision, SearchRun } from "@lit-workbench/core/schema";
 
 export const SEARCH_JOB_TYPE = "search";
 

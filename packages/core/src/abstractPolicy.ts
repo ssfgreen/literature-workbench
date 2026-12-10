@@ -67,7 +67,7 @@ const NOT_AN_ABSTRACT_RE = [
 /** Strip markup and boilerplate from an abstract as an API returned it. */
 export function cleanAbstract(raw?: string | null): string | undefined {
   if (!raw) return undefined;
-  const text = raw
+  const text = String(raw)
     .replace(/<[^>]+>/g, " ")
     .replace(/&lt;[^&]*?&gt;/g, " ")
     .replace(/&amp;/g, "&")

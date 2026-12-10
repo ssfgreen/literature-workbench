@@ -6,14 +6,9 @@
 //   GET ?all=1       -> { [run_id]: SearchRunHit[] } (for parity verification)
 
 import { ID_PATTERN, dbConfigured, query } from "../_db.js";
-import {
-  computeEtag,
-  extendsAbstract,
-  matchesIfNoneMatch,
-  normalizeAuthors,
-  parseJsonSafe,
-  storedAbstract,
-} from "../_graphLogic.js";
+import { computeEtag, matchesIfNoneMatch, parseJsonSafe } from "../_http.js";
+import { extendsAbstract, storedAbstract } from "@lit-workbench/core/dist/abstractPolicy.js";
+import { normalizeAuthors } from "@lit-workbench/core/dist/normalize.js";
 
 const PAGE_SIZE = 1000;
 

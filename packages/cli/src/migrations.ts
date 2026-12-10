@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasUsableAbstract } from "./abstractPolicy.ts";
+import { hasUsableAbstract } from "@lit-workbench/core/abstractPolicy";
 import { normalizeArxivId, normalizeDoi } from "./config.ts";
 import type { DbClient, SqlValue, Statement } from "./db.ts";
-import type { Paper, ScreeningDecision } from "./schema.ts";
+import type { Paper, ScreeningDecision } from "@lit-workbench/core/schema";
 
 export type WorkLifecycleStatus = "candidate" | "needs_abstract" | "included" | "excluded" | "deferred";
 export type IdentifierScheme = "doi" | "arxiv" | "openalex" | "s2" | "eric" | "zotero_item";

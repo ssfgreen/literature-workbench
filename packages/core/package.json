@@ -1,0 +1,22 @@
+{
+  "name": "@lit-workbench/core",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Pure TypeScript logic shared by the lit CLI, the viewer and its API: bibliographic matching, abstract policy, discipline, pre-screen, relevance, admission, lens inference, Zotero palette and read depth, and the corpus record schema.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./dist/*": "./dist/*",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --no-warnings --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3"
+  },
+  "license": "MIT"
+}

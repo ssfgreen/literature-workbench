@@ -1,8 +1,8 @@
-// Hardening checks for api/_db.js (parseBody, constant-time passcodeOk) and api/_match.js (en-dash, cache cap).
+// Hardening checks for api/_db.js (parseBody, constant-time passcodeOk) and the viewer middleware.
+// (Title token checks moved with the matcher to packages/core/test/core.test.ts.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dbConfigured, parseBody, passcodeOk } from "../api/_db.js";
-import { titleTokens } from "../api/_match.js";
 import middleware from "../middleware.js";
 
 function mockRes() {
@@ -63,14 +63,6 @@ test("passcodeOk validates header and stringified body passcodes", () => {
   } finally {
     if (saved === undefined) delete process.env.SYNC_PASSCODE;
     else process.env.SYNC_PASSCODE = saved;
-  }
-});
-
-test("titleTokens joins en-dash prefixes and bounds cache size", () => {
-  assert.deepEqual([...titleTokens("De–Skilling in Practice")], [...titleTokens("Deskilling in Practice")]);
-  for (let i = 0; i < 50_005; i++) {
-    const tokens = titleTokens(`Unique Synthetic Paper Title Number ${i}`);
-    assert.ok(tokens.has(String(i)));
   }
 });
 

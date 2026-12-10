@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { PATHS, ensureDir, makeProxyUrl, normalizeAuthors } from "./config.ts";
-import { evaluateLensInference, inferLenses, type LensInferInput } from "./lensInfer.ts";
+import { evaluateLensInference, inferLenses, type LensInferInput } from "@lit-workbench/core/lensInfer";
 import { disciplineFromVenue, splitEducation } from "./discipline.ts";
 import { loadAllCards, loadEdges, loadLenses, loadLineages, loadPapers, loadScreeningLog, loadSearchRunHits, loadSearchRuns } from "./store.ts";
 import { isOpenCandidate, loadCandidateLinks } from "./candidates.ts";
@@ -9,33 +9,14 @@ import { writeScreeningScores } from "./agentScreen.ts";
 import { admit, loadAdmissionConfig, summariseAdmission } from "./admission.ts";
 import { summarizeLedger } from "./budget.ts";
 import { buildAllSearchRunHits, exportPrismaReport, preScreenCandidate } from "./prisma.ts";
-import { hasUsableAbstract, isMissingAbstract } from "./abstractPolicy.ts";
+import { hasUsableAbstract, isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
 import { RELEVANCE_WEIGHTS, loadPaperRelevanceMap, scorePapers, scoreRelevance, tierFromScore } from "./relevance.ts";
-import { hasWrongPdf } from "./schema.ts";
-import type { Edge, Paper } from "./schema.ts";
+import { hasWrongPdf } from "@lit-workbench/core/schema";
+import type { Edge, Paper } from "@lit-workbench/core/schema";
+import { PIPELINE_STAGES, paperStage } from "@lit-workbench/core/pipeline";
 
-/**
- * The single linear path every work follows. A work is at exactly one stage, and each stage is a
- * subset of the one before it:
- *   1 identified  -> 2 filtered -> 3 included -> 4 full text held -> 5 ingested -> 6 read -> 7 synthesised
- */
-export const PIPELINE_STAGES = [
-  { stage: 1, key: "identified", label: "Identified", description: "Returned by a database query, a citation chain or a hand addition" },
-  { stage: 2, key: "filtered", label: "Filtered", description: "Has an abstract and passed the automatic title/abstract pre-screen; awaiting your decision" },
-  { stage: 3, key: "included", label: "Included", description: "Accepted into the catalogue" },
-  { stage: 4, key: "fulltext", label: "Full text held", description: "PDF in Zotero or the library" },
-  { stage: 5, key: "ingested", label: "Ingested", description: "Converted to Markdown in the store" },
-  { stage: 6, key: "read", label: "Read", description: "Read or skimmed by you" },
-  { stage: 7, key: "synthesised", label: "Synthesised", description: "Paper card written" },
-] as const;
+export { PIPELINE_STAGES, paperStage } from "@lit-workbench/core/pipeline";
 
-/** Stage of a catalogued work (3 to 7). Later stages require the earlier ones. */
-export function paperStage(p: Paper, hasCard: boolean): number {
-  if (!p.markdown_path) return p.zotero_status === "in_zotero_pdf" ? 4 : 3;
-  const read = p.read_depth === "human_skimmed" || p.read_depth === "human_read_deep";
-  if (!read) return 5;
-  return hasCard ? 7 : 6;
-}
 
 const hasAbstract = (a?: string) => Boolean(a && a.trim().length > 40);
 

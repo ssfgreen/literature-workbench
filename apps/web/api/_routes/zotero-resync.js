@@ -66,7 +66,7 @@
 
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { STALE_ERROR, ZOTERO_JOB_TYPE, activeJob, getJob } from "../_jobs.js";
-import { titleMatchScore, zoteroArxivId } from "../_match.js";
+import { recordArxivId, titleMatchScore } from "@lit-workbench/core/dist/match.js";
 import {
   ZoteroTimeBudgetError,
   bestZoteroMatch,
@@ -77,6 +77,7 @@ import {
   normalizeDoi,
   overrideTagOf,
   resolveZoteroUserId,
+  zoteroItemArxivId,
 } from "../_zotero.js";
 
 const repoOwner = () => (process.env.GITHUB_REPO_OWNER || "").trim();
@@ -437,7 +438,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
   const byArxiv = new Map();
   for (const it of library.topItems) {
     const doi = normalizeDoi(it.data.DOI);
-    const ax = zoteroArxivId(it.data);
+    const ax = zoteroItemArxivId(it.data);
     // Prefer the published copy when Zotero holds duplicates of one paper.
     const better = (prev) => !prev || (prev.data.itemType === "preprint" && it.data.itemType !== "preprint");
     if (doi && better(byDoi.get(doi))) byDoi.set(doi, it);
@@ -461,7 +462,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
     if (!item) {
       // 1. identifiers, 2. best fuzzy title + first author match among the Zotero items not yet linked
       const pDoi = normalizeDoi(p.doi);
-      const pArxiv = p.arxiv_id || (pDoi.startsWith("10.48550/arxiv.") ? pDoi.slice("10.48550/arxiv.".length) : "");
+      const pArxiv = recordArxivId({ arxiv_id: p.arxiv_id, doi: pDoi });
       item = (pDoi && byDoi.get(pDoi)) || (pArxiv && byArxiv.get(pArxiv)) || null;
       if (item && usedKeys.has(item.key)) item = null;
       if (!item && String(p.title || "").length >= 12) item = bestZoteroMatch(p, freeItems())?.item ?? null;
@@ -502,7 +503,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
         }
       })(),
       year: r.year == null ? null : Number(r.year),
-      arxiv_id: r.arxiv_id || "",
+      arxiv_id: recordArxivId({ arxiv_id: r.arxiv_id }),
     }));
     const recByDoi = new Map();
     const recByArxiv = new Map();
@@ -514,7 +515,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
     for (const item of freeItems()) {
       const d = item.data;
       const doi = normalizeDoi(d.DOI);
-      const ax = zoteroArxivId(d);
+      const ax = zoteroItemArxivId(d);
       if (String(d.title || "").length < 12 && !doi && !ax) continue;
       let rec = (doi && recByDoi.get(doi)) || (ax && recByArxiv.get(ax)) || null;
       let strength = rec ? 3 : 0;

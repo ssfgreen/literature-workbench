@@ -2,10 +2,14 @@
 // document of one paper (nested under its Purple headings), grouping by colour, and the check whether
 // a Blue follow-up (a citation to other work) is already in the library.
 //
-// Pure functions only (no React, no imports at run time), so that `npm test` can run them directly.
+// Pure functions only (no React), so that `npm test` can run them directly. The palette's hex values,
+// annotation order and page labels come from @lit-workbench/core/highlights, which the CLI's reading
+// loop uses too.
+import { PALETTE, documentOrder, type ColourClass, type ZoteroReadDepth } from "@lit-workbench/core/highlights";
 import type { PaperNode } from "../types";
 
-export type ColourClass = "purple" | "yellow" | "green" | "red" | "blue" | "magenta" | "orange" | "grey";
+export { documentOrder, pageOf } from "@lit-workbench/core/highlights";
+export type { ColourClass };
 
 export interface Annotation {
   key: string;
@@ -26,7 +30,7 @@ export interface OwnNote {
 }
 
 export interface ReadingState {
-  read_depth: "unread" | "abstract_read" | "skimmed" | "deep_read";
+  read_depth: ZoteroReadDepth;
   derived_from: string;
   annotation_count: number;
   note_count: number;
@@ -35,16 +39,25 @@ export interface ReadingState {
   override_tag: string | null;
 }
 
-export const COLOURS: Array<{ cls: ColourClass; hex: string; label: string; meaning: string }> = [
-  { cls: "purple", hex: "#a28ae5", label: "Purple", meaning: "Section heading" },
-  { cls: "yellow", hex: "#ffd400", label: "Yellow", meaning: "Important author claim" },
-  { cls: "green", hex: "#5fb236", label: "Green", meaning: "Agree / quotable" },
-  { cls: "red", hex: "#ff6666", label: "Red", meaning: "Disagree / sceptical" },
-  { cls: "blue", hex: "#2ea8e5", label: "Blue", meaning: "Citation to other work" },
-  { cls: "magenta", hex: "#e56eee", label: "Magenta", meaning: "Confusion / open question" },
-  { cls: "orange", hex: "#f19837", label: "Orange", meaning: "Definition" },
-  { cls: "grey", hex: "#aaaaaa", label: "Grey", meaning: "Methods" },
-];
+/** How the viewer describes each colour (the reading view's wording; grey is used for methods here). */
+const MEANING: Record<ColourClass, string> = {
+  purple: "Section heading",
+  yellow: "Important author claim",
+  green: "Agree / quotable",
+  red: "Disagree / sceptical",
+  blue: "Citation to other work",
+  magenta: "Confusion / open question",
+  orange: "Definition",
+  grey: "Methods",
+};
+
+/** The palette in reading order (purple first), with Zotero's hex for each colour. */
+export const COLOURS: Array<{ cls: ColourClass; hex: string; label: string; meaning: string }> = PALETTE.map((p) => ({
+  cls: p.cls,
+  hex: p.hex,
+  label: p.cls[0].toUpperCase() + p.cls.slice(1),
+  meaning: MEANING[p.cls],
+}));
 
 export const COLOUR_BY_CLASS = new Map(COLOURS.map((c) => [c.cls, c]));
 
@@ -60,25 +73,8 @@ export const READ_DEPTH_TEXT: Record<ReadingState["read_depth"], string> = {
   deep_read: "Deep read",
 };
 
-export function pageOf(a: Pick<Annotation, "page_label" | "page_index">): string | null {
-  if (a.page_label) return a.page_label;
-  if (a.page_index !== null && a.page_index !== undefined) return String(a.page_index + 1);
-  return null;
-}
-
 const cmp = (a: string | null | undefined, b: string | null | undefined): number =>
   String(a ?? "") < String(b ?? "") ? -1 : String(a ?? "") > String(b ?? "") ? 1 : 0;
-
-/** Document order: the paper's main PDF first, then any other attachment, each by Zotero's sort index. */
-export function documentOrder(anns: Annotation[], mainAttachment?: string): Annotation[] {
-  return [...anns].sort(
-    (a, b) =>
-      Number(b.attachment_key === mainAttachment) - Number(a.attachment_key === mainAttachment) ||
-      cmp(a.attachment_key, b.attachment_key) ||
-      cmp(a.sort_index, b.sort_index) ||
-      cmp(a.key, b.key)
-  );
-}
 
 export interface Section {
   /** The Purple highlight that opens the section; null for what comes before the first one. */
