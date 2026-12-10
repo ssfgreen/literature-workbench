@@ -49,9 +49,9 @@ const MAX_TERM_PULL = 1.5;
 /** Head start for the lens of the work's own discipline: the two agree for 96% of tagged works. */
 const DISCIPLINE_PRIOR = 1.5;
 
-function words(text: string | undefined): string[] {
+function words(text: unknown): string[] {
   if (!text) return [];
-  return text
+  return String(text)
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[^a-z0-9\s-]/g, " ")
@@ -63,7 +63,7 @@ function words(text: string | undefined): string[] {
 function features(input: { title?: string; abstract?: string; keywords?: string[] }): Map<string, number> {
   const f = new Map<string, number>();
   for (const k of input.keywords ?? []) {
-    const key = k.trim().toLowerCase();
+    const key = String(k ?? "").trim().toLowerCase();
     if (key) f.set(`k:${key}`, KEYWORD_WEIGHT);
     // A keyword's words also count as plain words, so "cognitive offloading" matches text that says it.
     for (const w of words(k)) if (!f.has(`w:${w}`)) f.set(`w:${w}`, 1);

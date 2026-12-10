@@ -1,4 +1,4 @@
-import { normalizeTitle } from "./normalize.ts";
+import { normalizeArxivId, normalizeTitle } from "./normalize.ts";
 
 // Shared bibliographic matching helpers: abbreviation-aware title similarity,
 // robust first-author surname extraction and preprint DOI detection.
@@ -30,7 +30,8 @@ function stem(w: string): string {
 
 const tokenCache = new Map<string, string[]>();
 
-export function titleTokens(title: string): string[] {
+export function titleTokens(title?: string | null): string[] {
+  title = String(title ?? "");
   const cached = tokenCache.get(title);
   if (cached) return cached;
   const out: string[] = [];
@@ -184,6 +185,17 @@ export interface MatchableZoteroItem {
 }
 
 /**
+ * A record's arXiv id without its version ("2301.12345", not "2301.12345v2"), from its arxiv_id or else
+ * its 10.48550/arXiv DOI, so it compares equal to the id `normalizeArxivId` reads from a Zotero item.
+ */
+export function recordArxivId(rec: { arxiv_id?: string | null; doi?: string | null }): string {
+  const raw = (rec.arxiv_id ?? "").trim();
+  if (raw) return normalizeArxivId(raw) ?? raw.replace(/v\d+$/i, "");
+  const doi = (rec.doi ?? "").trim().toLowerCase();
+  return doi.startsWith("10.48550/arxiv.") ? normalizeArxivId(doi) ?? "" : "";
+}
+
+/**
  * How well a Zotero item matches a record: 3 = same DOI, 2.5 = same arXiv id, otherwise the title
  * score (0..1) when it clears the bar for its author evidence, else 0. The viewer's resync endpoint
  * (`matchStrength` in zoteroItem.ts, called by apps/web/api/_zotero.js) applies this same function, so
@@ -192,7 +204,7 @@ export interface MatchableZoteroItem {
 export function zoteroMatchStrength(rec: MatchableRecord, item: MatchableZoteroItem): number {
   const rDoi = (rec.doi ?? "").toLowerCase();
   if (rDoi && item.doi && rDoi === item.doi.toLowerCase()) return 3;
-  const rArxiv = rec.arxiv_id || (rDoi.startsWith("10.48550/arxiv.") ? rDoi.slice("10.48550/arxiv.".length) : "");
+  const rArxiv = recordArxivId(rec);
   if (rArxiv && item.arxivId && rArxiv === item.arxivId) return 2.5;
   const score = titleMatchScore(rec.title, item.title);
   if (score < 0.8) return 0;

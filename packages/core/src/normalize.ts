@@ -29,8 +29,11 @@ export function normalizeArxivId(raw?: string | null): string | undefined {
   return m ? m[1] : undefined;
 }
 
-export function normalizeTitle(title: string): string {
-  return title
+// The viewer API calls these helpers with values read from the database or a request body, so they
+// accept anything and treat a missing or non-string value as empty rather than throwing.
+
+export function normalizeTitle(title?: string | null): string {
+  return String(title ?? "")
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -68,7 +71,8 @@ const AUTHOR_ORG_RE =
  * leaving already-normalised names, suffixes ("John Smith, Jr.", "Name, Editor"), multi-comma
  * lists, unmatched parentheses, and organisation strings untouched.
  */
-export function normalizeAuthorName(raw: string): string {
+export function normalizeAuthorName(raw: unknown): string {
+  if (typeof raw !== "string") return "";
   const trimmed = raw.replace(/\s+/g, " ").trim();
   if (!trimmed.includes(",")) return trimmed;
 
@@ -104,7 +108,7 @@ export function normalizeAuthorName(raw: string): string {
   return trimmed;
 }
 
-export function normalizeAuthors(authors?: string[]): string[] {
-  if (!authors) return [];
+export function normalizeAuthors(authors?: unknown): string[] {
+  if (!Array.isArray(authors)) return [];
   return authors.map(normalizeAuthorName).filter(Boolean);
 }

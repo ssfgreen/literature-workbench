@@ -1,5 +1,5 @@
 // Hardening checks for api/_db.js (parseBody, constant-time passcodeOk) and the viewer middleware.
-// (Title token checks moved with the matcher to packages/core/test/match.test.ts.)
+// (Title token checks moved with the matcher to packages/core/test/core.test.ts.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dbConfigured, parseBody, passcodeOk } from "../api/_db.js";

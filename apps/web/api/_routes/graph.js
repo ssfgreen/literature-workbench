@@ -1,7 +1,9 @@
 // Vercel Serverless Function: /api/graph (via api/router.js)
 //
 // Builds the full GraphPayload JSON directly from Turso, with the same @lit-workbench/core
-// functions as packages/cli/src/export.ts and prisma.ts, so ?source=live has 100% lossless parity with static public/graph.json.
+// functions as packages/cli/src/export.ts and prisma.ts, so ?source=live matches static public/graph.json.
+// One known gap: this passes no lit.config.yaml to core, so a corpus with custom pre_screen terms or
+// disciplines is scored here with the built-in rules, while `lit export` uses its config.
 //
 //   GET -> GraphPayload JSON with ETag (SHA-256) + Cache-Control: private, max-age=30
 //          Supports If-None-Match -> 304 Not Modified.

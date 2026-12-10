@@ -1,7 +1,10 @@
 // Tests for @lit-workbench/core: the logic the CLI and the viewer API now share.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { titleTokens, zoteroMatchStrength, isPreprintDoi } from "../src/match.ts";
+import { titleTokens, zoteroMatchStrength, isPreprintDoi, recordArxivId } from "../src/match.ts";
+import { normalizeAuthors, normalizeTitle } from "../src/normalize.ts";
+import { cleanAbstract } from "../src/abstractPolicy.ts";
+import { inferLenses } from "../src/lensInfer.ts";
 import { matchStrength, matchableZoteroItem } from "../src/zoteroItem.ts";
 import { preScreenCandidate, screenRecord } from "../src/preScreen.ts";
 import { disciplineFromVenue, resolveDiscipline } from "../src/discipline.ts";
@@ -133,4 +136,30 @@ test("pipeline stage, PRISMA verification and ledger totals", () => {
 test("validateLitConfig rejects a bad regex", () => {
   assert.throws(() => validateLitConfig({ screening: { pre_screen: { context_terms: ["("] } } }, "lit.config.yaml"), /Invalid regex/);
   assert.deepEqual(validateLitConfig(null, "lit.config.yaml"), {});
+});
+
+test("a versioned arXiv DOI or id still matches the Zotero copy by arXiv id", () => {
+  assert.equal(recordArxivId({ doi: "10.48550/arXiv.2301.12345v2" }), "2301.12345");
+  assert.equal(recordArxivId({ arxiv_id: "2301.12345v3" }), "2301.12345");
+  assert.equal(recordArxivId({ arxiv_id: "2301.12345" }), "2301.12345");
+  assert.equal(recordArxivId({ doi: "10.1145/3544548.3581234" }), "");
+  const item = { title: "Something Else Entirely", creators: [], url: "https://arxiv.org/abs/2301.12345" };
+  assert.equal(matchStrength({ title: "A Renamed Preprint", doi: "10.48550/arXiv.2301.12345v2" }, item), 2.5);
+  assert.equal(matchStrength({ title: "A Renamed Preprint", arxiv_id: "2301.12345v2" }, item), 2.5);
+});
+
+test("the helpers the viewer API feeds database values to tolerate missing or odd values", () => {
+  assert.equal(normalizeTitle(undefined), "");
+  assert.equal(normalizeTitle(null), "");
+  assert.deepEqual(titleTokens(undefined), []);
+  assert.deepEqual(normalizeAuthors("Smith, J."), []);
+  assert.deepEqual(normalizeAuthors(["Smith, J.", null, 42]), ["J. Smith"]);
+  assert.equal(cleanAbstract(123 as never), "123");
+  const lenses = [{ id: "a", name: "A", description: "cognitive offloading" }] as never;
+  assert.doesNotThrow(() =>
+    inferLenses(lenses, [
+      { id: "1", title: "Cognitive offloading", keywords: ["offloading"], lens_ids: ["a"] },
+      { id: "2", title: "Another work", keywords: [null, 7] as never, lens_ids: [] },
+    ])
+  );
 });

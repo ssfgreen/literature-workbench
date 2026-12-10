@@ -66,7 +66,7 @@
 
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { STALE_ERROR, ZOTERO_JOB_TYPE, activeJob, getJob } from "../_jobs.js";
-import { titleMatchScore } from "@lit-workbench/core/dist/match.js";
+import { recordArxivId, titleMatchScore } from "@lit-workbench/core/dist/match.js";
 import {
   ZoteroTimeBudgetError,
   bestZoteroMatch,
@@ -462,7 +462,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
     if (!item) {
       // 1. identifiers, 2. best fuzzy title + first author match among the Zotero items not yet linked
       const pDoi = normalizeDoi(p.doi);
-      const pArxiv = p.arxiv_id || (pDoi.startsWith("10.48550/arxiv.") ? pDoi.slice("10.48550/arxiv.".length) : "");
+      const pArxiv = recordArxivId({ arxiv_id: p.arxiv_id, doi: pDoi });
       item = (pDoi && byDoi.get(pDoi)) || (pArxiv && byArxiv.get(pArxiv)) || null;
       if (item && usedKeys.has(item.key)) item = null;
       if (!item && String(p.title || "").length >= 12) item = bestZoteroMatch(p, freeItems())?.item ?? null;
@@ -503,7 +503,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
         }
       })(),
       year: r.year == null ? null : Number(r.year),
-      arxiv_id: r.arxiv_id || "",
+      arxiv_id: recordArxivId({ arxiv_id: r.arxiv_id }),
     }));
     const recByDoi = new Map();
     const recByArxiv = new Map();
