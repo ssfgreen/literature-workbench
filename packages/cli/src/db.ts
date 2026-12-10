@@ -6,6 +6,7 @@
 // token itself expects (a Claude cloud session works that way).
 import fs from "node:fs";
 import { loadEnv } from "./config.ts";
+import { SqliteDbClient, resolveFileUrl } from "./sqliteDb.ts";
 
 export type SqlValue = string | number | null;
 
@@ -99,7 +100,25 @@ function sleep(ms: number): Promise<void> {
 
 export class DbError extends Error {}
 
-export class DbClient {
+/**
+ * What the CLI needs from a database. `HttpDbClient` talks to Turso over HTTP; `SqliteDbClient`
+ * (sqliteDb.ts) is a local file, so the CLI also works offline with no Turso account.
+ */
+export interface DbClient {
+  readonly url: string;
+  execute(sql: string, args?: SqlValue[]): Promise<ResultSet>;
+  /** Run a script of several statements separated by semicolons (used for the schema). */
+  executeScript(sql: string): Promise<void>;
+  /** Run statements in one transaction: either all of them apply or none does. */
+  transaction(statements: Statement[]): Promise<ResultSet[]>;
+  /** Run any number of write statements, in transactions of bounded size. Statements must be safe to repeat. */
+  writeChunked(statements: Statement[], onProgress?: (done: number, total: number) => void): Promise<ResultSet[]>;
+  /** Read every row of a table in pages (keyset pagination on rowid). */
+  selectAll(table: string, columns: string[], pageSize?: number): Promise<Array<Record<string, SqlValue>>>;
+}
+
+/** Turso (libSQL) over HTTP. */
+export class HttpDbClient implements DbClient {
   readonly url: string;
   private readonly token: string | undefined;
 
@@ -253,14 +272,24 @@ export class DbClient {
   }
 }
 
+/**
+ * The client for a database URL: `file:<path>` (relative paths from the corpus repo root) opens a
+ * local SQLite file; libsql://, https:// or wss:// talks to Turso.
+ */
+export function openDbUrl(url: string, token?: string): DbClient {
+  if (/^file:/i.test(url)) return new SqliteDbClient(resolveFileUrl(url));
+  return new HttpDbClient(url, token);
+}
+
 export function openDb(): DbClient {
   const { tursoDatabaseUrl, tursoAuthToken } = loadEnv();
   if (!tursoDatabaseUrl) {
     throw new DbError(
-      "TURSO_DATABASE_URL is not set. Set it (and TURSO_AUTH_TOKEN) in the environment or in .env.local to use the lit db commands."
+      "TURSO_DATABASE_URL is not set. Set it (and TURSO_AUTH_TOKEN) in the environment or in .env.local to use the lit db commands, " +
+        "or set it to file:data/lit.sqlite to keep the database in a local file."
     );
   }
-  return new DbClient(tursoDatabaseUrl, tursoAuthToken);
+  return openDbUrl(tursoDatabaseUrl, tursoAuthToken);
 }
 
 export function readSchemaSql(): string {

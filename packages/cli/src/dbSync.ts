@@ -21,7 +21,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { PATHS, ensureDir } from "./config.ts";
-import { DbClient, openDb, readSchemaSql } from "./db.ts";
+import { openDb, readSchemaSql, type DbClient } from "./db.ts";
 import type { SqlValue, Statement } from "./db.ts";
 import {
   loadEdges,
