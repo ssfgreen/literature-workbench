@@ -787,13 +787,17 @@ export async function runDbPush(opts: PushOptions = {}): Promise<void> {
 
   const now = new Date().toISOString();
   const specs = new Map(TABLES.map((t) => [t.name, t]));
-  // Deletes last, so that a failure part way through leaves extra rows, never missing ones. Reading
+  // Deletes after the other writes, so that a failure part way through leaves extra rows, never missing ones. Reading
   // states come after the deletes: a state row says its paper's annotations were read in full, so it
   // must not land while the annotations it replaced are still there (a re-run would not read them again).
+  // Search runs likewise come after their hits and screening records: a run row in the database then
+  // means the whole run landed (`lit search-job` treats a recorded run as done).
   const isState = (i: PlanItem) => i.table === "paper_reading_state";
+  const isRun = (i: PlanItem) => i.table === "search_runs";
   const ordered = [
-    ...writes.filter((i) => i.action !== "delete" && !isState(i)),
+    ...writes.filter((i) => i.action !== "delete" && !isState(i) && !isRun(i)),
     ...writes.filter((i) => i.action === "delete"),
+    ...writes.filter((i) => i.action !== "delete" && isRun(i)),
     ...writes.filter((i) => i.action !== "delete" && isState(i)),
   ];
   // On Turso each chunk is its own transaction, so a failure can leave some rows written. Works are

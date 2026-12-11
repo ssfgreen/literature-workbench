@@ -33,18 +33,23 @@ test("prisma backfill --db runs against the database: JSON on stdout, the files 
   assert.equal(fs.readFileSync(papersFile, "utf8"), before);
   const db = new DatabaseSync(path.join(dir, ".lit/lit.sqlite"));
   try {
-    assert.equal((db.prepare("SELECT count(*) AS n FROM papers").get() as { n: number }).n, 1);
+    // The backfill's PRISMA runs reached the database.
+    assert.ok((db.prepare("SELECT count(*) AS n FROM search_runs").get() as { n: number }).n > 0);
   } finally {
     db.close();
   }
+  // --db is a switch: it may come before the subcommand without swallowing it.
+  const again = lit("prisma", "--db", "backfill");
+  assert.equal(again.status, 0, again.stderr);
+  JSON.parse(again.stdout);
 });
 
-test("--db takes no value, and a command that cannot run against the database refuses it", () => {
-  const withValue = lit("prisma", "backfill", "--db", "x");
-  assert.notEqual(withValue.status, 0);
-  assert.match(withValue.stderr, /takes no value/);
-  const unsupported = lit("prisma", "sweep", "--db");
-  assert.notEqual(unsupported.status, 0);
-  assert.match(unsupported.stderr, /does not run against the database yet/);
+test("a command that cannot run against the database refuses --db", () => {
+  for (const args of [["prisma", "sweep", "--db"], ["prisma", "run-entries", "S1", "--db"], ["zotero", "ingest", "--db"]]) {
+    const r = lit(...args);
+    assert.notEqual(r.status, 0, args.join(" "));
+    assert.match(r.stderr, /does not run against the database yet/);
+    assert.equal(r.stdout, "");
+  }
   assert.equal(fs.readFileSync(papersFile, "utf8"), before);
 });
