@@ -20,7 +20,9 @@ import { useAbstractHighlights, type AbstractHighlightStore } from "../utils/abs
 
 // An abstract the owner can highlight in the colours of their Zotero scheme. Select text and pick a colour
 // (or press 1 to 8); click a highlight (or Tab to it and press Enter) to change its colour, add a
-// comment, or remove it. Each highlight carries a letter chip and, for the colours most easily
+// comment, or remove it. On a touch screen the browser puts its own menu (Copy, Look Up) by the
+// selection, so the colours come up as a bar docked to the edge of the screen instead, clear of that
+// menu, and stay for as long as the selection does. Each highlight carries a letter chip and, for the colours most easily
 // confused, an underline, so colour is never the only cue. Outside AbstractHighlightsContext it is
 // plain text.
 
@@ -34,8 +36,11 @@ interface Props {
   showList?: boolean;
 }
 
+/** The edge of the screen a touch screen's bar is docked to. */
+type Dock = "bottom" | "top";
+
 type Pop =
-  | { kind: "new"; start: number; end: number; rect: DOMRect }
+  | { kind: "new"; start: number; end: number; rect: DOMRect; dock?: Dock }
   | { kind: "edit"; id: string; rect: DOMRect; focusComment?: boolean; keyboard?: boolean; opener?: HTMLElement | null; others?: string[] };
 
 /** The offset of (node, offset) in the text of `root`. Chips are CSS content, so they do not count. */
@@ -45,6 +50,33 @@ function offsetIn(root: HTMLElement, node: Node, offset: number): number {
   r.setEnd(node, offset);
   return r.toString().length;
 }
+
+/** Touched rather than pointed at (a phone or tablet): the panels dock to the edge of the screen. */
+const COARSE = "(pointer: coarse)";
+
+function useCoarsePointer(): boolean {
+  const [on, setOn] = useState(() => typeof matchMedia === "function" && matchMedia(COARSE).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const m = matchMedia(COARSE);
+    const sync = () => setOn(m.matches);
+    sync();
+    if (m.addEventListener) m.addEventListener("change", sync);
+    else m.addListener(sync);
+    return () => (m.removeEventListener ? m.removeEventListener("change", sync) : m.removeListener(sync));
+  }, []);
+  return on;
+}
+
+/** Roughly the height of the docked colour bar: a selection this near the bottom gets the bar at the top. */
+const BAR_ROOM = 170;
+
+const dockFor = (rect: DOMRect): Dock => {
+  const vv = window.visualViewport;
+  const top = vv?.offsetTop ?? 0;
+  const vh = vv?.height ?? window.innerHeight;
+  return rect.bottom - top > vh - BAR_ROOM && rect.top - top > BAR_ROOM ? "top" : "bottom";
+};
 
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
@@ -73,6 +105,9 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
   const [pop, setPop] = useState<Pop | null>(null);
   const [tooLong, setTooLong] = useState(false);
   const pointerDown = useRef(false);
+  const touch = useCoarsePointer();
+  /** A finger is on the docked bar: the selection it cleared must not take the bar away with it. */
+  const pressing = useRef(false);
   const uid = useId();
   const editable = store.mode === "database" || store.mode === "browser";
 
@@ -80,50 +115,88 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
   const readSelection = useCallback(() => {
     const root = rootRef.current;
     const sel = window.getSelection();
-    if (!root || !sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    // The docked bar never outlives the selection it was offered for (it has no click outside to close it).
+    const none = () => {
+      if (touch) setPop((p) => (p?.kind === "new" ? null : p));
+    };
+    if (!root || !sel || sel.rangeCount === 0 || sel.isCollapsed) return none();
     const range = sel.getRangeAt(0);
     const startIn = root.contains(range.startContainer);
     const endIn = root.contains(range.endContainer);
-    if (!startIn && !endIn) return;
+    if (!startIn && !endIn) return none();
     // A selection that runs past either end of the abstract (a triple click, a drag past the last
     // line) is clipped to it.
     const a = startIn ? offsetIn(root, range.startContainer, range.startOffset) : 0;
     const b = endIn ? offsetIn(root, range.endContainer, range.endOffset) : text.length;
     const t = trimRange(text, a, b);
-    if (!t) return;
+    if (!t) return none();
     if (t.end - t.start > MAX_QUOTE) {
       setTooLong(true);
       setPop(null);
       return;
     }
     setTooLong(false);
-    setPop((prev) =>
-      prev?.kind === "new" && prev.start === t.start && prev.end === t.end ? prev : { kind: "new", start: t.start, end: t.end, rect: range.getBoundingClientRect() }
-    );
-  }, [text]);
+    const rect = range.getBoundingClientRect();
+    setPop((prev) => {
+      if (prev?.kind === "new" && prev.start === t.start && prev.end === t.end) return prev;
+      // The bar keeps its edge while the handles are dragged, so it does not jump about.
+      const dock = touch ? (prev?.kind === "new" && prev.dock) || dockFor(rect) : undefined;
+      return { kind: "new", start: t.start, end: t.end, rect, dock };
+    });
+  }, [text, touch]);
+
+  /** True when the selection covers some of this abstract. */
+  const selectionHere = useCallback(() => {
+    const sel = window.getSelection();
+    const root = rootRef.current;
+    if (!sel || !root || sel.isCollapsed || !sel.rangeCount) return false;
+    const r = sel.getRangeAt(0);
+    return root.contains(r.startContainer) || root.contains(r.endContainer);
+  }, []);
 
   // Touch and keyboard selection: read once the selection settles. Mouse: read on release, wherever
-  // the button is let go.
+  // the button is let go. On a touch screen the bar follows the selection: it moves with the handles
+  // and goes when the selection does (a tap elsewhere), unless a finger on the bar is what cleared it.
   useEffect(() => {
     if (!editable) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onChange = () => {
       clearTimeout(timer);
       if (pointerDown.current) return;
-      timer = setTimeout(() => {
-        const sel = window.getSelection();
-        const root = rootRef.current;
-        if (!sel || !root || sel.isCollapsed || !sel.rangeCount) return;
-        const r = sel.getRangeAt(0);
-        if (root.contains(r.startContainer) || root.contains(r.endContainer)) readSelection();
-      }, 350);
+      timer = setTimeout(
+        () => {
+          if (selectionHere()) readSelection();
+          else if (touch && !pressing.current) setPop((p) => (p?.kind === "new" ? null : p));
+        },
+        touch ? 150 : 350
+      );
     };
     document.addEventListener("selectionchange", onChange);
     return () => {
       clearTimeout(timer);
       document.removeEventListener("selectionchange", onChange);
     };
-  }, [editable, readSelection]);
+  }, [editable, readSelection, selectionHere, touch]);
+
+  // A press on the docked bar clears the selection on some phones before the tap lands. Hold the bar
+  // until the finger is up and the tap has had its turn, then let it go if nothing was picked.
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(pressTimer.current), []);
+  const onBarPress = useCallback(() => {
+    pressing.current = true;
+    clearTimeout(pressTimer.current);
+    const up = () => {
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+      clearTimeout(pressTimer.current);
+      pressTimer.current = setTimeout(() => {
+        pressing.current = false;
+        if (!selectionHere()) setPop((p) => (p?.kind === "new" ? null : p));
+      }, 400);
+    };
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+  }, [selectionHere]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType !== "mouse" || !editable) return;
@@ -222,12 +295,12 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
         />
       )}
       {pop?.kind === "new" && editable && (
-        <Popover rect={pop.rect} onClose={close} label="Highlight the selection">
+        <Popover rect={pop.rect} onClose={close} label="Highlight the selection" dock={touch ? (pop.dock ?? "bottom") : undefined} followsSelection onPress={onBarPress}>
           <Toolbar onPick={(p) => create(p, pop.start, pop.end)} onClose={close} />
         </Popover>
       )}
       {pop?.kind === "edit" && editing && (
-        <Popover rect={pop.rect} onClose={close} label={`${labelOf(editing)} highlight`} focusFirst={pop.keyboard && !pop.focusComment} returnTo={pop.opener}>
+        <Popover rect={pop.rect} onClose={close} label={`${labelOf(editing)} highlight`} dock={touch ? "bottom" : undefined} focusFirst={pop.keyboard && !pop.focusComment} returnTo={pop.opener}>
           <Editor
             key={editing.id}
             h={editing}
@@ -243,13 +316,20 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
   );
 }
 
-/** A floating panel by the selection or the highlight, kept on screen; closes on Escape or a click outside. */
+/**
+ * A floating panel by the selection or the highlight, kept on screen; closes on Escape or a click
+ * outside. Docked (touch screens), it is a bar across the top or bottom edge of what is visible,
+ * above the keyboard when that is up, and scrolling the page leaves it be.
+ */
 function Popover({
   rect,
   onClose,
   label,
   focusFirst,
   returnTo,
+  dock,
+  followsSelection,
+  onPress,
   children,
 }: {
   rect: DOMRect;
@@ -257,13 +337,28 @@ function Popover({
   label: string;
   focusFirst?: boolean;
   returnTo?: HTMLElement | null;
+  dock?: Dock;
+  /** Docked for a selection: it closes when the selection goes, not on a touch outside (the handles). */
+  followsSelection?: boolean;
+  onPress?: () => void;
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  /** Docked: how far the visible part of the page is from the edge of the layout (keyboard, zoom). */
+  const [edge, setEdge] = useState(0);
+  /** Docked: the most room the visible part of the page has for it (little, with the keyboard up). */
+  const [room, setRoom] = useState<number | undefined>(undefined);
   const place = useCallback(() => {
     const el = ref.current;
     if (!el) return;
+    if (dock) {
+      const vv = window.visualViewport;
+      const off = !vv ? 0 : dock === "top" ? vv.offsetTop : window.innerHeight - vv.offsetTop - vv.height;
+      setEdge(Math.max(0, Math.round(off)));
+      setRoom(vv ? Math.max(120, Math.round(vv.height - 12)) : undefined);
+      return;
+    }
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const vw = window.innerWidth;
@@ -273,7 +368,7 @@ function Popover({
     top = Math.max(8, Math.min(top, vh - h - 8));
     const left = Math.max(8, Math.min(vw - w - 8, rect.left + rect.width / 2 - w / 2));
     setPos((p) => (p && p.top === top && p.left === left ? p : { top, left }));
-  }, [rect]);
+  }, [rect, dock]);
   useLayoutEffect(place, [place]);
   // The panel grows (a save problem, a longer comment): keep it on screen.
   useEffect(() => {
@@ -295,11 +390,12 @@ function Popover({
   useEffect(() => {
     const typingInside = () => Boolean(ref.current?.contains(document.activeElement) && isTyping(document.activeElement));
     const down = (e: PointerEvent) => {
+      if (dock && followsSelection) return;
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
     // The page moved under a fixed panel: close it, unless the owner is typing in it.
     const scrolled = (e: Event) => {
-      if (typingInside()) return;
+      if (dock || typingInside()) return;
       if (ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;
       onClose();
     };
@@ -308,12 +404,25 @@ function Popover({
     document.addEventListener("pointerdown", down, true);
     window.addEventListener("scroll", scrolled, true);
     window.addEventListener("resize", resized);
+    // The keyboard coming up or going away moves the visible part of the page, not the window.
+    const vv = dock ? window.visualViewport : null;
+    vv?.addEventListener("resize", resized);
+    vv?.addEventListener("scroll", resized);
     return () => {
+      vv?.removeEventListener("resize", resized);
+      vv?.removeEventListener("scroll", resized);
       document.removeEventListener("pointerdown", down, true);
       window.removeEventListener("scroll", scrolled, true);
       window.removeEventListener("resize", resized);
     };
-  }, [onClose, place]);
+  }, [onClose, place, dock, followsSelection]);
+  if (dock)
+    return createPortal(
+      <div ref={ref} className={`ah-pop ah-sheet ah-sheet-${dock}`} role="dialog" aria-label={label} style={{ [dock]: edge, maxHeight: room }} onPointerDown={onPress}>
+        {children}
+      </div>,
+      document.body
+    );
   return createPortal(
     <div ref={ref} className="ah-pop" role="dialog" aria-label={label} style={pos ? { top: pos.top, left: pos.left } : { top: -9999, left: -9999 }}>
       {children}
