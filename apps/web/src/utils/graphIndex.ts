@@ -65,3 +65,51 @@ export function focusSetsOf(index: GraphIndex, edges: GraphEdge[], id: string | 
     descendants: walk(id, index.inc, edges, (e) => e.source_id, depth),
   };
 }
+
+/** Which citations of a selected work the graph shows: its own (direct) and one hop further (follow-on). */
+export interface CitationLayers {
+  direct: boolean;
+  followOn: boolean;
+}
+
+export const DEFAULT_CITATION_LAYERS: CitationLayers = { direct: true, followOn: false };
+
+const unionSize = (a: Set<string>, b: Set<string>): number => {
+  let n = a.size;
+  for (const id of b) if (!a.has(id)) n++;
+  return n;
+};
+
+/** Works one hop from the selection, and works two hops away that are not also one hop away. */
+export function citationLayerCounts(direct: FocusSets, full: FocusSets): { direct: number; followOn: number } {
+  const d = unionSize(direct.ancestors, direct.descendants);
+  return { direct: d, followOn: unionSize(full.ancestors, full.descendants) - d };
+}
+
+/**
+ * The works to highlight for the chosen layers. With only Follow-on on, the direct works are left out,
+ * so the canvas shows just the works one hop further away.
+ */
+export function visibleFocusOf(direct: FocusSets, full: FocusSets, layers: CitationLayers): FocusSets {
+  if (layers.direct && layers.followOn) return full;
+  if (layers.direct) return direct;
+  if (!layers.followOn) return { ancestors: new Set(), descendants: new Set() };
+  const near = (id: string) => direct.ancestors.has(id) || direct.descendants.has(id);
+  const far = (set: Set<string>) => new Set([...set].filter((id) => !near(id)));
+  return { ancestors: far(full.ancestors), descendants: far(full.descendants) };
+}
+
+/**
+ * Which layer a citation belongs to: direct when both ends are the selection or its direct works,
+ * follow-on when exactly one end is, and neither (null) when it runs between two further works.
+ */
+export function citationLayerOf(
+  sourceId: string,
+  targetId: string,
+  selectedId: string,
+  direct: FocusSets,
+): keyof CitationLayers | null {
+  const near = (id: string) => id === selectedId || direct.ancestors.has(id) || direct.descendants.has(id);
+  const n = Number(near(sourceId)) + Number(near(targetId));
+  return n === 2 ? "direct" : n === 1 ? "followOn" : null;
+}
