@@ -888,16 +888,35 @@ async function main() {
       if (sub === "apply" && flags.db) {
         // The whole loop against the database: read the decisions the viewer saved, apply them, write
         // the result back (works included) and mark the decisions applied. No corpus file changes.
-        if (positional[1]) throw new Error("`lit candidates apply --db` reads the decisions from the database; it takes no file.");
+        if (positional[1] || typeof flags.db === "string") {
+          throw new Error("`lit candidates apply --db` reads the decisions from the database; it takes no file.");
+        }
         const dryRun = Boolean(flags["dry-run"]);
         const out = await withDatabaseCorpus(
           () => {
+            if (!fs.existsSync(PATHS.candidateLinksJson)) {
+              process.stderr.write(
+                "Warning: the database has no candidate links (run `lit candidates link`), so included candidates get no OpenAlex citation edges and tier3.\n"
+              );
+            }
             const decisions = readCandidateDecisions(PATHS.screeningDecisionsJsonl);
             const result = applyCandidateDecisions(decisions, { dryRun });
             const skipped = result.skipped.filter((s) => !s.why.startsWith("already decided"));
             return { database: true, dry_run: dryRun, decisions: decisions.length, ...result, skipped };
           },
-          { dryRun, afterPush: () => runDbMarkApplied() }
+          {
+            dryRun,
+            afterPush: async () => {
+              try {
+                await runDbMarkApplied();
+              } catch (err) {
+                throw new Error(
+                  `The decisions were applied and written to the database, but marking them applied failed (${err instanceof Error ? err.message : String(err)}). ` +
+                    "Run `lit candidates apply --db` again: it skips what is already applied and marks it."
+                );
+              }
+            },
+          }
         );
         console.log(JSON.stringify(out, null, 2));
         return;

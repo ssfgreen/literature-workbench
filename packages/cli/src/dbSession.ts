@@ -8,14 +8,15 @@
 // the database to files.
 //
 // A row changed in the database while the command ran is a push conflict: the push stops before
-// writing anything, and the command can simply be run again.
+// writing anything, and the command can simply be run again. A push that fails partway (on Turso each
+// chunk of writes is its own transaction) leaves what landed in place; commands run in a session must
+// therefore be safe to run again on top of a partial write (see `lit candidates apply`).
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PATHS, REPO_ROOT } from "./config.ts";
 import { runDbPull, runDbPush } from "./dbSync.ts";
-import { ZOTERO_ANNOTATION_STATE_PATH, ZOTERO_SYNC_STATE_PATH } from "./zoteroSyncState.ts";
 
 type PathKey = keyof typeof PATHS;
 
@@ -25,7 +26,8 @@ function sessionPathKeys(): PathKey[] {
   const keys: PathKey[] = [];
   for (const [key, value] of Object.entries(PATHS) as Array<[PathKey, unknown]>) {
     if (typeof value !== "string" || key === "repoRoot") continue;
-    // The API response cache is shared (it only speeds up lookups); the sync base inside it is not.
+    // The API response cache is shared (it only speeds up lookups); the sync base and the Zotero
+    // watermarks inside it are not.
     if (key === "apiCacheDir") continue;
     if (value === dataDir || value.startsWith(dataDir + path.sep)) keys.push(key);
   }
@@ -49,20 +51,13 @@ export interface DatabaseSessionOptions {
  */
 export async function withDatabaseCorpus<T>(fn: () => T | Promise<T>, opts: DatabaseSessionOptions = {}): Promise<T> {
   if (active) throw new Error("A database session is already open.");
-  if (!process.env.TURSO_DATABASE_URL && !process.env.TURSO_DB_URL) {
-    throw new Error("TURSO_DATABASE_URL is not set: there is no database to run against.");
-  }
   active = true;
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "lit-db-session-"));
   const keys = sessionPathKeys();
   const saved = new Map<PathKey, string>(keys.map((k) => [k, PATHS[k] as string]));
-  // A pull and a push read and write the Zotero watermarks at fixed paths: keep the repository's own.
-  const watermarks = [ZOTERO_SYNC_STATE_PATH, ZOTERO_ANNOTATION_STATE_PATH].map((file) => ({
-    file,
-    text: fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null,
-  }));
   const writable = PATHS as Record<PathKey, unknown>;
+  let scratch: string | null = null;
   try {
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "lit-db-session-"));
     for (const k of keys) writable[k] = path.join(scratch, path.relative(REPO_ROOT, saved.get(k)!));
     fs.mkdirSync(path.join(scratch, "data"), { recursive: true });
 
@@ -75,11 +70,13 @@ export async function withDatabaseCorpus<T>(fn: () => T | Promise<T>, opts: Data
     return result;
   } finally {
     for (const [k, v] of saved) writable[k] = v;
-    for (const w of watermarks) {
-      if (w.text === null) fs.rmSync(w.file, { force: true });
-      else fs.writeFileSync(w.file, w.text, "utf8");
+    if (scratch) {
+      try {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      } catch (err) {
+        process.stderr.write(`Could not remove the session's scratch directory ${scratch}: ${err instanceof Error ? err.message : String(err)}\n`);
+      }
     }
-    fs.rmSync(scratch, { recursive: true, force: true });
     active = false;
   }
 }

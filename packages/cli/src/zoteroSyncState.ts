@@ -22,7 +22,6 @@ export interface ZoteroSyncState {
 /** Key of the watermark row in the database's `meta` table. */
 export const ZOTERO_SYNC_STATE_KEY = "zotero_sync_state";
 
-export const ZOTERO_SYNC_STATE_PATH = path.join(PATHS.apiCacheDir, "zotero_sync_state.json");
 
 /** The watermark in `text`, or null when it is missing, not JSON or incomplete. */
 export function parseZoteroSyncState(text: string | null | undefined): ZoteroSyncState | null {
@@ -39,18 +38,18 @@ export function parseZoteroSyncState(text: string | null | undefined): ZoteroSyn
 }
 
 export function readZoteroSyncState(): ZoteroSyncState | null {
-  if (!fs.existsSync(ZOTERO_SYNC_STATE_PATH)) return null;
-  return parseZoteroSyncState(fs.readFileSync(ZOTERO_SYNC_STATE_PATH, "utf8"));
+  if (!fs.existsSync(PATHS.zoteroSyncStateJson)) return null;
+  return parseZoteroSyncState(fs.readFileSync(PATHS.zoteroSyncStateJson, "utf8"));
 }
 
 export function writeZoteroSyncState(state: ZoteroSyncState): void {
-  ensureDir(PATHS.apiCacheDir);
-  fs.writeFileSync(ZOTERO_SYNC_STATE_PATH, JSON.stringify(state, null, 2), "utf8");
+  ensureDir(path.dirname(PATHS.zoteroSyncStateJson));
+  fs.writeFileSync(PATHS.zoteroSyncStateJson, JSON.stringify(state, null, 2), "utf8");
 }
 
 /** Remove the local watermark file (a `lit db pull` from a database that has none). */
 export function clearZoteroSyncState(): void {
-  fs.rmSync(ZOTERO_SYNC_STATE_PATH, { force: true });
+  fs.rmSync(PATHS.zoteroSyncStateJson, { force: true });
 }
 
 /** True when `next` may replace `current`: a different library, or a version no lower than the current one. */
@@ -71,18 +70,17 @@ export function advancesZoteroSyncState(current: ZoteroSyncState | null, next: Z
 
 export const ZOTERO_ANNOTATION_STATE_KEY = "zotero_annotation_state";
 
-export const ZOTERO_ANNOTATION_STATE_PATH = path.join(PATHS.apiCacheDir, "zotero_annotation_state.json");
 
 export function readZoteroAnnotationState(): ZoteroSyncState | null {
-  if (!fs.existsSync(ZOTERO_ANNOTATION_STATE_PATH)) return null;
-  return parseZoteroSyncState(fs.readFileSync(ZOTERO_ANNOTATION_STATE_PATH, "utf8"));
+  if (!fs.existsSync(PATHS.zoteroAnnotationStateJson)) return null;
+  return parseZoteroSyncState(fs.readFileSync(PATHS.zoteroAnnotationStateJson, "utf8"));
 }
 
 export function writeZoteroAnnotationState(state: ZoteroSyncState): void {
-  ensureDir(PATHS.apiCacheDir);
-  fs.writeFileSync(ZOTERO_ANNOTATION_STATE_PATH, JSON.stringify(state, null, 2), "utf8");
+  ensureDir(path.dirname(PATHS.zoteroAnnotationStateJson));
+  fs.writeFileSync(PATHS.zoteroAnnotationStateJson, JSON.stringify(state, null, 2), "utf8");
 }
 
 export function clearZoteroAnnotationState(): void {
-  fs.rmSync(ZOTERO_ANNOTATION_STATE_PATH, { force: true });
+  fs.rmSync(PATHS.zoteroAnnotationStateJson, { force: true });
 }
