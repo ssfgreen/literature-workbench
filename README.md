@@ -10,6 +10,7 @@ An open-source, epistemic-provenance literature review workbench: a token-consci
 - **2-Tier Progressive Live Turso Viewer:** Vercel serverless router (`apps/web/api/router.js`) backed by Turso (libSQL) streams Tier 1 core papers immediately and Tier 2 screening candidates progressively, with ETag caching, password middleware, optional sync passcode, and live Zotero/search job panels.
 - **Pure-TS `mupdf` WASM PDF Converter + Optional `pymupdf4llm` Adapter:** Converts PDFs out of the box in Node 22 via `mupdf` WASM (`pdf.converter: "builtin-ts"`), or delegates to `python/pdf_to_markdown.py` (`pymupdf4llm` + Tesseract OCR) or any custom `command` template.
 - **Declarative Domain Configuration (`lit.config.yaml`):** Configure project branding, institutional proxy/discovery URLs, discipline rules, keyword pre-screening terms, scoring rubrics, Zotero highlight palettes, and PDF conversion in a single YAML file (`lit config init`, `lit config show`).
+- **Evidence Table:** Define your own comparison columns under `extraction.facets` in `lit.config.yaml` (key, label, path into an extraction's facets, allowed values) and push them with `lit config push`. The viewer's Evidence tab then lists every library paper's extraction facets side by side, with sorting, value filters, CSV and Markdown export, and `agent_draft` provenance badges. Only facet values are read: claims, quotes and other narrative stay sealed until a deep read, and sealed extractions appear only when you tick "Include sealed extractions".
 
 ## Architecture Overview
 

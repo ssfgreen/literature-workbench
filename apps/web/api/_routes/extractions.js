@@ -15,6 +15,13 @@
 //                         quotes_passed, quotes_failed, created_at, body }
 //                     | { kind, sealed: true, revealed: true, provenance, schema_version, model, quotes_passed,
 //                         quotes_failed, created_at, body } ] }   (the last only with reveal=1)
+//
+//   GET ?facets=1[&reveal=1]   (the Evidence Table)
+//     -> { rows: [ { paper_id, sealed, provenance: "agent_draft", quotes_passed, quotes_failed, facets } ],
+//          sealed_count }
+//     Every paper's extraction, reduced in SQL to its `facets` object, so claims, quotes, effects and
+//     the rest of the narrative never leave the database in this mode, even with reveal=1. Without
+//     reveal=1 only unsealed extractions are listed and the sealed ones are only counted.
 
 import { ID_PATTERN, dbConfigured, query } from "../_db.js";
 
@@ -63,13 +70,67 @@ export function presentArtifact(row, { reveal = false } = {}) {
   };
 }
 
-export default async function handler(req, res) {
+function parseFacets(raw) {
+  if (raw === null || raw === undefined) return null;
+  try {
+    const v = JSON.parse(String(raw));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The Evidence Table's rows: each extraction's `facets` only, and sealed ones only when revealed. */
+export async function evidenceRows(queryFn, { reveal = false } = {}) {
+  const rows = await queryFn(
+    `SELECT paper_id, unsealed_at, quotes_passed, quotes_failed,
+            CASE WHEN ${reveal ? "" : "unsealed_at IS NOT NULL AND "}json_valid(body)
+                 THEN json_extract(body, '$.facets') END AS facets
+     FROM sealed_artifacts WHERE kind = 'extraction' ORDER BY paper_id`
+  );
+  const out = [];
+  let sealedCount = 0;
+  for (const row of rows) {
+    const sealed = row.unsealed_at === null || row.unsealed_at === undefined || row.unsealed_at === "";
+    if (sealed) sealedCount++;
+    if (sealed && !reveal) continue;
+    out.push({
+      paper_id: row.paper_id,
+      sealed,
+      provenance: "agent_draft",
+      quotes_passed: Number(row.quotes_passed ?? 0),
+      quotes_failed: Number(row.quotes_failed ?? 0),
+      facets: parseFacets(row.facets),
+    });
+  }
+  return { rows: out, sealed_count: sealedCount };
+}
+
+export function createExtractionsHandler({ dbConfigured: isConfigured, query: queryFn } = { dbConfigured, query }) {
+  return async function handler(req, res) {
+    return handle(req, res, isConfigured, queryFn);
+  };
+}
+
+export default createExtractionsHandler();
+
+async function handle(req, res, dbConfigured, query) {
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
     return res.status(405).json({ ok: false, error: "GET only." });
   }
   if (!dbConfigured()) return res.status(200).json({ ok: true, configured: false });
   res.setHeader("Cache-Control", "no-store");
+  if (req.query.facets === "1") {
+    try {
+      const exists = await query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sealed_artifacts'");
+      if (!exists.length) return res.status(200).json({ ok: true, configured: true, migrated: false, rows: [], sealed_count: 0 });
+      const result = await evidenceRows(query, { reveal: req.query.reveal === "1" });
+      return res.status(200).json({ ok: true, configured: true, migrated: true, ...result });
+    } catch (err) {
+      return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
   const paperId = typeof req.query.paper_id === "string" ? req.query.paper_id : "";
   const kind = typeof req.query.kind === "string" ? req.query.kind : "";
   const reveal = req.query.reveal === "1";

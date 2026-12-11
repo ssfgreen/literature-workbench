@@ -3,7 +3,7 @@ import type { ReadDepth } from "../types.ts";
 import { DEFAULT_AUTHOR_OPTIONS, LINKS_CHOICES, PAPERS_CHOICES, TOP_CHOICES } from "./authorGraph.ts";
 import { filtersFromParams, filtersToParams, type UnifiedFilters } from "./unifiedFilters.ts";
 
-export type Tab = "library" | "graph" | "prisma" | "screen" | "queue" | "reading" | "highlights" | "thesis" | "paper";
+export type Tab = "library" | "graph" | "prisma" | "screen" | "queue" | "reading" | "highlights" | "evidence" | "thesis" | "paper";
 export type TabKey = Tab;
 export type PrismaFilter = "all" | "verified" | "unverified";
 export type GraphView = "papers" | "authors";
@@ -55,6 +55,7 @@ export const VALID_TABS = new Set<Tab>([
   "queue",
   "reading",
   "highlights",
+  "evidence",
   "thesis",
   "paper",
 ]);
@@ -67,6 +68,7 @@ export const TAB_LABELS: Record<Tab, string> = {
   queue: "Triage",
   reading: "Reading List",
   highlights: "Highlights",
+  evidence: "Evidence",
   thesis: "Thesis idea",
   paper: "Paper",
 };

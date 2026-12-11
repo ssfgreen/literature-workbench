@@ -1,3 +1,4 @@
+import { evidenceFacetConfigs, type EvidenceFacetConfig } from "@lit-workbench/core/evidence";
 import type { PaperNode, ReadDepth } from "../types.ts";
 
 export interface ViewerConfig {
@@ -6,6 +7,8 @@ export interface ViewerConfig {
   libraryDiscoveryUrl: string;
   ezproxyPrefix: string;
   defaultProjectTags: string[];
+  /** Evidence Table columns from lit.config.yaml `extraction.facets` (empty: the table explains how to add them). */
+  evidenceFacets: EvidenceFacetConfig[];
 }
 
 export const DEFAULT_VIEWER_CONFIG: ViewerConfig = {
@@ -14,6 +17,7 @@ export const DEFAULT_VIEWER_CONFIG: ViewerConfig = {
   libraryDiscoveryUrl: "",
   ezproxyPrefix: "",
   defaultProjectTags: ["reading", "core"],
+  evidenceFacets: [],
 };
 
 export function normalizeViewerConfig(raw: unknown, base: ViewerConfig = DEFAULT_VIEWER_CONFIG): ViewerConfig {
@@ -45,12 +49,15 @@ export function normalizeViewerConfig(raw: unknown, base: ViewerConfig = DEFAULT
       .filter(Boolean);
   }
 
+  const evidenceFacets = Array.isArray(obj.evidenceFacets) ? evidenceFacetConfigs(obj.evidenceFacets) : [...base.evidenceFacets];
+
   return {
     projectName,
     ownerLabel,
     libraryDiscoveryUrl,
     ezproxyPrefix,
     defaultProjectTags,
+    evidenceFacets,
   };
 }
 

@@ -24,6 +24,7 @@ import { LibraryTable } from "./components/LibraryTable";
 import { PaperInspector } from "./components/PaperInspector";
 import { PaperPage } from "./components/PaperPage";
 import { PrismaView } from "./components/PrismaView";
+import { EvidenceTable } from "./components/EvidenceTable";
 import { QueueTable } from "./components/QueueTable";
 import { ReadingListNotice, ReadingListTable } from "./components/ReadingListTable";
 import { ProjectScopeBar } from "./components/projects/ProjectScopeBar";
@@ -1033,6 +1034,9 @@ export const App: React.FC = () => {
           <button className={`tab-btn ${tab === "highlights" ? "active" : ""}`} onClick={() => setTab("highlights")}>
             Highlights
           </button>
+          <button className={`tab-btn ${tab === "evidence" ? "active" : ""}`} onClick={() => setTab("evidence")}>
+            Evidence
+          </button>
           <button className={`tab-btn ${tab === "thesis" ? "active" : ""}`} onClick={() => setTab("thesis")}>
             Thesis idea
           </button>
@@ -1161,6 +1165,8 @@ export const App: React.FC = () => {
           onSelectPaper={setSelectedId}
           onOpenInGraph={showInGraph}
         />
+      ) : tab === "evidence" ? (
+        <EvidenceTable nodes={libraryNodes} onOpenPage={openPaperPage} />
       ) : tab === "thesis" ? (
         <ThesisIdeaView />
       ) : tab === "paper" ? (

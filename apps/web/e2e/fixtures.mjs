@@ -133,3 +133,18 @@ export const CANDIDATE_PAYLOAD = {
   edges: [],
   missing_abstracts: [],
 };
+
+export const VIEWER_CONFIG = {
+  evidenceFacets: [
+    { key: "design", label: "Study design", path: "study_design", values: ["rct", "survey"] },
+    { key: "minutes", label: "Session length", path: "session_minutes_typical" },
+  ],
+};
+
+export const EVIDENCE = {
+  rows: [
+    { paper_id: "smoke-paper-one", sealed: false, provenance: "agent_draft", quotes_passed: 3, quotes_failed: 1, facets: { study_design: "rct", session_minutes_typical: 40 } },
+    { paper_id: "smoke-paper-two", sealed: false, provenance: "agent_draft", quotes_passed: 0, quotes_failed: 0, facets: { study_design: "survey" } },
+  ],
+  sealed_count: 1,
+};

@@ -4,8 +4,9 @@
 // falling back gracefully to sensible defaults when the database is unconfigured or the row
 // (or table) is absent.
 //
-//   GET -> { ok: true, configured: boolean, config: { projectName, ownerLabel, libraryDiscoveryUrl, ezproxyPrefix, defaultProjectTags } }
+//   GET -> { ok: true, configured: boolean, config: { projectName, ownerLabel, libraryDiscoveryUrl, ezproxyPrefix, defaultProjectTags, evidenceFacets } }
 
+import { evidenceFacetConfigs } from "@lit-workbench/core/dist/evidence.js";
 import { dbConfigured, query } from "../_db.js";
 
 export function defaultConfig() {
@@ -15,6 +16,7 @@ export function defaultConfig() {
     libraryDiscoveryUrl: process.env.LIBRARY_DISCOVERY_URL ?? "",
     ezproxyPrefix: process.env.EZPROXY_PREFIX ?? process.env.UOE_PROXY_PREFIX ?? "",
     defaultProjectTags: ["reading", "core"],
+    evidenceFacets: [],
   };
 }
 
@@ -47,12 +49,15 @@ export function normalizeConfig(raw, base = defaultConfig()) {
       .filter(Boolean);
   }
 
+  const evidenceFacets = Array.isArray(obj.evidenceFacets) ? evidenceFacetConfigs(obj.evidenceFacets) : [...(base.evidenceFacets ?? [])];
+
   return {
     projectName,
     ownerLabel,
     libraryDiscoveryUrl,
     ezproxyPrefix,
     defaultProjectTags,
+    evidenceFacets,
   };
 }
 
