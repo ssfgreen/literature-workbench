@@ -64,6 +64,10 @@ test("evidenceFacetsProblem rejects malformed facet lists with a pointed message
   assert.match(evidenceFacetsProblem([{ key: "a", path: "x..y" }]) ?? "", /dotted path/);
   assert.match(evidenceFacetsProblem([{ key: "a", values: ["ok", 2] }]) ?? "", /values/);
   assert.match(evidenceFacetsProblem([{ key: "a", label: 5 }]) ?? "", /label must be a string/);
+  for (const key of ["title", "year", "constructor", "toString"]) {
+    assert.match(evidenceFacetsProblem([{ key }]) ?? "", /reserved/, key);
+    assert.deepEqual(normalizeEvidenceFacets([{ key }]), [], key);
+  }
 });
 
 test("lit.config.yaml: extraction.facets is validated and pushed to the viewer without anything else", () => {
@@ -132,7 +136,8 @@ test("CSV and Markdown exports carry every column, provenance, and are safe to o
   rows[1].title = 'Beta, "quoted" | piped';
   rows[2].cells.design = ["=HYPERLINK(1)"];
   const csv = evidenceToCsv(rows, schema);
-  const lines = csv.trimEnd().split("\r\n");
+  assert.equal(csv.charCodeAt(0), 0xfeff);
+  const lines = csv.slice(1).trimEnd().split("\r\n");
   assert.equal(lines[0], "paper_id,Title,Year,Study design,Task type,minutes,countries,locus,Provenance");
   assert.equal(lines[1], "p1,Alpha,2020,rct,essay writing,45,UK; DE,planning: manipulated,agent_draft (deep-read)");
   assert.match(lines[2], /^p2,"Beta, ""quoted"" \| piped",2023,case_study,/);
@@ -145,4 +150,32 @@ test("CSV and Markdown exports carry every column, provenance, and are safe to o
   assert.equal(mdLines[1], "| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
   assert.match(mdLines[3], /Beta, "quoted" \\\| piped/);
   assert.match(md, /unreviewed agent draft/);
+});
+
+test("review fixes: numbers stay numbers in CSV, (none) is never a value, mixed columns sort consistently", () => {
+  const facets = normalizeEvidenceFacets([{ key: "effect" }, { key: "setting" }]);
+  const mk = (id: string, effect: unknown, setting?: unknown) =>
+    buildEvidenceRow({ id, title: id, year: 2020 }, { status: "unsealed", facets: { effect, setting } }, facets);
+  const csv = evidenceToCsv([mk("a", -0.42), mk("b", "-cmd"), mk("c", "+1e3")], facets);
+  assert.match(csv, /\r\na,a,2020,-0\.42,,/);
+  assert.match(csv, /\r\nb,b,2020,'-cmd,,/);
+  assert.match(csv, /\r\nc,c,2020,\+1e3,,/);
+
+  const rows = [mk("p", 1, "(none)"), mk("q", 2)];
+  assert.deepEqual(rows[0].cells.setting, []);
+  assert.deepEqual(facetValueCounts(rows, facets[1]), [{ value: NO_VALUE, count: 2, allowed: true }]);
+
+  const mixed = [mk("r1", "n/a"), mk("r2", 10), mk("r3", 9), mk("r4", "abc"), mk("r5", null)];
+  const order = (asc: boolean) => sortEvidenceRows(mixed, "effect", asc).map((r) => r.paperId);
+  assert.deepEqual(order(true), ["r3", "r2", "r4", "r1", "r5"]);
+  assert.deepEqual(order(false), ["r1", "r4", "r2", "r3", "r5"]);
+  for (const perm of [[...mixed].reverse(), [mixed[2], mixed[0], mixed[4], mixed[1], mixed[3]]]) {
+    assert.deepEqual(sortEvidenceRows(perm, "effect", true).map((r) => r.paperId), order(true));
+  }
+
+  // A filter on a facet no longer in the schema is ignored when the schema is given.
+  assert.equal(filterEvidenceRows(rows, { gone: ["x"] }, facets).length, 2);
+  assert.equal(filterEvidenceRows(rows, { constructor: ["x"] } as never, facets).length, 2);
+  // Path segments that every object inherits are not values.
+  assert.deepEqual(facetValues({}, { path: ["constructor"] }), []);
 });

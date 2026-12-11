@@ -84,7 +84,7 @@ function parseFacets(raw) {
 export async function evidenceRows(queryFn, { reveal = false } = {}) {
   const rows = await queryFn(
     `SELECT paper_id, unsealed_at, quotes_passed, quotes_failed,
-            CASE WHEN ${reveal ? "" : "unsealed_at IS NOT NULL AND "}json_valid(body)
+            CASE WHEN ${reveal ? "" : "COALESCE(unsealed_at, '') <> '' AND "}json_valid(body)
                  THEN json_extract(body, '$.facets') END AS facets
      FROM sealed_artifacts WHERE kind = 'extraction' ORDER BY paper_id`
   );

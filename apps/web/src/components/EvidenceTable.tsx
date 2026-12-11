@@ -36,6 +36,9 @@ function download(text: string, type: string, name: string) {
   URL.revokeObjectURL(url);
 }
 
+/** The values chosen for a facet (own keys only: the filter is a plain object). */
+const chosenFor = (filter: EvidenceFilter, key: string): string[] => (Object.hasOwn(filter, key) ? filter[key] : []);
+
 const note: React.CSSProperties = { fontSize: 12, color: "var(--ink-faint)", margin: "4px 0 12px", maxWidth: 820 };
 
 export const EvidenceTable: React.FC<Props> = ({ nodes, onOpenPage }) => {
@@ -80,12 +83,12 @@ export const EvidenceTable: React.FC<Props> = ({ nodes, onOpenPage }) => {
     if (!q) return allRows;
     return allRows.filter((r) => r.title.toLowerCase().includes(q) || Object.values(r.cells).some((vs) => vs.some((v) => v.toLowerCase().includes(q))));
   }, [allRows, search]);
-  const shown = useMemo(() => sortEvidenceRows(filterEvidenceRows(searched, filter), sort.key, sort.asc), [searched, filter, sort]);
-  const activeFilters = Object.values(filter).reduce((n, vs) => n + vs.length, 0);
+  const shown = useMemo(() => sortEvidenceRows(filterEvidenceRows(searched, filter, schema), sort.key, sort.asc), [searched, filter, schema, sort]);
+  const activeFilters = schema.reduce((n, f) => n + chosenFor(filter, f.key).length, 0);
 
   const toggleValue = (key: string, value: string) =>
     setFilter((f) => {
-      const cur = f[key] ?? [];
+      const cur = chosenFor(f, key);
       return { ...f, [key]: cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value] };
     });
   const sortBy = (key: string) => setSort((s) => (s.key === key ? { key, asc: !s.asc } : { key, asc: key !== "year" }));
@@ -160,8 +163,11 @@ export const EvidenceTable: React.FC<Props> = ({ nodes, onOpenPage }) => {
 
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 12 }} aria-label="Facet filters">
             {schema.map((f) => {
+              const chosen = chosenFor(filter, f.key);
               const counts = facetValueCounts(searched, f);
-              if (!counts.length || counts.length > 30) return null;
+              // A chosen value stays visible (count 0) even when the search hides every row that has it.
+              for (const value of chosen) if (!counts.some((c) => c.value === value)) counts.push({ value, count: 0, allowed: true });
+              if (!counts.length || (counts.length > 30 && !chosen.length)) return null;
               return (
                 <fieldset key={f.key} style={{ border: "1px solid var(--border)", borderRadius: 6, padding: "4px 8px", margin: 0 }}>
                   <legend style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-muted)" }} title={f.description}>
@@ -171,7 +177,7 @@ export const EvidenceTable: React.FC<Props> = ({ nodes, onOpenPage }) => {
                     {counts.map((c) => (
                       <button
                         key={c.value}
-                        className={`pill ${(filter[f.key] ?? []).includes(c.value) ? "active" : ""}`}
+                        className={`pill ${chosen.includes(c.value) ? "active" : ""}`}
                         style={{ fontSize: 11, padding: "1px 7px", fontStyle: c.value === NO_VALUE ? "italic" : undefined }}
                         onClick={() => toggleValue(f.key, c.value)}
                         title={c.allowed ? undefined : "Not one of the values lit.config.yaml lists for this facet"}

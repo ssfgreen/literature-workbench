@@ -35,6 +35,9 @@ export interface EvidenceFacet {
 export const FACET_KEY_PATTERN = /^[A-Za-z][\w-]{0,63}$/;
 const PATH_PATTERN = /^[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*$/;
 export const MAX_EVIDENCE_FACETS = 40;
+/** Keys a facet may not take: the table's own columns, and names every JavaScript object already has. */
+const RESERVED_KEYS = new Set(["title", "year", "paper_id", ...Object.getOwnPropertyNames(Object.prototype)]);
+const keyOk = (k: unknown): k is string => typeof k === "string" && FACET_KEY_PATTERN.test(k) && !RESERVED_KEYS.has(k);
 
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
@@ -53,6 +56,7 @@ export function evidenceFacetsProblem(raw: unknown, ctx = "extraction.facets"): 
     if (typeof f.key !== "string" || !FACET_KEY_PATTERN.test(f.key)) {
       return `${at}.key must start with a letter and use only letters, digits, _ and - (at most 64 characters)`;
     }
+    if (RESERVED_KEYS.has(f.key)) return `${at}.key "${f.key}" is reserved; choose another key (path can still point at "${f.key}")`;
     if (seen.has(f.key)) return `${at}.key "${f.key}" is defined twice`;
     seen.add(f.key);
     for (const k of ["label", "description"]) {
@@ -80,7 +84,7 @@ export function normalizeEvidenceFacets(raw: unknown): EvidenceFacet[] {
   const seen = new Set<string>();
   for (const f of raw) {
     if (out.length >= MAX_EVIDENCE_FACETS) break;
-    if (!isObject(f) || typeof f.key !== "string" || !FACET_KEY_PATTERN.test(f.key) || seen.has(f.key)) continue;
+    if (!isObject(f) || !keyOk(f.key) || seen.has(f.key)) continue;
     seen.add(f.key);
     const path = typeof f.path === "string" && PATH_PATTERN.test(f.path) ? f.path.split(".") : [f.key];
     const facet: EvidenceFacet = {
@@ -112,7 +116,8 @@ export function evidenceFacetConfigs(raw: unknown): EvidenceFacetConfig[] {
 /** Turn one value found in an extraction into the text values of a cell. */
 function cellValues(v: unknown): string[] {
   if (v === null || v === undefined) return [];
-  if (typeof v === "string") return v.trim() ? [v.trim()] : [];
+  // "(none)" is how the table writes an empty cell, so a literal "(none)" counts as empty too.
+  if (typeof v === "string") return v.trim() && v.trim() !== NO_VALUE ? [v.trim()] : [];
   if (typeof v === "number") return Number.isFinite(v) ? [String(v)] : [];
   if (typeof v === "boolean") return [v ? "yes" : "no"];
   if (Array.isArray(v)) return [...new Set(v.flatMap(cellValues))];
@@ -131,7 +136,7 @@ function cellValues(v: unknown): string[] {
 export function facetValues(facets: unknown, facet: Pick<EvidenceFacet, "path">): string[] {
   let cur: unknown = facets;
   for (const part of facet.path) {
-    if (!isObject(cur)) return [];
+    if (!isObject(cur) || !Object.hasOwn(cur, part)) return [];
     cur = cur[part];
   }
   return cellValues(cur);
@@ -176,12 +181,14 @@ export type EvidenceFilter = Record<string, string[]>;
 /** The value a filter uses for an empty cell. */
 export const NO_VALUE = "(none)";
 
-export function filterEvidenceRows(rows: EvidenceRow[], filter: EvidenceFilter): EvidenceRow[] {
-  const active = Object.entries(filter).filter(([, vs]) => vs.length > 0);
+export function filterEvidenceRows(rows: EvidenceRow[], filter: EvidenceFilter, schema?: EvidenceFacet[]): EvidenceRow[] {
+  // A filter on a facet that is no longer defined is ignored rather than hiding every row.
+  const known = schema ? new Set(schema.map((f) => f.key)) : null;
+  const active = Object.entries(filter).filter(([key, vs]) => Array.isArray(vs) && vs.length > 0 && (!known || known.has(key)));
   if (!active.length) return rows;
   return rows.filter((r) =>
     active.every(([key, chosen]) => {
-      const cell = r.cells[key] ?? [];
+      const cell = Object.hasOwn(r.cells, key) ? r.cells[key] : [];
       return cell.length ? cell.some((v) => chosen.includes(v)) : chosen.includes(NO_VALUE);
     })
   );
@@ -209,17 +216,23 @@ export type EvidenceSortKey = "title" | "year" | string;
 /** Sort by title, year or a facet column. Empty cells always go last; numbers compare as numbers. */
 export function sortEvidenceRows(rows: EvidenceRow[], key: EvidenceSortKey, asc = true): EvidenceRow[] {
   const dir = asc ? 1 : -1;
-  const text = (r: EvidenceRow): string | null =>
-    key === "title" ? r.title : key === "year" ? (r.year === null ? null : String(r.year)) : (r.cells[key] ?? []).join("; ") || null;
-  return [...rows].sort((a, b) => {
-    const ta = text(a);
-    const tb = text(b);
-    if (ta === null || tb === null) return ta === tb ? a.title.localeCompare(b.title) : ta === null ? 1 : -1;
-    const na = Number(ta);
-    const nb = Number(tb);
-    const cmp = Number.isFinite(na) && Number.isFinite(nb) && ta.trim() !== "" && tb.trim() !== "" ? na - nb : ta.localeCompare(tb, undefined, { sensitivity: "base" });
-    return cmp !== 0 ? cmp * dir : a.title.localeCompare(b.title);
+  const builtIn = key === "title" || key === "year";
+  // Each cell becomes [group, number, text]: numbers (group 0) before text (group 1), empty (group 2) last.
+  const sortKey = (r: EvidenceRow): [number, number, string] => {
+    const t = key === "title" ? r.title : key === "year" ? (r.year === null ? "" : String(r.year)) : (builtIn || !Object.hasOwn(r.cells, key) ? [] : r.cells[key]).join("; ");
+    if (!t.trim()) return [2, 0, ""];
+    const n = Number(t);
+    return Number.isFinite(n) ? [0, n, t] : [1, 0, t];
+  };
+  const keyed = rows.map((r) => ({ r, k: sortKey(r) }));
+  keyed.sort((a, b) => {
+    const [ga, na, ta] = a.k;
+    const [gb, nb, tb] = b.k;
+    if (ga !== gb) return ga === 2 || gb === 2 ? ga - gb : (ga - gb) * dir;
+    const cmp = ga === 0 ? na - nb : ga === 1 ? ta.localeCompare(tb, undefined, { sensitivity: "base" }) : 0;
+    return cmp !== 0 ? cmp * dir : a.r.title.localeCompare(b.r.title);
   });
+  return keyed.map((x) => x.r);
 }
 
 const STATUS_TEXT: Record<EvidenceStatus, string> = {
@@ -239,15 +252,18 @@ function exportColumns(schema: EvidenceFacet[]): Array<{ label: string; value: (
 
 const csvField = (s: string): string => {
   // A leading =, +, - or @ would run as a formula when the file is opened in a spreadsheet.
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  // A plain number such as -0.42 stays a number.
+  const plainNumber = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s);
+  const safe = !plainNumber && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
+/** CSV with a byte-order mark, so Excel reads it as UTF-8. */
 export function evidenceToCsv(rows: EvidenceRow[], schema: EvidenceFacet[]): string {
   const cols = exportColumns(schema);
   const lines = [cols.map((c) => csvField(c.label)).join(",")];
   for (const r of rows) lines.push(cols.map((c) => csvField(c.value(r))).join(","));
-  return lines.join("\r\n") + "\r\n";
+  return "\uFEFF" + lines.join("\r\n") + "\r\n";
 }
 
 const mdCell = (s: string): string => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
