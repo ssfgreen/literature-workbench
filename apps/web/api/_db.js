@@ -5,7 +5,7 @@
 // the environment: TURSO_DATABASE_URL (libsql://... or https://...) and TURSO_AUTH_TOKEN.
 // Every statement must be parameterised: pass values through `args`, never build them into the SQL.
 
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { createClient } from "@libsql/client/web";
 
 let client = null;
@@ -60,13 +60,50 @@ function constantTimeEqual(a, b) {
   return timingSafeEqual(ha, hb);
 }
 
+/** Name of the HttpOnly cookie that remembers a correct sync passcode for this browser. */
+export const SYNC_COOKIE = "lit_sync_auth";
+const SYNC_COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days, like the viewer's own session
+
+/** The cookie holds a token derived from the passcode, so changing SYNC_PASSCODE signs every browser out. */
+export function syncSessionToken(passcode) {
+  return createHmac("sha256", String(passcode)).update("lit-sync-session-v1").digest("hex");
+}
+
+function readCookie(req, name) {
+  const raw = req?.headers?.cookie;
+  const header = Array.isArray(raw) ? raw.join(";") : typeof raw === "string" ? raw : "";
+  for (const part of header.split(";")) {
+    const i = part.indexOf("=");
+    if (i > -1 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return "";
+}
+
+function rememberPasscode(req, res, token) {
+  if (typeof res?.setHeader !== "function") return;
+  const proto = req?.headers?.["x-forwarded-proto"];
+  const secure = (Array.isArray(proto) ? proto[0] : proto) === "https" ? "; Secure" : "";
+  const cookie = `${SYNC_COOKIE}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${SYNC_COOKIE_MAX_AGE}${secure}`;
+  const existing = typeof res.getHeader === "function" ? res.getHeader("Set-Cookie") : undefined;
+  const list = existing === undefined ? [] : Array.isArray(existing) ? existing : [String(existing)];
+  res.setHeader("Set-Cookie", [...list, cookie]);
+}
+
 /**
  * The passcode gate shared by every write endpoint. Returns true when the request may write;
  * otherwise it has already answered 401 with `passcodeRequired` so the viewer can prompt.
+ *
+ * A browser proves it knows the passcode once: a correct `x-sync-passcode` header (or body
+ * `passcode`) is answered with an HttpOnly `lit_sync_auth` cookie, and later writes are let
+ * through on that cookie alone. The viewer therefore never keeps the passcode in localStorage.
+ * Scripts can still send the header on every call.
  */
 export function passcodeOk(req, res, what) {
   const required = process.env.SYNC_PASSCODE;
   if (!required) return true;
+  const token = syncSessionToken(required);
+  const cookie = readCookie(req, SYNC_COOKIE);
+  if (cookie && constantTimeEqual(cookie, token)) return true;
   let body = {};
   try {
     body = parseBody(req);
@@ -79,5 +116,6 @@ export function passcodeOk(req, res, what) {
     res.status(401).json({ ok: false, passcodeRequired: true, error: `Passcode required to ${what}.` });
     return false;
   }
+  rememberPasscode(req, res, token);
   return true;
 }

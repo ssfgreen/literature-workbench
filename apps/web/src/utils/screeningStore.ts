@@ -1,7 +1,7 @@
 import type { ScreeningChoice } from "../types";
 import { timeoutSignal } from "./timeoutSignal";
 import { classifyGet, describeFailure } from "./storeStatus";
-import { getSavedSyncPasscode, saveSyncPasscode } from "./zoteroResync";
+import { syncPasscodeHeaders } from "./syncAuth";
 
 // Client for /api/screening: screening decisions are saved to the database, so they persist across
 // browsers and devices. Where the endpoint does not exist (local dev, static preview, a deployment
@@ -61,14 +61,12 @@ export async function loadScreeningDecisions(): Promise<ScreeningRemote> {
 }
 
 async function post(body: Record<string, unknown>, passcodeOverride?: string): Promise<{ status: number; data: Record<string, unknown> | null }> {
-  const passcode = passcodeOverride ?? getSavedSyncPasscode();
   const res = await fetch("/api/screening", {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...(passcode ? { "x-sync-passcode": passcode } : {}) },
+    headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcodeOverride) },
     body: JSON.stringify(body),
   });
   const data = await readJson(res);
-  if (res.ok && passcodeOverride) saveSyncPasscode(passcodeOverride);
   return { status: res.status, data };
 }
 

@@ -12,11 +12,12 @@
     "preview": "vite preview",
     "pretest": "npm run build:core",
     "test": "node --no-warnings --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "node --no-warnings --test e2e/*.test.mjs"
   },
   "dependencies": {
-    "@lit-workbench/core": "0.1.0",
     "@libsql/client": "^0.18.0",
+    "@lit-workbench/core": "0.1.0",
     "@tiptap/extension-mathematics": "^3.35.2",
     "@tiptap/extension-subscript": "^3.35.2",
     "@tiptap/extension-superscript": "^3.35.2",
@@ -36,6 +37,7 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "playwright": "^1.63.0",
     "typescript": "^5.7.3",
     "vite": "^6.0.7"
   }

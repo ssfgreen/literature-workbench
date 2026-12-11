@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { timeoutSignal } from "./timeoutSignal.ts";
 import { classifyGet, describeFailure } from "./storeStatus.ts";
-import { getSavedSyncPasscode, saveSyncPasscode } from "./zoteroResync.ts";
+import { syncPasscodeHeaders } from "./syncAuth.ts";
 import type { AbstractHighlight } from "./abstractHighlights.ts";
 import { COLOUR_CLASSES, type ColourClass } from "@lit-workbench/core/highlights";
 
@@ -207,10 +207,9 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
           let data: Record<string, unknown> | null = null;
           let failure: string | undefined;
           try {
-            const code = passcode ?? getSavedSyncPasscode();
             const res = await fetch("/api/abstract-highlights", {
               method: "POST",
-              headers: { "Content-Type": "application/json", ...(code ? { "x-sync-passcode": code } : {}) },
+              headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcode) },
               body: JSON.stringify(requestFor(batch)),
               signal: timeoutSignal(20000),
             });
@@ -243,7 +242,6 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
             setError(`Highlights not saved: ${failure}`);
             break;
           }
-          if (passcode) saveSyncPasscode(passcode);
           passcode = undefined;
           confirmedRef.current = cleanRows(data?.rows);
           needPasscodeRef.current = false;

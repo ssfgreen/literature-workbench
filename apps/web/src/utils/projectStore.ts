@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { timeoutSignal } from "./timeoutSignal.ts";
 import { classifyGet, describeFailure } from "./storeStatus.ts";
-import { getSavedSyncPasscode, saveSyncPasscode } from "./zoteroResync.ts";
+import { syncPasscodeHeaders } from "./syncAuth.ts";
 
 // Client state for the owner's own notes, reading status and priority override on the works of a project.
 // The rows live in the database behind /api/projects (table project_entry_state), so they are the
@@ -377,17 +377,15 @@ export async function postProjectState(
   keepalive = false
 ): Promise<{ ok: boolean; passcodeRequired?: boolean; rows?: ProjectEntryState[]; conflicts?: string[]; error?: string }> {
   try {
-    const passcode = passcodeOverride ?? getSavedSyncPasscode();
     const res = await fetch(ENDPOINT, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...(passcode ? { "x-sync-passcode": passcode } : {}) },
+      headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcodeOverride) },
       body: JSON.stringify({ project: projectId, ...body }),
       ...(keepalive ? { keepalive: true } : {}),
     });
     const data = await readJson(res);
     if (res.status === 401) return { ok: false, passcodeRequired: true, error: "Passcode needed to save your notes." };
     if (!res.ok || !data) return { ok: false, error: String(data?.error ?? `Save failed (HTTP ${res.status})`) };
-    if (passcodeOverride) saveSyncPasscode(passcodeOverride);
     const conflicts = Array.isArray(data.conflicts) ? data.conflicts.filter((c): c is string => typeof c === "string") : [];
     return { ok: true, rows: cleanRows(data.rows), conflicts };
   } catch (err) {

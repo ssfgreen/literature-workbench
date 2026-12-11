@@ -8,7 +8,7 @@ import { THESIS_IDEA_SEED } from "../../api/_thesisIdeaSeed.js";
 import { parseBlocks, type Block, type Inline } from "../utils/miniMarkdown";
 import { classifyGet, describeFailure } from "../utils/storeStatus";
 import { timeoutSignal } from "../utils/timeoutSignal";
-import { getSavedSyncPasscode, saveSyncPasscode } from "../utils/zoteroResync";
+import { syncPasscodeHeaders } from "../utils/syncAuth";
 
 const LOCAL_KEY = "lit_thesis_idea_v1";
 
@@ -207,10 +207,9 @@ export const ThesisIdeaView: React.FC = () => {
       setSaving(true);
       setSaveError(undefined);
       try {
-        const code = passcodeOverride ?? getSavedSyncPasscode();
         const res = await fetch("/api/thesis-idea", {
           method: "POST",
-          headers: { "Content-Type": "application/json", ...(code ? { "x-sync-passcode": code } : {}) },
+          headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcodeOverride) },
           body: JSON.stringify({ text, base_version: baseVersion }),
         });
         const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -231,7 +230,6 @@ export const ThesisIdeaView: React.FC = () => {
           setSaveError(String(data?.error ?? `Save failed (HTTP ${res.status})`));
           return;
         }
-        if (passcodeOverride) saveSyncPasscode(passcodeOverride);
         setNeedPasscode(false);
         setDoc(toDoc(data));
         setEditing(false);

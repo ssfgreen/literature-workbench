@@ -2,7 +2,8 @@
 // (Title token checks moved with the matcher to packages/core/test/core.test.ts.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dbConfigured, parseBody, passcodeOk } from "../api/_db.js";
+import { SYNC_COOKIE, dbConfigured, parseBody, passcodeOk, syncSessionToken } from "../api/_db.js";
+import { LEGACY_PASSCODE_STORAGE_KEY, forgetLegacySyncPasscode, syncPasscodeHeaders } from "../src/utils/syncAuth.ts";
 import middleware from "../middleware.js";
 
 function mockRes() {
@@ -66,6 +67,69 @@ test("passcodeOk validates header and stringified body passcodes", () => {
   }
 });
 
+function headerRes() {
+  const base = mockRes();
+  const headers: Record<string, unknown> = {};
+  const res = Object.assign(base.res, {
+    setHeader(name: string, value: unknown) {
+      headers[name.toLowerCase()] = value;
+    },
+    getHeader(name: string) {
+      return headers[name.toLowerCase()];
+    },
+  });
+  return { res, headers, result: base.result };
+}
+
+test("passcodeOk remembers a correct passcode as an HttpOnly cookie and accepts that cookie alone", () => {
+  const saved = process.env.SYNC_PASSCODE;
+  process.env.SYNC_PASSCODE = "super-secret-passcode";
+  try {
+    const first = headerRes();
+    const req = { headers: { "x-sync-passcode": "super-secret-passcode", "x-forwarded-proto": "https" }, body: {} };
+    assert.equal(passcodeOk(req, first.res, "write"), true);
+    const cookies = first.headers["set-cookie"] as string[];
+    assert.equal(cookies.length, 1);
+    const token = syncSessionToken("super-secret-passcode");
+    assert.equal(cookies[0].startsWith(`${SYNC_COOKIE}=${token};`), true);
+    assert.match(cookies[0], /HttpOnly/);
+    assert.match(cookies[0], /SameSite=Strict/);
+    assert.match(cookies[0], /Path=\/api/);
+    assert.match(cookies[0], /Secure/);
+    assert.equal(cookies[0].includes("super-secret-passcode"), false);
+
+    const later = headerRes();
+    assert.equal(passcodeOk({ headers: { cookie: `other=1; ${SYNC_COOKIE}=${token}` }, body: {} }, later.res, "write"), true);
+    assert.equal(later.headers["set-cookie"], undefined);
+
+    const forged = headerRes();
+    assert.equal(passcodeOk({ headers: { cookie: `${SYNC_COOKIE}=not-the-token` }, body: {} }, forged.res, "write"), false);
+    assert.equal(forged.result().statusCode, 401);
+
+    process.env.SYNC_PASSCODE = "rotated-passcode";
+    const rotated = headerRes();
+    assert.equal(passcodeOk({ headers: { cookie: `${SYNC_COOKIE}=${token}` }, body: {} }, rotated.res, "write"), false);
+  } finally {
+    if (saved === undefined) delete process.env.SYNC_PASSCODE;
+    else process.env.SYNC_PASSCODE = saved;
+  }
+});
+
+test("the viewer sends the passcode only when just typed and forgets the legacy plain-text copy", () => {
+  assert.deepEqual(syncPasscodeHeaders(), {});
+  assert.deepEqual(syncPasscodeHeaders(""), {});
+  assert.deepEqual(syncPasscodeHeaders("abc"), { "x-sync-passcode": "abc" });
+  const removed: string[] = [];
+  forgetLegacySyncPasscode({ removeItem: (key: string) => void removed.push(key) });
+  assert.deepEqual(removed, [LEGACY_PASSCODE_STORAGE_KEY]);
+  forgetLegacySyncPasscode({
+    removeItem: () => {
+      throw new Error("blocked");
+    },
+  });
+  forgetLegacySyncPasscode(undefined);
+});
+
 test("/__logout serves confirmation form on GET without clearing cookie, and clears cookie + 303 on POST", async () => {
   const savedPassword = process.env.VIEWER_PASSWORD;
   process.env.VIEWER_PASSWORD = "test-viewer-password";
@@ -91,6 +155,7 @@ test("/__logout serves confirmation form on GET without clearing cookie, and cle
     assert.match(setCookie, /HttpOnly/);
     assert.match(setCookie, /SameSite=Lax/);
     assert.match(setCookie, /Secure/);
+    assert.match(setCookie, /lit_sync_auth=; Path=\/api; HttpOnly; SameSite=Strict; Max-Age=0/);
   } finally {
     if (savedPassword === undefined) delete process.env.VIEWER_PASSWORD;
     else process.env.VIEWER_PASSWORD = savedPassword;

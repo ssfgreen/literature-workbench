@@ -1,0 +1,120 @@
+// Browser smoke test for the viewer: progressive load, switching tabs, a screening decision and the
+// paper page, against the built app (vite preview) with every /api route answered from fixtures.
+//
+//   npm run build && npm -w apps/web run test:e2e
+//
+// Needs a Chromium for Playwright (`npx playwright install chromium` once, or PLAYWRIGHT_BROWSERS_PATH).
+import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { test, before, after } from "node:test";
+import { chromium } from "playwright";
+import { CANDIDATE_PAYLOAD, CORE_PAYLOAD, RUN_HITS } from "./fixtures.mjs";
+
+const PORT = Number(process.env.SMOKE_PORT || 4317);
+const BASE = `http://localhost:${PORT}`;
+const webDir = fileURLToPath(new URL("..", import.meta.url));
+
+let server;
+let browser;
+
+async function waitForServer(url, ms = 20000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`vite preview did not start on ${url}`);
+}
+
+before(async () => {
+  server = spawn("npx", ["vite", "preview", "--port", String(PORT), "--strictPort"], { cwd: webDir, stdio: "ignore" });
+  await waitForServer(BASE);
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  server?.kill();
+});
+
+/** A page whose /api calls are answered from the fixtures; records writes and uncaught errors. */
+async function openPage() {
+  const page = await browser.newPage();
+  const errors = [];
+  const writes = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  // An older build left the passcode here in plain text; the viewer must remove it on start-up.
+  await page.addInitScript(() => localStorage.setItem("lit_sync_passcode_v1", "left-by-an-old-build"));
+  await page.route("**/api/**", async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (req.method() !== "GET") writes.push({ path: url.pathname, body: req.postDataJSON(), headers: req.headers() });
+    switch (url.pathname) {
+      case "/api/graph":
+        return json(url.searchParams.get("tier") === "candidates" ? CANDIDATE_PAYLOAD : CORE_PAYLOAD);
+      case "/api/search-run-hits":
+        return json({ ok: true, hits: RUN_HITS[url.searchParams.get("run_id")] ?? [] });
+      case "/api/screening":
+        if (req.method() === "GET") return json({ ok: true, decisions: {} });
+        return json({
+          ok: true,
+          decisions: Object.fromEntries((req.postDataJSON()?.decisions ?? []).map((d) => [d.id, { decision: d.decision }])),
+        });
+      default:
+        // Everything else behaves as on a deployment without that feature configured.
+        return json({ ok: false, error: "Not configured in the smoke test." }, 503);
+    }
+  });
+  return { page, errors, writes };
+}
+
+test("loads progressively, switches tabs, saves a screening decision and opens a paper page", async () => {
+  const { page, errors, writes } = await openPage();
+  const tab = (label) => page.locator(".tabs .tab-btn", { hasText: label }).first();
+
+  await page.goto(`${BASE}/?tab=library`);
+  await page.getByText("Smoke Test Paper One").first().waitFor();
+  // The candidate tier arrives in the background and fills the Screening tab's count.
+  await tab(/^Screening \(1\)$/).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("lit_sync_passcode_v1")), null);
+
+  await tab(/^Graph$/).click();
+  await page.locator("svg").first().waitFor();
+
+  // Searches: the run log, a run's hits (fetched when expanded), then the other sections.
+  await tab(/^Searches$/).click();
+  await page.getByText("R-SMOKE-1").first().click();
+  await page.getByText("Off Topic Record").waitFor();
+  await page.getByText("Smoke Candidate One").first().waitFor();
+  await page.locator(".prisma-nav-btn", { hasText: "Coverage" }).click();
+  await page.getByText("Synthetic lens").waitFor();
+  await page.locator(".prisma-nav-btn", { hasText: "Pipeline" }).click();
+  await page.getByText("Identified", { exact: true }).waitFor();
+
+  // Screening: include the candidate and see the decision posted, without a stored passcode.
+  await tab(/^Screening \(1\)$/).click();
+  await page.getByText("Smoke Candidate One").first().waitFor();
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/screening") && r.request().method() === "POST", { timeout: 15000 });
+  await page.getByRole("button", { name: "Include", exact: true }).first().click();
+  await saved;
+  const post = writes.find((w) => w.path === "/api/screening");
+  assert.ok(post, "a screening decision was posted");
+  assert.deepEqual(
+    post.body.decisions.map((d) => [d.id, d.decision]),
+    [["cand-smoke-one", "include"]]
+  );
+  assert.equal(post.headers["x-sync-passcode"], undefined);
+
+  // The paper page, opened straight from its URL.
+  await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one`);
+  await page.getByText("An abstract for Smoke Test Paper One.").first().waitFor();
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
