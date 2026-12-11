@@ -1,7 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as d3 from "d3";
 import { agentScreenOf, relevanceOf, stageOf, type GraphEdge, type PaperNode } from "../types";
-import { focusSetsOf, graphIndexOf } from "../utils/graphIndex";
+import {
+  DEFAULT_CITATION_LAYERS,
+  citationLayerCounts,
+  focusSetsOf,
+  graphIndexOf,
+  visibleFocusOf,
+  type CitationLayers,
+} from "../utils/graphIndex";
 import { computeLayout, type LaidOutNode, type SizeBy } from "./graph/layout";
 import { ScoreStrip } from "./AgentScore";
 import {
@@ -49,6 +56,19 @@ declare global {
 }
 
 const HOVER_EDGE_CAP = 150;
+const LAYERS_KEY = "lit_graph_citation_layers_v1";
+
+const loadLayers = (): CitationLayers => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAYERS_KEY) || "null");
+    if (raw && typeof raw.direct === "boolean" && typeof raw.followOn === "boolean") {
+      return { direct: raw.direct, followOn: raw.followOn };
+    }
+  } catch {
+    // Unreadable storage: fall back to the default.
+  }
+  return DEFAULT_CITATION_LAYERS;
+};
 const LABEL_BUDGET = 70;
 const LABEL_BUDGET_NARROW = 28;
 const SETTLE_MS = 120;
@@ -60,6 +80,17 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
   const [size, setSize] = useState({ width: 960, height: 640 });
   const [hovered, setHovered] = useState<{ node: LaidOutNode; x: number; y: number } | null>(null);
   const [edgeMode, setEdgeMode] = useState<EdgeMode>("auto");
+  const [layers, setLayers] = useState<CitationLayers>(loadLayers);
+  const toggleLayer = (key: keyof CitationLayers) =>
+    setLayers((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(LAYERS_KEY, JSON.stringify(next));
+      } catch {
+        // Private mode or full storage: the choice lasts for this visit only.
+      }
+      return next;
+    });
 
   useEffect(() => {
     const el = containerRef.current;
@@ -86,11 +117,14 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
     }
     return out;
   }, [layout, edges]);
-  const focus = useMemo(() => focusSetsOf(index, edges, selectedId), [index, edges, selectedId]);
+  const fullFocus = useMemo(() => focusSetsOf(index, edges, selectedId), [index, edges, selectedId]);
+  const directFocus = useMemo(() => focusSetsOf(index, edges, selectedId, 1), [index, edges, selectedId]);
+  const layerCounts = useMemo(() => citationLayerCounts(directFocus, fullFocus), [directFocus, fullFocus]);
+  const focus = useMemo(() => visibleFocusOf(directFocus, fullFocus, layers), [directFocus, fullFocus, layers]);
 
   const focusEdges = useMemo(() => {
-    if (!selectedId) return [];
-    const { ancestors: anc, descendants: desc } = focus;
+    if (!selectedId || (!layers.direct && !layers.followOn)) return [];
+    const { ancestors: anc, descendants: desc } = fullFocus;
     const touching: FocusEdge[] = [];
     const strong: FocusEdge[] = [];
     const weak: FocusEdge[] = [];
@@ -101,14 +135,15 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
       const isDesc = (t === selectedId || desc.has(t)) && desc.has(s);
       const touches = s === selectedId || t === selectedId;
       if (!isAnc && !isDesc && !touches) continue;
+      if (touches ? !layers.direct : !layers.followOn) continue;
       const color = isAnc ? "#059669" : isDesc ? "#2563eb" : "#a8a29e";
       if (touches) touching.push({ ...e, color, width: 1.7, alpha: 0.85 });
       else (e.src.stage >= 3 && e.tgt.stage >= 3 ? strong : weak).push({ ...e, color, width: 1, alpha: 0.5 });
     }
     const hop = strong.concat(weak).slice(0, FOCUS_EDGE_BUDGET);
-    // Second hop edges first, so the direct ones sit on top.
+    // Follow-on edges first, so the direct ones sit on top.
     return hop.concat(touching);
-  }, [citeEdges, selectedId, focus]);
+  }, [citeEdges, selectedId, fullFocus, layers]);
 
   const hoverId = hovered && hovered.node.id !== selectedId ? hovered.node.id : null;
   const hoverEdges = useMemo(() => {
@@ -326,6 +361,8 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
           overlaps,
           outsideLane,
           edgeMode,
+          direct: String(layers.direct),
+          followOn: String(layers.followOn),
         };
       },
       screenPos: (id) => {
@@ -346,7 +383,7 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
     return () => {
       if (window.__ancestryGraph === api) delete window.__ancestryGraph;
     };
-  }, [layout, citeEdges, focusEdges, edgeMode]);
+  }, [layout, citeEdges, focusEdges, edgeMode, layers]);
 
   const hn = hovered?.node.node;
   return (
@@ -386,6 +423,27 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
               Show all
             </button>
           </>
+        )}
+        {selectedId && layout.byId.has(selectedId) && (
+          <span className="graph-layers" role="group" aria-label="Citations of the selected work">
+            <span>Show:</span>
+            <button
+              className={`pill ${layers.direct ? "active" : ""}`}
+              aria-pressed={layers.direct}
+              onClick={() => toggleLayer("direct")}
+              title="Works the selected work cites, and works that cite it"
+            >
+              Direct ({layerCounts.direct.toLocaleString()})
+            </button>
+            <button
+              className={`pill ${layers.followOn ? "active" : ""}`}
+              aria-pressed={layers.followOn}
+              onClick={() => toggleLayer("followOn")}
+              title="One hop further: what the cited works cite, and what cites the citing works"
+            >
+              Follow-on ({layerCounts.followOn.toLocaleString()})
+            </button>
+          </span>
         )}
       </div>
 

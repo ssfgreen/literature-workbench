@@ -65,3 +65,33 @@ export function focusSetsOf(index: GraphIndex, edges: GraphEdge[], id: string | 
     descendants: walk(id, index.inc, edges, (e) => e.source_id, depth),
   };
 }
+
+/** Which citations of a selected work the graph shows: its own (direct) and one hop further (follow-on). */
+export interface CitationLayers {
+  direct: boolean;
+  followOn: boolean;
+}
+
+export const DEFAULT_CITATION_LAYERS: CitationLayers = { direct: true, followOn: false };
+
+const unionSize = (a: Set<string>, b: Set<string>): number => {
+  let n = a.size;
+  for (const id of b) if (!a.has(id)) n++;
+  return n;
+};
+
+/** Works one hop from the selection, and works two hops away that are not also one hop away. */
+export function citationLayerCounts(direct: FocusSets, full: FocusSets): { direct: number; followOn: number } {
+  const d = unionSize(direct.ancestors, direct.descendants);
+  return { direct: d, followOn: unionSize(full.ancestors, full.descendants) - d };
+}
+
+/**
+ * The works to highlight for the chosen layers. Follow-on citations run through the direct works,
+ * so showing them keeps those works highlighted too, even with the direct links off.
+ */
+export function visibleFocusOf(direct: FocusSets, full: FocusSets, layers: CitationLayers): FocusSets {
+  if (layers.followOn) return full;
+  if (layers.direct) return direct;
+  return { ancestors: new Set(), descendants: new Set() };
+}

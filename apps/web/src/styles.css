@@ -1368,6 +1368,10 @@ body,
   background: rgba(255, 255, 255, 0.9); font-size: 11px; color: var(--ink-muted);
   box-sizing: border-box;
 }
+.graph-layers {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding-left: 8px; border-left: 1px solid var(--border);
+}
 
 /* Highlights tab (HighlightsView.tsx): the owner's Zotero annotations. */
 .hl-view {
