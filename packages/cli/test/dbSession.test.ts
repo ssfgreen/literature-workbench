@@ -159,3 +159,26 @@ test("running apply again after a push that stopped partway does not create the 
   assert.equal(sql("SELECT id FROM papers WHERE title = 'Another Candidate'").length, 1);
   assert.equal(sql("SELECT paper_id FROM screening_log WHERE id = 'cand2'")[0].paper_id, created[0].id);
 });
+
+test("a push writes a search run's row after its hits and screening records", async () => {
+  const { SqliteDbClient } = await import("../src/sqliteDb.ts");
+  const { loadScreeningLog, saveScreeningLog, loadSearchRuns, saveSearchRuns, loadSearchRunHits, saveSearchRunHits } = await import("../src/store.ts");
+  const original = SqliteDbClient.prototype.writeChunked;
+  const written: string[] = [];
+  SqliteDbClient.prototype.writeChunked = async function (this: InstanceType<typeof SqliteDbClient>, ...args: Parameters<typeof original>) {
+    for (const st of args[0]) written.push(st.sql.trim().split(/\s+/).slice(0, 3).join(" "));
+    return original.apply(this, args);
+  };
+  try {
+    await withDatabaseCorpus(() => {
+      saveSearchRuns([...loadSearchRuns(), { id: "R-order", date: "2026-12-11", channel: "database_search", source: "OpenAlex", query: "q", records_returned: 1, duplicates_removed: 0, new_records_added: 1 } as never]);
+      saveSearchRunHits({ ...loadSearchRunHits(), "R-order": [{ rank: 1, status: "candidate", screening_id: "cand-order", title: "Ordered" } as never] });
+      saveScreeningLog([...loadScreeningLog(), { ...candidate("cand-order", "Ordered"), run_id: "R-order" } as never]);
+    });
+  } finally {
+    SqliteDbClient.prototype.writeChunked = original;
+  }
+  const at = (prefix: string) => written.findIndex((w) => w.startsWith(prefix));
+  assert.ok(at("INSERT INTO search_runs") > at("INSERT INTO search_run_hits"), written.join("; "));
+  assert.ok(at("INSERT INTO search_runs") > at("INSERT INTO screening_log"), written.join("; "));
+});

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { runPushHighlights } from "./zoteroHighlights.ts";
 import fs from "node:fs";
+import { format } from "node:util";
 import path from "node:path";
 import {
   loadAllCards,
@@ -61,6 +62,8 @@ import type { BudgetMeasurement, Paper, ReadDepth, TaskType, WorkType } from "@l
 /** Exit code of `lit notes render` when it left hand-edited files alone (every other file was rendered). */
 const NOTES_RENDER_REFUSED_EXIT = 3;
 
+const BOOLEAN_FLAGS = new Set(["db"]);
+
 function parseFlags(args: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
@@ -69,6 +72,11 @@ function parseFlags(args: string[]): { positional: string[]; flags: Record<strin
     if (a.startsWith("--")) {
       const key = a.slice(2);
       const next = args[i + 1];
+      // Switches that never take a value, so they cannot swallow the next argument.
+      if (BOOLEAN_FLAGS.has(key)) {
+        flags[key] = true;
+        continue;
+      }
       if (!next || next.startsWith("--")) {
         flags[key] = true;
       } else {
@@ -120,6 +128,9 @@ function bfsGraph(startId: string, direction: "ancestors" | "descendants", maxDe
 function printHelp(): void {
   console.log(`
 lit — Deep-Research Literature CLI
+
+--db (on candidates apply, candidates link, zotero sync, search-job and prisma backfill) reads and writes the database instead of the corpus files: no corpus file changes, the
+works tables stay in step, and \`lit db pull\` exports the result to files.
 
 Commands:
   migrate                                 Import existing _markdown/, theses, CSV maps & _related_work/
@@ -315,6 +326,42 @@ async function main() {
     flags.source = flags.source.replace(/\b(s2|semanticscholar|semantic_scholar)\b/gi, "semantic-scholar");
   }
 
+  // --db: run the command against the database instead of the corpus files (dbSession.ts). The
+  // commands listed here are safe to run again after a push that stopped partway; `candidates apply`
+  // and `zotero sync` handle --db themselves.
+  const sessionKey = ["prisma", "candidates", "zotero"].includes(cmd) ? `${cmd} ${positional[0] ?? ""}`.trim() : cmd;
+  if (flags.db && DATABASE_SESSION_COMMANDS.has(sessionKey)) {
+    // The command's report is held back until the push has landed, so a failed push never leaves a
+    // success report on stdout.
+    const report: string[] = [];
+    await withDatabaseCorpus(async () => {
+      const log = console.log;
+      console.log = (...args: unknown[]) => report.push(format(...args));
+      try {
+        await dispatch(cmd, positional, flags);
+      } finally {
+        console.log = log;
+      }
+    });
+    for (const line of report) console.log(line);
+    return;
+  }
+  if (flags.db && !["candidates apply", "zotero sync"].includes(sessionKey)) {
+    throw new Error(`\`lit ${sessionKey}\` does not run against the database yet: leave out --db (or run \`lit db pull\`, the command, then \`lit db push\`).`);
+  }
+  return dispatch(cmd, positional, flags);
+}
+
+/**
+ * Commands that run unchanged inside a database session when given --db: each is safe to run again on
+ * top of a push that stopped partway. search-job derives its run id from the job id, and a push writes a
+ * run's row after its hits and screening records, so a recorded run is a complete one; candidates link
+ * recomputes the links; PRISMA backfill only adds missing provenance. Commands that append or reset on
+ * every run (prisma sweep, run-protocol, run-entries) are left to the file workflow for now.
+ */
+const DATABASE_SESSION_COMMANDS = new Set(["search-job", "candidates link", "prisma backfill"]);
+
+async function dispatch(cmd: string, positional: string[], flags: Record<string, string | boolean>): Promise<void> {
   switch (cmd) {
     case "migrate": {
       const res = runMigration();
