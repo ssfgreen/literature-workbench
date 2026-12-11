@@ -458,3 +458,36 @@ test("a record promoted into a paper and then unlinked, or moved to a new paper,
   const third = turso.db.prepare("SELECT work_id FROM works WHERE legacy_screening_id = 'scr-cand-2' AND legacy_paper_id IS NULL").get() as { work_id: string };
   assert.equal(third.work_id, deterministicWorkId("screening", "scr-cand-2#unlinked2"));
 });
+
+test("a scoped refresh never retires the work of a paper that is not in scope", async () => {
+  // A record moved between papers without a works refresh (the refresh failed, or an older CLI
+  // pushed it); a later push touches only the new paper. The old paper keeps its live work.
+  turso.db.prepare("INSERT INTO papers (id, title, data, updated_at) VALUES (?, ?, ?, ?)").run("paperOld", "Old", JSON.stringify({ id: "paperOld" }), "2026-12-11");
+  turso.db.prepare("INSERT INTO papers (id, title, data, updated_at) VALUES (?, ?, ?, ?)").run("paperNext", "Next", JSON.stringify({ id: "paperNext" }), "2026-12-11");
+  turso.db
+    .prepare("INSERT INTO screening_log (id, paper_id, decision, title, date, has_abstract, data) VALUES (?, ?, ?, ?, ?, 0, ?)")
+    .run("scr-moved", "paperOld", "include", "Moved", "2026-12-11", JSON.stringify({ id: "scr-moved", paper_id: "paperOld", decision: "include" }));
+  await backfillUnifiedWorks(client);
+  turso.db.prepare("UPDATE screening_log SET paper_id = 'paperNext', data = json_set(data, '$.paper_id', 'paperNext') WHERE id = 'scr-moved'").run();
+  turso.db.prepare("UPDATE papers SET title = 'Next, revised' WHERE id = 'paperNext'").run();
+  await backfillUnifiedWorks(client, { paperIds: ["paperNext"] });
+  const old = turso.db.prepare("SELECT retired_at FROM works WHERE legacy_paper_id = 'paperOld'").get() as { retired_at: string | null };
+  assert.equal(old.retired_at, null);
+  assert.equal((await verifyUnifiedWorks(client)).ok, true);
+});
+
+test("verify counts only live works: a retired-only paper is missing, two live works are a duplicate", async () => {
+  const before = await verifyUnifiedWorks(client);
+  assert.equal(before.ok, true);
+  turso.db.prepare("UPDATE works SET retired_at = '2026-12-11' WHERE legacy_paper_id = 'paperOld'").run();
+  const retired = await verifyUnifiedWorks(client);
+  assert.equal(retired.ok, false);
+  turso.db.prepare("UPDATE works SET retired_at = NULL WHERE legacy_paper_id = 'paperOld'").run();
+  turso.db
+    .prepare("INSERT INTO works (work_id, legacy_paper_id, lifecycle_status, title, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run("wrk_duplicate", "paperOld", "included", "Old", "{}", "2026-12-11", "2026-12-11");
+  const dup = await verifyUnifiedWorks(client);
+  assert.equal(dup.duplicateLiveWorks, 1);
+  assert.equal(dup.ok, false);
+  turso.db.prepare("DELETE FROM works WHERE work_id = 'wrk_duplicate'").run();
+});

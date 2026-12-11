@@ -13,8 +13,7 @@ const client = new HttpDbClient(turso.url);
 
 // Raise SEEDS (e.g. SEEDS=400) for a longer run when changing the works projection.
 const SEEDS = Number(process.env.SEEDS ?? 40);
-const STEPS = Number(process.env.STEPS ?? 25);
-const NO_INITIAL_FULL = process.env.NO_INITIAL_FULL === "1";
+const STEPS = Number(process.env.STEPS ?? 30);
 
 function rng(seed: number) {
   let x = seed >>> 0 || 1;
@@ -28,132 +27,103 @@ const snapshot = () =>
     turso.db.prepare("SELECT * FROM screening_events ORDER BY id").all(),
   ]);
 
-// Random pushes (papers and records inserted, deleted, linked, moved, decisions flipped): after each
-// scoped refresh, verify is ok, a full backfill changes nothing, and a live paper keeps its work id.
-test("scoped works refreshes over random pushes match the full backfill", async () => {
+// Random pushes of 1 to 3 changes (papers inserted, updated, deleted; records inserted, deleted, linked
+// to a paper, to a missing paper or to "", decisions flipped). After each scoped refresh: verify is ok,
+// the live works mirror the legacy rows exactly (one per paper, keeping its work id across a delete and
+// re-insert; one per record not linked to an existing paper; nothing else), and a full backfill
+// changes nothing.
+test("scoped works refreshes over random pushes keep the live works an exact mirror", async () => {
   await runSchemaMigrations(client);
   const failures: string[] = [];
   for (let seed = 1; seed <= SEEDS; seed++) {
-    for (const t of ["work_identifiers", "work_identifier_conflicts", "screening_events", "works", "papers", "screening_log"]) {
-      turso.db.exec(`DELETE FROM ${t}`);
-    }
-    // order matters for FK: events/ids reference works; we deleted all anyway
+    for (const t of ["work_identifiers", "work_identifier_conflicts", "screening_events", "works", "papers", "screening_log"]) turso.db.exec(`DELETE FROM ${t}`);
     const r = rng(seed);
     const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
-    const P = ["p0", "p1", "p2", "p3"];
-    const S = ["s0", "s1", "s2", "s3", "s4", "s5"];
+    const P = ["p0", "p1", "p2", "p3", "p4"];
+    const S = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"];
     const papers = new Set<string>();
     const recs = new Map<string, { paper: string | null; decision: string }>();
     const log: string[] = [];
     const insertPaper = (id: string) => {
-      turso.db.prepare("INSERT INTO papers (id, title, data, updated_at) VALUES (?, ?, ?, ?)").run(id, id, JSON.stringify({ id, title: id, doi: r() < 0.3 ? `10.1/${pick(["a", "b", "c"])}` : undefined }), "2026-01-01");
+      turso.db.prepare("INSERT INTO papers (id, title, data, updated_at) VALUES (?, ?, ?, ?)").run(id, id, JSON.stringify({ id, title: id, n: r() }), "2026-01-01");
       papers.add(id);
+    };
+    const randLink = () => {
+      const x = r();
+      if (x < 0.3) return null;
+      if (x < 0.4) return "";
+      if (x < 0.55) return pick(P); // may be absent: dangling
+      return papers.size ? pick([...papers]) : null;
     };
     const writeRec = (id: string) => {
       const rec = recs.get(id)!;
       turso.db.prepare("DELETE FROM screening_log WHERE id = ?").run(id);
-      turso.db
-        .prepare("INSERT INTO screening_log (id, paper_id, decision, title, date, has_abstract, data) VALUES (?, ?, ?, ?, ?, 0, ?)")
-        .run(id, rec.paper, rec.decision, id, "2026-01-01", JSON.stringify({ id, paper_id: rec.paper ?? undefined, decision: rec.decision, doi: (rec as any).doi }));
+      turso.db.prepare("INSERT INTO screening_log (id, paper_id, decision, title, date, has_abstract, data) VALUES (?, ?, ?, ?, ?, 0, ?)")
+        .run(id, rec.paper, rec.decision, id, "2026-01-01", JSON.stringify({ id, paper_id: rec.paper ?? undefined, decision: rec.decision }));
     };
     const updRec = (id: string) => {
       const rec = recs.get(id)!;
       turso.db.prepare("UPDATE screening_log SET paper_id = ?, decision = ?, data = ? WHERE id = ?").run(rec.paper, rec.decision, JSON.stringify({ id, paper_id: rec.paper ?? undefined, decision: rec.decision }), id);
     };
-    // initial state
     for (const p of P.slice(0, 2)) insertPaper(p);
-    for (const s of S.slice(0, 3)) {
-      recs.set(s, { paper: r() < 0.5 ? pick([...papers]) : null, decision: pick(["include", "exclude"]), doi: r() < 0.4 ? `10.1/${pick(["a", "b", "c"])}` : undefined } as any);
-      writeRec(s);
-    }
+    for (const s of S.slice(0, 4)) { recs.set(s, { paper: randLink(), decision: pick(["include", "exclude"]) }); writeRec(s); }
     log.push(`init papers=${[...papers]} recs=${JSON.stringify([...recs])}`);
-    if (!NO_INITIAL_FULL) await backfillUnifiedWorks(client);
-    const paperWorkFirst = new Map<string, string>();
-    const record = () => {
+    await backfillUnifiedWorks(client);
+    const everWork = new Map<string, string>();
+    const check = (): string | null => {
+      const live = turso.db.prepare("SELECT work_id, legacy_paper_id lp, legacy_screening_id ls FROM works WHERE retired_at IS NULL").all() as any[];
+      let expected = 0;
       for (const p of papers) {
-        const w = (turso.db.prepare("SELECT work_id FROM works WHERE legacy_paper_id = ?").all(p) as any[]);
-        if (w.length !== 1) return `paper ${p} has ${w.length} works`;
-        const prev = paperWorkFirst.get(p);
-        if (prev && prev !== w[0].work_id) return `paper ${p} work changed ${prev} -> ${w[0].work_id}`;
-        paperWorkFirst.set(p, w[0].work_id);
+        expected++;
+        const w = live.filter((x) => x.lp === p);
+        if (w.length !== 1) return `paper ${p} has ${w.length} live works`;
+        const prev = everWork.get(p);
+        if (prev && prev !== w[0].work_id) return `paper ${p} work changed`;
+        everWork.set(p, w[0].work_id);
       }
       for (const [s, rec] of recs) {
         if (rec.paper && papers.has(rec.paper)) continue;
-        const w = turso.db.prepare("SELECT work_id FROM works WHERE legacy_screening_id = ? AND legacy_paper_id IS NULL").all(s) as any[];
-        if (w.length < 1) return `standalone ${s} has no work`;
+        expected++;
+        const w = live.filter((x) => x.lp === null && x.ls === s);
+        if (w.length !== 1) return `standalone ${s} has ${w.length} live works`;
       }
+      if (live.length !== expected) return `live ${live.length} != expected ${expected}`;
       return null;
     };
-    let err = NO_INITIAL_FULL ? null : record();
+    let err = check();
     for (let step = 0; step < STEPS && !err; step++) {
-      const op = Math.floor(r() * 7);
-      let scope: { paperIds?: string[]; screeningIds?: string[] } = {};
-      const absentP = P.filter((p) => !papers.has(p));
-      const absentS = S.filter((s) => !recs.has(s));
-      if (op === 0 && absentP.length) {
-        const p = pick(absentP);
-        insertPaper(p);
-        scope = { paperIds: [p] };
-        // often bring a record along in the same push
-        if (recs.size && r() < 0.6) {
-          const s = pick([...recs.keys()]);
-          recs.get(s)!.paper = p;
-          updRec(s);
-          scope.screeningIds = [s];
-        }
-      } else if (op === 1 && papers.size) {
-        const p = pick([...papers]);
-        turso.db.prepare("DELETE FROM papers WHERE id = ?").run(p);
-        papers.delete(p);
-        paperWorkFirst.delete(p);
-        scope = { paperIds: [p] };
-      } else if (op === 2 && absentS.length) {
-        const s = pick(absentS);
-        recs.set(s, { paper: r() < 0.5 && papers.size ? pick([...papers]) : null, decision: pick(["include", "exclude"]), doi: r() < 0.4 ? `10.1/${pick(["a", "b", "c"])}` : undefined } as any);
-        writeRec(s);
-        scope = { screeningIds: [s] };
-      } else if (op === 3 && recs.size) {
-        const s = pick([...recs.keys()]);
-        turso.db.prepare("DELETE FROM screening_log WHERE id = ?").run(s);
-        recs.delete(s);
-        scope = { screeningIds: [s] };
-      } else if ((op === 4 || op === 5) && recs.size) {
-        const s = pick([...recs.keys()]);
-        recs.get(s)!.paper = r() < 0.4 || !papers.size ? null : pick([...papers]);
-        updRec(s);
-        scope = { screeningIds: [s] };
-      } else if (op === 6 && recs.size) {
-        const s = pick([...recs.keys()]);
-        const rec = recs.get(s)!;
-        rec.decision = rec.decision === "include" ? "exclude" : "include";
-        updRec(s);
-        scope = { screeningIds: [s] };
-      } else continue;
-      if (recs.size && r() < 0.25) {
-        const s2 = pick([...recs.keys()]);
-        recs.get(s2)!.paper = r() < 0.4 || !papers.size ? null : pick([...papers]);
-        updRec(s2);
-        scope.screeningIds = [...(scope.screeningIds ?? []), s2];
+      const scopeP = new Set<string>();
+      const scopeS = new Set<string>();
+      const nOps = 1 + Math.floor(r() * 3);
+      for (let k = 0; k < nOps; k++) {
+        const op = Math.floor(r() * 8);
+        const absentP = P.filter((p) => !papers.has(p));
+        const absentS = S.filter((s) => !recs.has(s));
+        if (op === 0 && absentP.length) { const p = pick(absentP); insertPaper(p); scopeP.add(p); }
+        else if (op === 1 && papers.size) { const p = pick([...papers]); turso.db.prepare("DELETE FROM papers WHERE id = ?").run(p); papers.delete(p); scopeP.add(p); }
+        else if (op === 2 && papers.size) { const p = pick([...papers]); turso.db.prepare("UPDATE papers SET data = ? WHERE id = ?").run(JSON.stringify({ id: p, title: p, n: r() }), p); scopeP.add(p); }
+        else if (op === 3 && absentS.length) { const s = pick(absentS); recs.set(s, { paper: randLink(), decision: pick(["include", "exclude"]) }); writeRec(s); scopeS.add(s); }
+        else if (op === 4 && recs.size) { const s = pick([...recs.keys()]); turso.db.prepare("DELETE FROM screening_log WHERE id = ?").run(s); recs.delete(s); scopeS.add(s); }
+        else if ((op === 5 || op === 6) && recs.size) { const s = pick([...recs.keys()]); recs.get(s)!.paper = randLink(); updRec(s); scopeS.add(s); }
+        else if (op === 7 && recs.size) { const s = pick([...recs.keys()]); const rec = recs.get(s)!; rec.decision = rec.decision === "include" ? "exclude" : "include"; updRec(s); scopeS.add(s); }
       }
-      log.push(`op${op} scope=${JSON.stringify(scope)} papers=${[...papers]} recs=${JSON.stringify([...recs])}`);
+      if (!scopeP.size && !scopeS.size) continue;
+      const scope = { paperIds: [...scopeP], screeningIds: [...scopeS] };
+      log.push(`scope=${JSON.stringify(scope)} papers=${[...papers]} recs=${JSON.stringify([...recs])}`);
       await backfillUnifiedWorks(client, scope);
       const a = snapshot();
       const v = await verifyUnifiedWorks(client);
-      if (!v.ok) { err = "verify not ok after scoped"; break; }
-      err = record();
+      if (!v.ok) { err = `verify not ok ${JSON.stringify(v)}`; break; }
+      err = check();
       if (err) break;
       await backfillUnifiedWorks(client);
-      const b = snapshot();
-      if (a !== b) { err = "full after scoped changed something"; break; }
-      await backfillUnifiedWorks(client);
-      if (snapshot() !== b) { err = "second full changed something"; break; }
+      if (snapshot() !== a) { err = "full after scoped changed something"; break; }
     }
-    if (err) failures.push(`seed ${seed}: ${err}\n  ` + log.join("\n  ") + "\n  works=" + JSON.stringify(turso.db.prepare("SELECT work_id, legacy_paper_id, legacy_screening_id FROM works").all()));
+    if (err) failures.push(`seed ${seed}: ${err}\n  ` + log.join("\n  ") + "\n  works=" + JSON.stringify(turso.db.prepare("SELECT work_id, legacy_paper_id, legacy_screening_id, retired_at FROM works").all()));
   }
-  console.log(`failures: ${failures.length}/${SEEDS}`);
   const kinds = new Map<string, number>();
-  for (const f of failures) { const k = f.split("\n")[0].replace(/^seed \d+: /, "").replace(/wrk_\w+/g, "W").replace(/\b[ps]\d\b/g, "X"); kinds.set(k, (kinds.get(k) ?? 0) + 1); }
-  console.log(JSON.stringify([...kinds]));
-  for (const f of failures.slice(0, 3)) console.log(f);
+  for (const f of failures) { const k = f.split("\n")[0].replace(/^seed \d+: /, "").replace(/\b[ps]\d\b/g, "X").replace(/\d+/g, "N"); kinds.set(k, (kinds.get(k) ?? 0) + 1); }
+  console.log(`failures: ${failures.length}/${SEEDS}`, JSON.stringify([...kinds]));
+  for (const f of failures.slice(0, 2)) console.log(f);
   assert.equal(failures.length, 0, failures[0]);
 });

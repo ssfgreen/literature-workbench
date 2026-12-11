@@ -34,6 +34,8 @@ export interface VerifyUnifiedWorksResult {
   fkViolations: number;
   /** Works not retired whose paper or screening record is gone (0 when the table has no retired_at yet). */
   staleWorks: number;
+  /** Extra live works for one paper or one lone screening record (0 when the table has no retired_at yet). */
+  duplicateLiveWorks: number;
 }
 
 const DEFAULT_MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../db/migrations");
@@ -718,7 +720,9 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
       if (writtenWorkIds.has(workId) || str(w.retired_at)) continue;
       const lp = str(w.legacy_paper_id);
       const ls = str(w.legacy_screening_id);
-      const inScope = !scoped || (lp !== null && paperIdsInScope.has(lp)) || (ls !== null && screeningIdsInRun.has(ls));
+      // A paper's work is decided by its paper alone (a deleted paper is always in scope); a lone
+      // record's work by its record.
+      const inScope = !scoped || (lp !== null ? paperIdsInScope.has(lp) : ls !== null && screeningIdsInRun.has(ls));
       if (!inScope) continue;
       retireStmts.push({ sql: "UPDATE works SET retired_at = ? WHERE work_id = ? AND retired_at IS NULL", args: [now, workId] });
     }
@@ -752,43 +756,60 @@ export async function verifyUnifiedWorks(client: DbClient): Promise<VerifyUnifie
     ...(hasRetiredAt ? ["retired_at"] : []),
   ]);
 
-  const coveredPaperIds = new Set<string>();
-  const coveredScreeningIds = new Set<string>();
-  for (const w of works) {
-    const lp = str(w.legacy_paper_id);
-    const ls = str(w.legacy_screening_id);
-    if (lp) coveredPaperIds.add(lp);
-    if (ls) coveredScreeningIds.add(ls);
-  }
-
   let missingPapers = 0;
-  for (const p of papers) {
-    if (!coveredPaperIds.has(String(p.id))) missingPapers++;
-  }
-
   let missingScreening = 0;
-  for (const s of screening) {
-    const sid = String(s.id);
-    const pid = str(s.paper_id);
-    if (!coveredScreeningIds.has(sid) && !(pid && coveredPaperIds.has(pid))) {
-      missingScreening++;
-    }
-  }
-
-  // A live work must still be projected from its rows: a paper work from its paper, a lone record's
-  // work from a record that is not linked to an existing paper.
   let staleWorks = 0;
+  let duplicateLiveWorks = 0;
   if (hasRetiredAt) {
-    const paperIds = new Set(papers.map((p) => String(p.id)));
-    // A record whose paper is gone is projected on its own, like an unlinked one.
-    const unlinkedScreeningIds = new Set(
-      screening.filter((s) => !paperIds.has(str(s.paper_id) ?? "")).map((s) => String(s.id))
-    );
+    // The live works must mirror the legacy rows exactly: one per paper, one per record not linked to
+    // an existing paper (a record whose paper is gone is projected on its own), and nothing else.
+    const paperIds = new Set(papers.map((p) => str(p.id)).filter((id): id is string => id !== null));
+    const loneScreeningIds = new Set<string>();
+    for (const s of screening) {
+      const pid = str(s.paper_id);
+      if (!(pid && paperIds.has(pid))) loneScreeningIds.add(String(s.id));
+    }
+    const livePerPaper = new Map<string, number>();
+    const livePerLone = new Map<string, number>();
     for (const w of works) {
       if (str(w.retired_at)) continue;
       const lp = str(w.legacy_paper_id);
       const ls = str(w.legacy_screening_id);
-      if (lp ? !paperIds.has(lp) : !(ls && unlinkedScreeningIds.has(ls))) staleWorks++;
+      if (lp) {
+        if (paperIds.has(lp)) livePerPaper.set(lp, (livePerPaper.get(lp) ?? 0) + 1);
+        else staleWorks++;
+      } else if (ls && loneScreeningIds.has(ls)) {
+        livePerLone.set(ls, (livePerLone.get(ls) ?? 0) + 1);
+      } else {
+        staleWorks++;
+      }
+    }
+    for (const id of paperIds) {
+      const n = livePerPaper.get(id) ?? 0;
+      if (n === 0) missingPapers++;
+      else if (n > 1) duplicateLiveWorks += n - 1;
+    }
+    for (const id of loneScreeningIds) {
+      const n = livePerLone.get(id) ?? 0;
+      if (n === 0) missingScreening++;
+      else if (n > 1) duplicateLiveWorks += n - 1;
+    }
+  } else {
+    const coveredPaperIds = new Set<string>();
+    const coveredScreeningIds = new Set<string>();
+    for (const w of works) {
+      const lp = str(w.legacy_paper_id);
+      const ls = str(w.legacy_screening_id);
+      if (lp) coveredPaperIds.add(lp);
+      if (ls) coveredScreeningIds.add(ls);
+    }
+    for (const p of papers) {
+      if (!coveredPaperIds.has(String(p.id))) missingPapers++;
+    }
+    for (const s of screening) {
+      const sid = String(s.id);
+      const pid = str(s.paper_id);
+      if (!coveredScreeningIds.has(sid) && !(pid && coveredPaperIds.has(pid))) missingScreening++;
     }
   }
 
@@ -801,7 +822,7 @@ export async function verifyUnifiedWorks(client: DbClient): Promise<VerifyUnifie
   const fkViolations = fkRes.rows.length;
 
   return {
-    ok: missingPapers === 0 && missingScreening === 0 && fkViolations === 0 && staleWorks === 0,
+    ok: missingPapers === 0 && missingScreening === 0 && fkViolations === 0 && staleWorks === 0 && duplicateLiveWorks === 0,
     papersCount: papers.length,
     screeningCount: screening.length,
     worksCount: works.length,
@@ -809,5 +830,6 @@ export async function verifyUnifiedWorks(client: DbClient): Promise<VerifyUnifie
     conflictsCount,
     fkViolations,
     staleWorks,
+    duplicateLiveWorks,
   };
 }
