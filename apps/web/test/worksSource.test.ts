@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
 import { createGraphHandler } from "../api/_routes/graph.js";
-import { workDataUpdate, worksReadable, worksWritable } from "../api/_works.js";
+import { workFromPaper, worksReadable, worksWritable } from "../api/_works.js";
 
 const MIGRATIONS = join(import.meta.dirname, "../../../packages/cli/db/migrations");
 
@@ -126,7 +126,26 @@ test("the graph falls back to papers when works are missing, unmigrated or out o
   }
 });
 
-test("a paper update copies its JSON onto the live work only when the paper update applied", async () => {
+test("readiness needs an exact one-to-one match, not just equal counts", async () => {
+  const { client, query, insertPaper, cleanup } = await setup(true);
+  try {
+    await insertPaper("p1", "Paper One", "wrk_p1");
+    await insertPaper("p2", "Paper Two", "wrk_p2");
+    assert.equal(await worksReadable(query), true);
+    // A push updated p1 but its works refresh failed: same counts, stale work.
+    await client.execute("UPDATE papers SET updated_at = '2026-12-12T00:00:00Z' WHERE id = 'p1'");
+    assert.equal(await worksReadable(query), false);
+    await client.execute("UPDATE papers SET updated_at = '2026-12-11T00:00:00Z' WHERE id = 'p1'");
+    // p2 deleted and p3 inserted without a refresh: counts still match, sets do not.
+    await client.execute("DELETE FROM papers WHERE id = 'p2'");
+    await insertPaper("p3", "Paper Three", null);
+    assert.equal(await worksReadable(query), false);
+  } finally {
+    cleanup();
+  }
+});
+
+test("a paper update is copied onto its live work in the same batch", async () => {
   const { client, query, insertPaper, cleanup } = await setup(true);
   try {
     await insertPaper("p1", "Paper One", "wrk_p1");
@@ -134,23 +153,26 @@ test("a paper update copies its JSON onto the live work only when the paper upda
     const next = JSON.stringify({ ...JSON.parse(String(before)), zotero_item_key: "ABCD1234" });
     const update = (expected: string) => [
       {
-        sql: "UPDATE papers SET data = ?, updated_at = ? WHERE id = ? AND data = ?",
-        args: [next, "2026-12-12T00:00:00Z", "p1", expected],
+        sql: "UPDATE papers SET data = ?, zotero_item_key = ?, updated_at = ? WHERE id = ? AND data = ?",
+        args: [next, "ABCD1234", "2026-12-12T00:00:00Z", "p1", expected],
       },
-      workDataUpdate("p1", next, "ABCD1234", null, "2026-12-12T00:00:00Z"),
+      workFromPaper("p1"),
     ];
 
-    // The paper changed in between: neither table is written.
+    // The paper changed in between: the paper is left alone and the work still mirrors it.
     const skipped = await client.batch(update("stale json"), "write");
     assert.equal(skipped[0].rowsAffected, 0);
-    assert.equal(skipped[1].rowsAffected, 0);
+    const [same] = await query("SELECT data, updated_at FROM works WHERE work_id = 'wrk_p1'");
+    assert.equal(same.data, before);
+    assert.equal(await worksReadable(query), true);
 
     const applied = await client.batch(update(String(before)), "write");
     assert.equal(applied[0].rowsAffected, 1);
-    assert.equal(applied[1].rowsAffected, 1);
-    const [work] = await query("SELECT data, zotero_item_key FROM works WHERE work_id = 'wrk_p1'");
+    const [work] = await query("SELECT data, zotero_item_key, updated_at FROM works WHERE work_id = 'wrk_p1'");
     assert.equal(work.data, next);
     assert.equal(work.zotero_item_key, "ABCD1234");
+    assert.equal(work.updated_at, "2026-12-12T00:00:00Z");
+    assert.equal(await worksReadable(query), true);
   } finally {
     cleanup();
   }

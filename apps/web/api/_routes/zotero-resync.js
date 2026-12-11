@@ -66,7 +66,7 @@
 
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { STALE_ERROR, ZOTERO_JOB_TYPE, activeJob, getJob } from "../_jobs.js";
-import { workDataUpdate, worksWritable } from "../_works.js";
+import { workFromPaper, worksWritable } from "../_works.js";
 import { recordArxivId, titleMatchScore } from "@lit-workbench/core/dist/match.js";
 import {
   ZoteroTimeBudgetError,
@@ -146,8 +146,8 @@ const col = (v) => (typeof v === "string" && v !== "" ? v : null);
 /**
  * The statements for one changed paper: its UPDATE, conditional on the row still holding the JSON
  * that was read, so a worker push that lands in between is not overwritten (the next resync picks the
- * paper up again); then, once the database has works, the same JSON onto the paper's live work, which
- * the graph reads. The paper's statement comes first in the returned list.
+ * paper up again); then, once the database has works, a copy of the paper row onto its live work,
+ * which the graph reads. The paper's statement comes first in the returned list.
  */
 function paperUpdates(rec, rawData, now, withWorks) {
   const data = JSON.stringify(rec);
@@ -157,7 +157,7 @@ function paperUpdates(rec, rawData, now, withWorks) {
       args: [data, col(rec.zotero_status), col(rec.zotero_item_key), col(rec.zotero_pdf_key), now, rec.id, rawData],
     },
   ];
-  if (withWorks) statements.push(workDataUpdate(rec.id, data, col(rec.zotero_item_key), col(rec.zotero_pdf_key), now));
+  if (withWorks) statements.push(workFromPaper(rec.id));
   return statements;
 }
 
