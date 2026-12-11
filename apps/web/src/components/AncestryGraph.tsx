@@ -4,6 +4,7 @@ import { agentScreenOf, relevanceOf, stageOf, type GraphEdge, type PaperNode } f
 import {
   DEFAULT_CITATION_LAYERS,
   citationLayerCounts,
+  citationLayerOf,
   focusSetsOf,
   graphIndexOf,
   visibleFocusOf,
@@ -117,8 +118,11 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
     }
     return out;
   }, [layout, edges]);
-  const fullFocus = useMemo(() => focusSetsOf(index, edges, selectedId), [index, edges, selectedId]);
-  const directFocus = useMemo(() => focusSetsOf(index, edges, selectedId, 1), [index, edges, selectedId]);
+  // Walk only the citations drawn on the canvas, so the counts and highlights match what is visible.
+  const citeList = useMemo(() => citeEdges.map((e) => e.edge), [citeEdges]);
+  const citeIndex = useMemo(() => graphIndexOf(citeList), [citeList]);
+  const fullFocus = useMemo(() => focusSetsOf(citeIndex, citeList, selectedId), [citeIndex, citeList, selectedId]);
+  const directFocus = useMemo(() => focusSetsOf(citeIndex, citeList, selectedId, 1), [citeIndex, citeList, selectedId]);
   const layerCounts = useMemo(() => citationLayerCounts(directFocus, fullFocus), [directFocus, fullFocus]);
   const focus = useMemo(() => visibleFocusOf(directFocus, fullFocus, layers), [directFocus, fullFocus, layers]);
 
@@ -135,15 +139,16 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
       const isDesc = (t === selectedId || desc.has(t)) && desc.has(s);
       const touches = s === selectedId || t === selectedId;
       if (!isAnc && !isDesc && !touches) continue;
-      if (touches ? !layers.direct : !layers.followOn) continue;
+      const layer = citationLayerOf(s, t, selectedId, directFocus);
+      if (!layer || !layers[layer]) continue;
       const color = isAnc ? "#059669" : isDesc ? "#2563eb" : "#a8a29e";
-      if (touches) touching.push({ ...e, color, width: 1.7, alpha: 0.85 });
+      if (layer === "direct") touching.push({ ...e, color, width: touches ? 1.7 : 1.25, alpha: touches ? 0.85 : 0.7 });
       else (e.src.stage >= 3 && e.tgt.stage >= 3 ? strong : weak).push({ ...e, color, width: 1, alpha: 0.5 });
     }
     const hop = strong.concat(weak).slice(0, FOCUS_EDGE_BUDGET);
     // Follow-on edges first, so the direct ones sit on top.
     return hop.concat(touching);
-  }, [citeEdges, selectedId, fullFocus, layers]);
+  }, [citeEdges, selectedId, fullFocus, directFocus, layers]);
 
   const hoverId = hovered && hovered.node.id !== selectedId ? hovered.node.id : null;
   const hoverEdges = useMemo(() => {

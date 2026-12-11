@@ -87,11 +87,29 @@ export function citationLayerCounts(direct: FocusSets, full: FocusSets): { direc
 }
 
 /**
- * The works to highlight for the chosen layers. Follow-on citations run through the direct works,
- * so showing them keeps those works highlighted too, even with the direct links off.
+ * The works to highlight for the chosen layers. With only Follow-on on, the direct works are left out,
+ * so the canvas shows just the works one hop further away.
  */
 export function visibleFocusOf(direct: FocusSets, full: FocusSets, layers: CitationLayers): FocusSets {
-  if (layers.followOn) return full;
+  if (layers.direct && layers.followOn) return full;
   if (layers.direct) return direct;
-  return { ancestors: new Set(), descendants: new Set() };
+  if (!layers.followOn) return { ancestors: new Set(), descendants: new Set() };
+  const near = (id: string) => direct.ancestors.has(id) || direct.descendants.has(id);
+  const far = (set: Set<string>) => new Set([...set].filter((id) => !near(id)));
+  return { ancestors: far(full.ancestors), descendants: far(full.descendants) };
+}
+
+/**
+ * Which layer a citation belongs to: direct when both ends are the selection or its direct works,
+ * follow-on when exactly one end is, and neither (null) when it runs between two further works.
+ */
+export function citationLayerOf(
+  sourceId: string,
+  targetId: string,
+  selectedId: string,
+  direct: FocusSets,
+): keyof CitationLayers | null {
+  const near = (id: string) => id === selectedId || direct.ancestors.has(id) || direct.descendants.has(id);
+  const n = Number(near(sourceId)) + Number(near(targetId));
+  return n === 2 ? "direct" : n === 1 ? "followOn" : null;
 }

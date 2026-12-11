@@ -4,6 +4,7 @@ import type { GraphEdge } from "../src/types.ts";
 import {
   DEFAULT_CITATION_LAYERS,
   citationLayerCounts,
+  citationLayerOf,
   focusSetsOf,
   graphIndexOf,
   visibleFocusOf,
@@ -31,11 +32,21 @@ test("counts do not double count works reached both ways or at both hops", () =>
 test("visible focus follows the toggles", () => {
   assert.equal(visibleFocusOf(direct, full, { direct: true, followOn: false }), direct);
   assert.equal(visibleFocusOf(direct, full, { direct: true, followOn: true }), full);
-  assert.equal(visibleFocusOf(direct, full, { direct: false, followOn: true }), full);
+  const far = visibleFocusOf(direct, full, { direct: false, followOn: true });
+  assert.deepEqual([...far.ancestors].sort(), ["B"]);
+  assert.deepEqual([...far.descendants].sort(), ["D"]);
   const none = visibleFocusOf(direct, full, { direct: false, followOn: false });
   assert.equal(none.ancestors.size + none.descendants.size, 0);
 });
 
 test("the default shows direct citations only", () => {
   assert.deepEqual(DEFAULT_CITATION_LAYERS, { direct: true, followOn: false });
+});
+
+test("a link between two direct works is direct; one leaving them is follow-on; one beyond them is neither", () => {
+  assert.equal(citationLayerOf("S", "A", "S", direct), "direct");
+  assert.equal(citationLayerOf("A", "C", "S", direct), "direct");
+  assert.equal(citationLayerOf("A", "B", "S", direct), "followOn");
+  assert.equal(citationLayerOf("D", "C", "S", direct), "followOn");
+  assert.equal(citationLayerOf("B", "D", "S", direct), null);
 });
