@@ -26,10 +26,18 @@ export function useRunHits(expandedRunId: string | null): {
   runHitsMap: Record<string, SearchRunHit[]> | null;
   loadingHits: boolean;
   isLive: boolean;
+  failedRuns: Record<string, string>;
+  retryRun: () => void;
 } {
   const isLive = isLiveDataSource();
-  const [runHitsMap, setRunHitsMap] = useState<Record<string, SearchRunHit[]> | null>(null);
+  // Live: start from every run already fetched this visit, so the Proximity column survives leaving the Log.
+  const [runHitsMap, setRunHitsMap] = useState<Record<string, SearchRunHit[]> | null>(() =>
+    isLive && liveRunHitsCache.size ? Object.fromEntries(liveRunHitsCache) : null
+  );
   const [loadingHits, setLoadingHits] = useState(false);
+  /** Runs whose hits could not be fetched, so the table says so instead of showing an empty run. */
+  const [failedRuns, setFailedRuns] = useState<Record<string, string>>({});
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     if (isLive) return;
@@ -51,29 +59,36 @@ export function useRunHits(expandedRunId: string | null): {
     if (!isLive || !expandedRunId) return;
     const cached = liveRunHitsCache.get(expandedRunId);
     if (cached) {
+      setLoadingHits(false);
       setRunHitsMap((prev) => (prev?.[expandedRunId] ? prev : { ...(prev ?? {}), [expandedRunId]: cached }));
       return;
     }
     let cancelled = false;
     setLoadingHits(true);
+    setFailedRuns(({ [expandedRunId]: _gone, ...rest }) => rest);
     fetch(`/api/search-run-hits?run_id=${encodeURIComponent(expandedRunId)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json: { hits?: SearchRunHit[] } | null) => {
-        if (cancelled || !json) return;
+      .then(async (r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return (await r.json()) as { hits?: SearchRunHit[] };
+      })
+      .then((json) => {
+        if (cancelled) return;
         const hits = json.hits ?? [];
         liveRunHitsCache.set(expandedRunId, hits);
         setRunHitsMap((prev) => ({ ...(prev ?? {}), [expandedRunId]: hits }));
       })
-      .catch(() => {
-        // ignore if unavailable
+      .catch((err) => {
+        if (!cancelled) setFailedRuns((prev) => ({ ...prev, [expandedRunId]: err instanceof Error ? err.message : String(err) }));
       })
       .finally(() => {
         if (!cancelled) setLoadingHits(false);
       });
     return () => {
       cancelled = true;
+      // A fetch left behind when the run is collapsed must not leave the next run "loading" for ever.
+      setLoadingHits(false);
     };
-  }, [isLive, expandedRunId]);
+  }, [isLive, expandedRunId, retry]);
 
-  return { runHitsMap, loadingHits, isLive };
+  return { runHitsMap, loadingHits, isLive, failedRuns, retryRun: () => setRetry((n) => n + 1) };
 }

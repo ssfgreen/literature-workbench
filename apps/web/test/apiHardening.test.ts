@@ -2,7 +2,7 @@
 // (Title token checks moved with the matcher to packages/core/test/core.test.ts.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SYNC_COOKIE, dbConfigured, parseBody, passcodeOk, syncSessionToken } from "../api/_db.js";
+import { SYNC_COOKIE, dbConfigured, parseBody, passcodeOk, syncSessionToken, syncTokenAge } from "../api/_db.js";
 import { LEGACY_PASSCODE_STORAGE_KEY, forgetLegacySyncPasscode, syncPasscodeHeaders } from "../src/utils/syncAuth.ts";
 import middleware from "../middleware.js";
 
@@ -90,8 +90,8 @@ test("passcodeOk remembers a correct passcode as an HttpOnly cookie and accepts 
     assert.equal(passcodeOk(req, first.res, "write"), true);
     const cookies = first.headers["set-cookie"] as string[];
     assert.equal(cookies.length, 1);
-    const token = syncSessionToken("super-secret-passcode");
-    assert.equal(cookies[0].startsWith(`${SYNC_COOKIE}=${token};`), true);
+    const token = cookies[0].slice(`${SYNC_COOKIE}=`.length, cookies[0].indexOf(";"));
+    assert.match(token, /^\d+\.[0-9a-f]{64}$/);
     assert.match(cookies[0], /HttpOnly/);
     assert.match(cookies[0], /SameSite=Strict/);
     assert.match(cookies[0], /Path=\/api/);
@@ -103,8 +103,18 @@ test("passcodeOk remembers a correct passcode as an HttpOnly cookie and accepts 
     assert.equal(later.headers["set-cookie"], undefined);
 
     const forged = headerRes();
-    assert.equal(passcodeOk({ headers: { cookie: `${SYNC_COOKIE}=not-the-token` }, body: {} }, forged.res, "write"), false);
+    assert.equal(passcodeOk({ headers: { cookie: `${SYNC_COOKIE}=1.${"0".repeat(64)}` }, body: {} }, forged.res, "write"), false);
     assert.equal(forged.result().statusCode, 401);
+
+    // A token a few days old is accepted and renewed; one past 30 days is refused.
+    const now = Math.floor(Date.now() / 1000);
+    const oldish = syncSessionToken("super-secret-passcode", now - 3 * 86400);
+    const renewed = headerRes();
+    assert.equal(passcodeOk({ headers: { cookie: `${SYNC_COOKIE}=${oldish}` }, body: {} }, renewed.res, "write"), true);
+    assert.equal((renewed.headers["set-cookie"] as string[]).length, 1);
+    const expired = syncSessionToken("super-secret-passcode", now - 31 * 86400);
+    assert.equal(syncTokenAge(expired, "super-secret-passcode"), null);
+    assert.equal(passcodeOk({ headers: { cookie: `${SYNC_COOKIE}=${expired}` }, body: {} }, headerRes().res, "write"), false);
 
     process.env.SYNC_PASSCODE = "rotated-passcode";
     const rotated = headerRes();

@@ -57,7 +57,7 @@ export const RunTable: React.FC<Props> = ({ runs, expandedRunId, onToggleRun, vi
   const scoreOfHit = (h: SearchRunHit): AgentScreen | null =>
     (h.screening_id ? scores.rows?.get(h.screening_id)?.agent_screen : null) ?? (h.paper_id ? scoreByPaper.get(h.paper_id) : null) ?? null;
 
-  const { runHitsMap, loadingHits, isLive } = useRunHits(expandedRunId);
+  const { runHitsMap, loadingHits, isLive, failedRuns, retryRun } = useRunHits(expandedRunId);
   const [expandedHitKey, setExpandedHitKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -266,7 +266,14 @@ export const RunTable: React.FC<Props> = ({ runs, expandedRunId, onToggleRun, vi
               {isOpen && (
                 <tr>
                   <td colSpan={8} style={{ background: "#fafaf9", padding: "14px 18px", borderBottom: "2px solid var(--border)" }}>
-                    {loadingHits && hits.length === 0 ? (
+                    {failedRuns[r.id] && hits.length === 0 ? (
+                  <div style={{ color: "#b91c1c", fontSize: 12, display: "flex", gap: 8, alignItems: "baseline" }}>
+                    This run's responses could not be loaded ({failedRuns[r.id]}).
+                    <button className="pill" style={{ fontSize: 11, padding: "1px 8px" }} onClick={retryRun}>
+                      Retry
+                    </button>
+                  </div>
+                ) : loadingHits && hits.length === 0 ? (
                       <div style={{ color: "var(--ink-faint)", fontSize: 12 }}>Loading full run responses...</div>
                     ) : hits.length === 0 ? (
                       <div style={{ color: "var(--ink-faint)", fontSize: 12 }}>No response records stored for this run.</div>

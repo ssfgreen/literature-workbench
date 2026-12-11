@@ -32,13 +32,28 @@ async function waitForServer(url, ms = 20000) {
 }
 
 before(async () => {
-  server = spawn("npx", ["vite", "preview", "--port", String(PORT), "--strictPort"], { cwd: webDir, stdio: "ignore" });
-  await waitForServer(BASE);
+  // Refuse to start if something already answers on the port: the test would run against it.
+  const stale = await fetch(BASE).then(
+    () => true,
+    () => false
+  );
+  if (stale) throw new Error(`Port ${PORT} is already in use; stop that server or set SMOKE_PORT.`);
+  const viteBin = fileURLToPath(new URL("../node_modules/vite/bin/vite.js", import.meta.url));
+  const rootVite = fileURLToPath(new URL("../../../node_modules/vite/bin/vite.js", import.meta.url));
+  const { existsSync } = await import("node:fs");
+  server = spawn(process.execPath, [existsSync(viteBin) ? viteBin : rootVite, "preview", "--port", String(PORT), "--strictPort"], {
+    cwd: webDir,
+    stdio: "ignore",
+  });
+  const exited = new Promise((_, reject) => server.once("exit", (code) => reject(new Error(`vite preview exited early (code ${code})`))));
+  exited.catch(() => {});
+  await Promise.race([waitForServer(BASE), exited]);
   browser = await chromium.launch();
 });
 
 after(async () => {
   await browser?.close();
+  server?.removeAllListeners("exit");
   server?.kill();
 });
 

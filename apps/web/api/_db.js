@@ -64,9 +64,28 @@ function constantTimeEqual(a, b) {
 export const SYNC_COOKIE = "lit_sync_auth";
 const SYNC_COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days, like the viewer's own session
 
-/** The cookie holds a token derived from the passcode, so changing SYNC_PASSCODE signs every browser out. */
-export function syncSessionToken(passcode) {
-  return createHmac("sha256", String(passcode)).update("lit-sync-session-v1").digest("hex");
+const SYNC_COOKIE_RENEW_AFTER = 60 * 60 * 24; // re-issued at most once a day while in use
+
+const signSync = (passcode, issuedAt) =>
+  createHmac("sha256", String(passcode)).update(`lit-sync-session-v2:${issuedAt}`).digest("hex");
+
+/**
+ * The cookie holds `<issued-at seconds>.<HMAC of it keyed by the passcode>`: never the passcode.
+ * The server rejects a token older than 30 days, so a copied value stops working on its own, and
+ * changing SYNC_PASSCODE signs every browser out at once.
+ */
+export function syncSessionToken(passcode, issuedAt = Math.floor(Date.now() / 1000)) {
+  return `${issuedAt}.${signSync(passcode, issuedAt)}`;
+}
+
+/** The token's age in seconds when it is genuine and unexpired, otherwise null. */
+export function syncTokenAge(token, passcode, now = Math.floor(Date.now() / 1000)) {
+  const m = /^(\d{1,12})\.([0-9a-f]{64})$/.exec(String(token));
+  if (!m) return null;
+  const issuedAt = Number(m[1]);
+  const age = now - issuedAt;
+  if (age < -300 || age > SYNC_COOKIE_MAX_AGE) return null;
+  return constantTimeEqual(m[2], signSync(passcode, issuedAt)) ? Math.max(0, age) : null;
 }
 
 function readCookie(req, name) {
@@ -101,9 +120,13 @@ function rememberPasscode(req, res, token) {
 export function passcodeOk(req, res, what) {
   const required = process.env.SYNC_PASSCODE;
   if (!required) return true;
-  const token = syncSessionToken(required);
   const cookie = readCookie(req, SYNC_COOKIE);
-  if (cookie && constantTimeEqual(cookie, token)) return true;
+  const age = cookie ? syncTokenAge(cookie, required) : null;
+  if (age !== null) {
+    // Sliding session: a browser in daily use is not asked again after 30 days.
+    if (age > SYNC_COOKIE_RENEW_AFTER) rememberPasscode(req, res, syncSessionToken(required));
+    return true;
+  }
   let body = {};
   try {
     body = parseBody(req);
@@ -116,6 +139,6 @@ export function passcodeOk(req, res, what) {
     res.status(401).json({ ok: false, passcodeRequired: true, error: `Passcode required to ${what}.` });
     return false;
   }
-  rememberPasscode(req, res, token);
+  rememberPasscode(req, res, syncSessionToken(required));
   return true;
 }
