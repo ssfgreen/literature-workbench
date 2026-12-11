@@ -787,12 +787,28 @@ export async function runDbPush(opts: PushOptions = {}): Promise<void> {
 
   const now = new Date().toISOString();
   const specs = new Map(TABLES.map((t) => [t.name, t]));
-  // Deletes last, so that a failure part way through leaves extra rows, never missing ones.
-  const ordered = [...writes.filter((i) => i.action !== "delete"), ...writes.filter((i) => i.action === "delete")];
-  const results = await db.writeChunked(
-    ordered.map((i) => statementFor(specs.get(i.table)!, i, now)),
-    (done, total) => process.stderr.write(`  wrote ${done}/${total} rows\n`)
-  );
+  // Deletes last, so that a failure part way through leaves extra rows, never missing ones. Reading
+  // states come after the deletes: a state row says its paper's annotations were read in full, so it
+  // must not land while the annotations it replaced are still there (a re-run would not read them again).
+  const isState = (i: PlanItem) => i.table === "paper_reading_state";
+  const ordered = [
+    ...writes.filter((i) => i.action !== "delete" && !isState(i)),
+    ...writes.filter((i) => i.action === "delete"),
+    ...writes.filter((i) => i.action !== "delete" && isState(i)),
+  ];
+  // On Turso each chunk is its own transaction, so a failure can leave some rows written. Works are
+  // projected from what the database holds either way: a re-run finds those rows unchanged and would
+  // never project them.
+  let results: Awaited<ReturnType<DbClient["writeChunked"]>>;
+  try {
+    results = await db.writeChunked(
+      ordered.map((i) => statementFor(specs.get(i.table)!, i, now)),
+      (done, total) => process.stderr.write(`  wrote ${done}/${total} rows\n`)
+    );
+  } catch (err) {
+    await refreshWorksAfterPush(db, ordered);
+    throw err;
+  }
 
   // A statement that touched nothing means the row changed after it was read. Check before giving up
   // on it: a retried request can also report nothing because its first attempt already applied.
@@ -845,7 +861,12 @@ export async function runDbPush(opts: PushOptions = {}): Promise<void> {
                OR COALESCE(json_extract(meta.value, '$.libraryVersion'), 0) <= json_extract(excluded.value, '$.libraryVersion')`;
   if (watermarkToPush && !watermarkHeld) metaWrites.push({ sql: watermarkSql, args: [ZOTERO_SYNC_STATE_KEY, JSON.stringify(watermarkToPush)] });
   if (annWatermarkToPush && !watermarkHeld) metaWrites.push({ sql: watermarkSql, args: [ZOTERO_ANNOTATION_STATE_KEY, JSON.stringify(annWatermarkToPush)] });
-  await db.writeChunked(metaWrites);
+  try {
+    await db.writeChunked(metaWrites);
+  } catch (err) {
+    await refreshWorksAfterPush(db, ordered);
+    throw err;
+  }
 
   // Raced rows are projected too: works follow what the database now holds, whoever wrote it.
   await refreshWorksAfterPush(db, ordered);

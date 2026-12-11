@@ -25,6 +25,7 @@ writePapers(dir, [paper("cat2024", { title: "A catalogue paper", doi: "10.5555/c
 const { runDbMigrate, runDbMigrateWorks, runDbPush } = await import("../src/dbSync.ts");
 const { withDatabaseCorpus } = await import("../src/dbSession.ts");
 const { runZoteroSync } = await import("../src/zotero.ts");
+const { SqliteDbClient } = await import("../src/sqliteDb.ts");
 
 const dbFile = path.join(dir, ".lit/lit.sqlite");
 const quiet = async <T>(fn: () => Promise<T>) => {
@@ -96,5 +97,45 @@ test("running the sync again (a full re-read) changes nothing", async () => {
   await quiet(() => withDatabaseCorpus(() => runZoteroSync({ full: true })));
   const afterRun = JSON.stringify([sql("SELECT id, data FROM papers ORDER BY id"), sql("SELECT id, data FROM screening_log ORDER BY id")]);
   assert.equal(afterRun.replace(/"(synced_at|date|updated_at|zotero_synced_at)":"[^"]*"/g, ""), before.replace(/"(synced_at|date|updated_at|zotero_synced_at)":"[^"]*"/g, ""));
+  assert.equal(snapshotFiles(), filesBefore);
+});
+
+test("a push that fails after its rows landed still projects them into works, and a re-run finishes the job", async () => {
+  lib.libraryVersion = 12;
+  lib.items.push({
+    key: "ITEMC0CC",
+    version: 12,
+    data: {
+      key: "ITEMC0CC",
+      version: 12,
+      tags: [],
+      itemType: "journalArticle",
+      title: "A third saved item",
+      DOI: "10.5555/new.3",
+      dateAdded: "2026-12-11T11:00:00Z",
+      abstractNote: "Another abstract long enough to count as a usable abstract for screening in this small test of the sync.",
+      creators: [{ creatorType: "author", firstName: "Ada", lastName: "Bee" }],
+    },
+  } as never);
+  // The connection drops after the rows' write and before the watermark's.
+  const original = SqliteDbClient.prototype.writeChunked;
+  let calls = 0;
+  SqliteDbClient.prototype.writeChunked = async function (this: InstanceType<typeof SqliteDbClient>, ...args: Parameters<typeof original>) {
+    calls++;
+    if (calls === 2) throw new Error("injected: the connection dropped");
+    return original.apply(this, args);
+  };
+  try {
+    await assert.rejects(quiet(() => withDatabaseCorpus(() => runZoteroSync({}))), /connection dropped/);
+  } finally {
+    SqliteDbClient.prototype.writeChunked = original;
+  }
+  assert.equal(sql("SELECT id FROM screening_log WHERE id = 'scr-zotero-ITEMC0CC'").length, 1);
+  assert.equal(JSON.parse(String(sql("SELECT value FROM meta WHERE key = 'zotero_sync_state'")[0].value)).libraryVersion, 11);
+  assert.equal(sql("SELECT count(*) AS n FROM works WHERE legacy_screening_id = 'scr-zotero-ITEMC0CC' AND retired_at IS NULL")[0].n, 1);
+
+  await quiet(() => withDatabaseCorpus(() => runZoteroSync({})));
+  assert.equal(sql("SELECT id FROM screening_log WHERE id = 'scr-zotero-ITEMC0CC'").length, 1);
+  assert.equal(JSON.parse(String(sql("SELECT value FROM meta WHERE key = 'zotero_sync_state'")[0].value)).libraryVersion, 12);
   assert.equal(snapshotFiles(), filesBefore);
 });
