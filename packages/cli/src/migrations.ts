@@ -229,10 +229,52 @@ async function tableExists(client: DbClient, name: string): Promise<boolean> {
   return res.rows.length > 0;
 }
 
-export async function backfillUnifiedWorks(client: DbClient): Promise<BackfillUnifiedWorksResult> {
+/** Rows of `table` whose `keyColumn` is one of `ids`, fetched in batches. */
+async function selectWhereIn(
+  client: DbClient,
+  table: string,
+  columns: string[],
+  keyColumn: string,
+  ids: Iterable<string>
+): Promise<Array<Record<string, SqlValue>>> {
+  const all = [...new Set(ids)];
+  const out: Array<Record<string, SqlValue>> = [];
+  for (let i = 0; i < all.length; i += 200) {
+    const batch = all.slice(i, i + 200);
+    const res = await client.execute(
+      `SELECT rowid, ${columns.join(", ")} FROM ${table} WHERE ${keyColumn} IN (${batch.map(() => "?").join(", ")})`,
+      batch
+    );
+    for (const row of res.rows) {
+      const rec: Record<string, SqlValue> = { _rowid: row[0] };
+      columns.forEach((c, j) => (rec[c] = row[j + 1]));
+      out.push(rec);
+    }
+  }
+  // The full backfill reads in rowid order, and which row claims an identifier first (or is a paper's
+  // primary screening record) depends on it: keep the same order here.
+  return out.sort((a, b) => Number(a._rowid) - Number(b._rowid));
+}
+
+/** Above this many ids a scoped refresh costs about as much as the full backfill, so it runs that instead. */
+const MAX_SCOPED_IDS = 2000;
+
+/**
+ * Which legacy rows to project into works. Without a scope every row is projected (the full backfill).
+ * With one, only these papers and screening records (and the records linked to them) are: what
+ * `lit db push` uses after writing, so works stays in step without rewriting every row.
+ */
+export interface UnifiedWorksScope {
+  /** Papers inserted, updated or deleted. */
+  paperIds?: Iterable<string>;
+  /** Screening records inserted, updated or deleted. */
+  screeningIds?: Iterable<string>;
+}
+
+export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWorksScope): Promise<BackfillUnifiedWorksResult> {
   const now = new Date().toISOString();
 
-  const papersRows = await client.selectAll("papers", [
+  const paperColumns = [
     "id",
     "title",
     "year",
@@ -249,8 +291,8 @@ export async function backfillUnifiedWorks(client: DbClient): Promise<BackfillUn
     "has_abstract",
     "data",
     "updated_at",
-  ]);
-  const screeningRows = await client.selectAll("screening_log", [
+  ];
+  const screeningColumns = [
     "id",
     "paper_id",
     "run_id",
@@ -263,17 +305,52 @@ export async function backfillUnifiedWorks(client: DbClient): Promise<BackfillUn
     "doi",
     "has_abstract",
     "data",
-  ]);
+  ];
+  const decisionColumns = ["id", "decision", "note", "decided_at", "applied_at"];
   const hasDecisionsTable = await tableExists(client, "screening_decisions");
-  const decisionRows = hasDecisionsTable
-    ? await client.selectAll("screening_decisions", ["id", "decision", "note", "decided_at", "applied_at"])
-    : [];
 
   const existingWorksRows = await client.selectAll("works", [
     "work_id",
     "legacy_paper_id",
     "legacy_screening_id",
   ]);
+  let papersRows: Array<Record<string, SqlValue>>;
+  let screeningRows: Array<Record<string, SqlValue>>;
+  let decisionRows: Array<Record<string, SqlValue>>;
+  const scopePaperIds = new Set(scope?.paperIds ?? []);
+  const scopeScreeningIds = new Set(scope?.screeningIds ?? []);
+  const scoped = scope !== undefined && scopePaperIds.size + scopeScreeningIds.size <= MAX_SCOPED_IDS;
+  if (!scoped) {
+    papersRows = await client.selectAll("papers", paperColumns);
+    screeningRows = await client.selectAll("screening_log", screeningColumns);
+    decisionRows = hasDecisionsTable ? await client.selectAll("screening_decisions", decisionColumns) : [];
+  } else {
+    // A screening record linked to a paper is projected onto that paper's work, so take the paper too;
+    // and a paper brings every screening record linked to it (their identifiers and events).
+    // A screening record that moved, was unlinked or was deleted also changes the work of the paper it
+    // was the primary record of, so that paper comes too; deleted ids project whatever now links to them.
+    const scopedScreening = await selectWhereIn(client, "screening_log", screeningColumns, "id", scopeScreeningIds);
+    const paperIdsInScope = new Set(scopePaperIds);
+    for (const s of scopedScreening) {
+      const pid = str(s.paper_id);
+      if (pid) paperIdsInScope.add(pid);
+    }
+    for (const w of existingWorksRows) {
+      const ls = str(w.legacy_screening_id);
+      const lp = str(w.legacy_paper_id);
+      if (ls && lp && scopeScreeningIds.has(ls)) paperIdsInScope.add(lp);
+    }
+    papersRows = await selectWhereIn(client, "papers", paperColumns, "id", paperIdsInScope);
+    const linked = await selectWhereIn(client, "screening_log", screeningColumns, "paper_id", paperIdsInScope);
+    const byId = new Map<string, Record<string, SqlValue>>();
+    for (const s of [...scopedScreening, ...linked]) byId.set(String(s.id), s);
+    screeningRows = [...byId.values()].sort((a, b) => Number(a._rowid) - Number(b._rowid));
+    decisionRows = hasDecisionsTable
+      ? await selectWhereIn(client, "screening_decisions", decisionColumns, "id", [...byId.keys(), ...papersRows.map((p) => String(p.id))])
+      : [];
+  }
+
+
   const existingIdentifierRows = await client.selectAll("work_identifiers", ["scheme", "value", "work_id"]);
   const existingConflictRows = await client.selectAll("work_identifier_conflicts", [
     "scheme",
@@ -283,13 +360,10 @@ export async function backfillUnifiedWorks(client: DbClient): Promise<BackfillUn
   ]);
 
   const existingWorkByPaperId = new Map<string, string>();
-  const existingWorkByScreeningId = new Map<string, string>();
   for (const row of existingWorksRows) {
     const workId = String(row.work_id);
     const lp = str(row.legacy_paper_id);
-    const ls = str(row.legacy_screening_id);
     if (lp) existingWorkByPaperId.set(lp, workId);
-    if (ls) existingWorkByScreeningId.set(ls, workId);
   }
 
   const claimedIdentifiers = new Map<string, string>();
@@ -381,6 +455,16 @@ export async function backfillUnifiedWorks(client: DbClient): Promise<BackfillUn
 
   const paperWorkIdById = new Map<string, string>();
   const screeningWorkIdById = new Map<string, string>();
+  // Works that belong to a paper (in the table, or given to one in this run) are never handed to a
+  // standalone screening record or to another paper.
+  const paperOwnedWorkIds = new Set<string>();
+  const unownedWorkByScreeningId = new Map<string, string>();
+  for (const row of existingWorksRows) {
+    const ls = str(row.legacy_screening_id);
+    if (str(row.legacy_paper_id)) paperOwnedWorkIds.add(String(row.work_id));
+    else if (ls) unownedWorkByScreeningId.set(ls, String(row.work_id));
+  }
+  const claimedWorkIds = new Set<string>();
 
   for (const p of papersRows) {
     const paperId = String(p.id);
@@ -390,13 +474,17 @@ export async function backfillUnifiedWorks(client: DbClient): Promise<BackfillUn
       linkedList.find((s) => str(s.decision) === "include") ?? linkedList[0] ?? null;
     const primaryScreeningId = primaryLinked ? str(primaryLinked.id) : null;
 
+    // A paper keeps its work; a new paper takes over the work of its primary screening record only
+    // when that work belongs to no paper (a record moved from another paper leaves that paper its work).
     let workId = existingWorkByPaperId.get(paperId);
     if (!workId && primaryScreeningId) {
-      workId = existingWorkByScreeningId.get(primaryScreeningId);
+      const candidate = unownedWorkByScreeningId.get(primaryScreeningId);
+      if (candidate && !claimedWorkIds.has(candidate)) workId = candidate;
     }
     if (!workId) {
       workId = deterministicWorkId("paper", paperId);
     }
+    claimedWorkIds.add(workId);
     paperWorkIdById.set(paperId, workId);
     for (const ls of linkedList) {
       screeningWorkIdById.set(String(ls.id), workId);
@@ -480,7 +568,16 @@ export async function backfillUnifiedWorks(client: DbClient): Promise<BackfillUn
       continue;
     }
 
-    const workId = existingWorkByScreeningId.get(screeningId) ?? deterministicWorkId("screening", screeningId);
+    // A record that was a paper's primary record (and is now unlinked, or its paper deleted) leaves
+    // that work to the paper and gets a work of its own. Its deterministic id may itself be the paper's
+    // (the paper took over the record's work when it was linked), hence the salted ids, tried until one is free.
+    const previous = unownedWorkByScreeningId.get(screeningId);
+    const free = (id: string) => !paperOwnedWorkIds.has(id) && !claimedWorkIds.has(id);
+    let workId = previous && free(previous) ? previous : deterministicWorkId("screening", screeningId);
+    for (let n = 1; !free(workId); n++) {
+      workId = deterministicWorkId("screening", n === 1 ? `${screeningId}#unlinked` : `${screeningId}#unlinked${n}`);
+    }
+    claimedWorkIds.add(workId);
     screeningWorkIdById.set(screeningId, workId);
 
     const title = str(s.title) ?? str(parsed.title) ?? screeningId;

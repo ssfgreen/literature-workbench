@@ -18,17 +18,18 @@ const client = new HttpDbClient(turso.url);
 
 test("runSchemaMigrations applies numbered migrations in order and is idempotent", async () => {
   const first = await runSchemaMigrations(client);
-  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql"]);
+  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql"]);
   assert.deepEqual(first.alreadyApplied, []);
 
   const migRows = turso.db
     .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
     .all() as Array<{ version: number; name: string }>;
-  assert.equal(migRows.length, 2);
+  assert.equal(migRows.length, 3);
   assert.equal(migRows[0].version, 1);
   assert.equal(migRows[0].name, "0001_baseline.sql");
   assert.equal(migRows[1].version, 2);
   assert.equal(migRows[1].name, "0002_unified_works.sql");
+  assert.equal(migRows[2].name, "0003_screening_log_paper_index.sql");
 
   const tables = new Set(
     (
@@ -53,7 +54,7 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
   // Second run applies nothing
   const second = await runSchemaMigrations(client);
   assert.deepEqual(second.applied, []);
-  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql"]);
+  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql"]);
 });
 
 test("backfillUnifiedWorks migrates papers + screening_log + screening_decisions idempotently and logs DOI conflicts", async () => {
@@ -309,4 +310,134 @@ test("backfillUnifiedWorks migrates papers + screening_log + screening_decisions
   );
   assert.equal(legacyPapersCount, 2);
   assert.equal(legacyScreeningCount, 4);
+});
+
+test("a scoped refresh projects only the named rows, and matches what a full backfill writes", async () => {
+  turso.db.prepare("UPDATE papers SET title = ? WHERE id = ?").run("Cognitive Offloading, Revised", "paperA2024");
+  turso.db
+    .prepare("UPDATE screening_log SET decision = 'exclude', data = json_set(data, '$.decision', 'exclude') WHERE id = ?")
+    .run("scr-cand-2");
+  const snapshot = () =>
+    JSON.stringify([
+      turso.db.prepare("SELECT * FROM works ORDER BY work_id").all(),
+      turso.db.prepare("SELECT * FROM work_identifiers ORDER BY scheme, value").all(),
+      turso.db.prepare("SELECT * FROM screening_events ORDER BY id").all(),
+    ]);
+
+  const scoped = await backfillUnifiedWorks(client, { paperIds: ["paperA2024"], screeningIds: ["scr-cand-2"] });
+  // paperA's work, plus the standalone candidate's work; nothing else is rewritten.
+  assert.equal(scoped.worksUpserted, 2);
+  assert.equal(scoped.identifiersInserted, 0);
+  const workA = turso.db.prepare("SELECT title FROM works WHERE legacy_paper_id = 'paperA2024'").get() as { title: string };
+  assert.equal(workA.title, "Cognitive Offloading, Revised");
+  const cand = turso.db.prepare("SELECT lifecycle_status FROM works WHERE legacy_screening_id = 'scr-cand-2'").get() as { lifecycle_status: string };
+  assert.equal(cand.lifecycle_status, "excluded");
+
+  const afterScoped = snapshot();
+  await backfillUnifiedWorks(client);
+  assert.equal(snapshot(), afterScoped, "a full backfill changes nothing after the scoped refresh");
+
+  // A screening record linked to a paper brings that paper into scope.
+  const linked = await backfillUnifiedWorks(client, { screeningIds: ["scr-linked-1"] });
+  assert.equal(linked.worksUpserted, 1);
+  assert.equal(snapshot(), afterScoped);
+  assert.equal((await backfillUnifiedWorks(client, { paperIds: [], screeningIds: [] })).worksUpserted, 0);
+});
+
+test("a scoped refresh after a screening record is unlinked or deleted matches a full backfill", async () => {
+  const snapshot = () =>
+    JSON.stringify([
+      turso.db.prepare("SELECT * FROM works ORDER BY work_id").all(),
+      turso.db.prepare("SELECT * FROM work_identifiers ORDER BY scheme, value").all(),
+      turso.db.prepare("SELECT * FROM screening_events ORDER BY id").all(),
+    ]);
+  const workIdA = deterministicWorkId("paper", "paperA2024");
+
+  // Unlinked: the record gets a work of its own, and paperA keeps its work (it is not taken over).
+  turso.db
+    .prepare("UPDATE screening_log SET paper_id = NULL, data = json_remove(data, '$.paper_id') WHERE id = ?")
+    .run("scr-linked-1");
+  await backfillUnifiedWorks(client, { screeningIds: ["scr-linked-1"] });
+  const workA = turso.db.prepare("SELECT work_id FROM works WHERE legacy_paper_id = 'paperA2024'").get() as { work_id: string };
+  assert.equal(workA.work_id, workIdA);
+  const own = turso.db.prepare("SELECT work_id FROM works WHERE legacy_screening_id = 'scr-linked-1'").get() as { work_id: string };
+  assert.equal(own.work_id, deterministicWorkId("screening", "scr-linked-1"));
+  const afterUnlink = snapshot();
+  await backfillUnifiedWorks(client);
+  assert.equal(snapshot(), afterUnlink, "a full backfill changes nothing after the scoped refresh of an unlink");
+
+  // Relinked, then deleted: the paper whose record it was is projected again.
+  turso.db.prepare("UPDATE screening_log SET paper_id = 'paperA2024', data = json_set(data, '$.paper_id', 'paperA2024') WHERE id = ?").run("scr-linked-1");
+  await backfillUnifiedWorks(client, { screeningIds: ["scr-linked-1"] });
+  const afterRelink = snapshot();
+  await backfillUnifiedWorks(client);
+  assert.equal(snapshot(), afterRelink, "a full backfill changes nothing after the scoped refresh of a relink");
+
+  turso.db.prepare("DELETE FROM screening_decisions WHERE id = ?").run("scr-linked-1");
+  turso.db.prepare("DELETE FROM screening_log WHERE id = ?").run("scr-linked-1");
+  await backfillUnifiedWorks(client, { screeningIds: ["scr-linked-1"] });
+  const afterDelete = snapshot();
+  await backfillUnifiedWorks(client);
+  assert.equal(snapshot(), afterDelete, "a full backfill changes nothing after the scoped refresh of a delete");
+});
+
+test("a record promoted into a paper and then unlinked, or moved to a new paper, leaves the paper its work", async () => {
+  const snapshot = () =>
+    JSON.stringify([
+      turso.db.prepare("SELECT * FROM works ORDER BY work_id").all(),
+      turso.db.prepare("SELECT * FROM work_identifiers ORDER BY scheme, value").all(),
+      turso.db.prepare("SELECT * FROM work_identifier_conflicts ORDER BY scheme, value, existing_work_id, incoming_legacy_id").all(),
+      turso.db.prepare("SELECT * FROM screening_events ORDER BY id").all(),
+    ]);
+  const paperWork = (id: string) =>
+    (turso.db.prepare("SELECT work_id FROM works WHERE legacy_paper_id = ?").get(id) as { work_id: string } | undefined)?.work_id;
+  const insertPaper = (id: string, title: string) =>
+    turso.db
+      .prepare("INSERT INTO papers (id, title, data, updated_at) VALUES (?, ?, ?, ?)")
+      .run(id, title, JSON.stringify({ id, title }), "2026-12-11T00:00:00.000Z");
+  const link = (screeningId: string, paperId: string | null) =>
+    turso.db
+      .prepare(
+        "UPDATE screening_log SET paper_id = ?, data = CASE WHEN ? IS NULL THEN json_remove(data, '$.paper_id') ELSE json_set(data, '$.paper_id', ?) END WHERE id = ?"
+      )
+      .run(paperId, paperId, paperId, screeningId);
+  const scopedThenFull = async (scope: { paperIds?: string[]; screeningIds?: string[] }, label: string) => {
+    await backfillUnifiedWorks(client, scope);
+    const after = snapshot();
+    await backfillUnifiedWorks(client);
+    assert.equal(snapshot(), after, `a full backfill changes nothing after the scoped refresh (${label})`);
+    assert.equal((await verifyUnifiedWorks(client)).ok, true, label);
+  };
+
+  // Promote: a new paper takes over the standalone record's work.
+  const candWork = deterministicWorkId("screening", "scr-cand-2");
+  insertPaper("paperPromoted", "Promoted candidate");
+  link("scr-cand-2", "paperPromoted");
+  await scopedThenFull({ paperIds: ["paperPromoted"], screeningIds: ["scr-cand-2"] }, "promote");
+  assert.equal(paperWork("paperPromoted"), candWork);
+
+  // Unlink: the paper keeps that work, and the record gets a new one.
+  link("scr-cand-2", null);
+  await scopedThenFull({ screeningIds: ["scr-cand-2"] }, "unlink after promote");
+  assert.equal(paperWork("paperPromoted"), candWork);
+  const own = turso.db.prepare("SELECT work_id FROM works WHERE legacy_screening_id = 'scr-cand-2' AND legacy_paper_id IS NULL").get() as { work_id: string };
+  assert.equal(own.work_id, deterministicWorkId("screening", "scr-cand-2#unlinked"));
+
+  // Move a paper's primary record to a new paper: the old paper keeps its work.
+  link("scr-cand-2", "paperPromoted");
+  await scopedThenFull({ screeningIds: ["scr-cand-2"] }, "relink");
+  insertPaper("paperNew", "New home");
+  link("scr-cand-2", "paperNew");
+  await scopedThenFull({ paperIds: ["paperNew"], screeningIds: ["scr-cand-2"] }, "move to a new paper");
+  assert.equal(paperWork("paperPromoted"), candWork);
+  // The new paper takes over the record's own (unowned) work from the unlink, not the old paper's.
+  assert.equal(paperWork("paperNew"), deterministicWorkId("screening", "scr-cand-2#unlinked"));
+
+  // Unlinked again: both papers keep their works, and the record gets a third.
+  link("scr-cand-2", null);
+  await scopedThenFull({ screeningIds: ["scr-cand-2"] }, "unlink from the new paper");
+  assert.equal(paperWork("paperPromoted"), candWork);
+  assert.equal(paperWork("paperNew"), deterministicWorkId("screening", "scr-cand-2#unlinked"));
+  const third = turso.db.prepare("SELECT work_id FROM works WHERE legacy_screening_id = 'scr-cand-2' AND legacy_paper_id IS NULL").get() as { work_id: string };
+  assert.equal(third.work_id, deterministicWorkId("screening", "scr-cand-2#unlinked2"));
 });
