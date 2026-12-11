@@ -18,18 +18,19 @@ const client = new HttpDbClient(turso.url);
 
 test("runSchemaMigrations applies numbered migrations in order and is idempotent", async () => {
   const first = await runSchemaMigrations(client);
-  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql"]);
+  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql"]);
   assert.deepEqual(first.alreadyApplied, []);
 
   const migRows = turso.db
     .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
     .all() as Array<{ version: number; name: string }>;
-  assert.equal(migRows.length, 3);
+  assert.equal(migRows.length, 4);
   assert.equal(migRows[0].version, 1);
   assert.equal(migRows[0].name, "0001_baseline.sql");
   assert.equal(migRows[1].version, 2);
   assert.equal(migRows[1].name, "0002_unified_works.sql");
   assert.equal(migRows[2].name, "0003_screening_log_paper_index.sql");
+  assert.equal(migRows[3].name, "0004_works_retired_at.sql");
 
   const tables = new Set(
     (
@@ -54,7 +55,7 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
   // Second run applies nothing
   const second = await runSchemaMigrations(client);
   assert.deepEqual(second.applied, []);
-  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql"]);
+  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql"]);
 });
 
 test("backfillUnifiedWorks migrates papers + screening_log + screening_decisions idempotently and logs DOI conflicts", async () => {
@@ -372,6 +373,12 @@ test("a scoped refresh after a screening record is unlinked or deleted matches a
   const afterRelink = snapshot();
   await backfillUnifiedWorks(client);
   assert.equal(snapshot(), afterRelink, "a full backfill changes nothing after the scoped refresh of a relink");
+  // The record's own work from the unlink is retired, not deleted.
+  const ownAfterRelink = turso.db
+    .prepare("SELECT retired_at FROM works WHERE work_id = ?")
+    .get(deterministicWorkId("screening", "scr-linked-1")) as { retired_at: string | null };
+  assert.ok(ownAfterRelink.retired_at);
+  assert.equal((await verifyUnifiedWorks(client)).staleWorks, 0);
 
   turso.db.prepare("DELETE FROM screening_decisions WHERE id = ?").run("scr-linked-1");
   turso.db.prepare("DELETE FROM screening_log WHERE id = ?").run("scr-linked-1");
@@ -379,6 +386,16 @@ test("a scoped refresh after a screening record is unlinked or deleted matches a
   const afterDelete = snapshot();
   await backfillUnifiedWorks(client);
   assert.equal(snapshot(), afterDelete, "a full backfill changes nothing after the scoped refresh of a delete");
+  assert.equal((await verifyUnifiedWorks(client)).ok, true);
+
+  // A deleted paper's work is retired; a scoped refresh of its id is enough.
+  turso.db.prepare("DELETE FROM papers WHERE id = ?").run("paperB2025");
+  const retired = await backfillUnifiedWorks(client, { paperIds: ["paperB2025"] });
+  assert.equal(retired.worksRetired, 1);
+  const afterPaperDelete = snapshot();
+  await backfillUnifiedWorks(client);
+  assert.equal(snapshot(), afterPaperDelete, "a full backfill changes nothing after the scoped refresh of a paper delete");
+  assert.equal((await verifyUnifiedWorks(client)).staleWorks, 0);
 });
 
 test("a record promoted into a paper and then unlinked, or moved to a new paper, leaves the paper its work", async () => {

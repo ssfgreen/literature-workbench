@@ -17,6 +17,8 @@ export interface SchemaMigrationResult {
 
 export interface BackfillUnifiedWorksResult {
   worksUpserted: number;
+  /** Works marked retired in this run: their paper or screening record no longer projects onto them. */
+  worksRetired: number;
   identifiersInserted: number;
   conflictsRecorded: number;
   screeningEventsUpserted: number;
@@ -30,6 +32,8 @@ export interface VerifyUnifiedWorksResult {
   identifiersCount: number;
   conflictsCount: number;
   fkViolations: number;
+  /** Works not retired whose paper or screening record is gone (0 when the table has no retired_at yet). */
+  staleWorks: number;
 }
 
 const DEFAULT_MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../db/migrations");
@@ -308,11 +312,13 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
   ];
   const decisionColumns = ["id", "decision", "note", "decided_at", "applied_at"];
   const hasDecisionsTable = await tableExists(client, "screening_decisions");
+  const hasRetiredAt = await worksHasRetiredAt(client);
 
   const existingWorksRows = await client.selectAll("works", [
     "work_id",
     "legacy_paper_id",
     "legacy_screening_id",
+    ...(hasRetiredAt ? ["retired_at"] : []),
   ]);
   let papersRows: Array<Record<string, SqlValue>>;
   let screeningRows: Array<Record<string, SqlValue>>;
@@ -320,6 +326,8 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
   const scopePaperIds = new Set(scope?.paperIds ?? []);
   const scopeScreeningIds = new Set(scope?.screeningIds ?? []);
   const scoped = scope !== undefined && scopePaperIds.size + scopeScreeningIds.size <= MAX_SCOPED_IDS;
+  // The legacy ids this run projects: a work that names one of them and is not written now is retired.
+  const paperIdsInScope = new Set(scopePaperIds);
   if (!scoped) {
     papersRows = await client.selectAll("papers", paperColumns);
     screeningRows = await client.selectAll("screening_log", screeningColumns);
@@ -330,7 +338,6 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
     // A screening record that moved, was unlinked or was deleted also changes the work of the paper it
     // was the primary record of, so that paper comes too; deleted ids project whatever now links to them.
     const scopedScreening = await selectWhereIn(client, "screening_log", screeningColumns, "id", scopeScreeningIds);
-    const paperIdsInScope = new Set(scopePaperIds);
     for (const s of scopedScreening) {
       const pid = str(s.paper_id);
       if (pid) paperIdsInScope.add(pid);
@@ -450,7 +457,7 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
       zotero_item_key = excluded.zotero_item_key,
       zotero_pdf_key = excluded.zotero_pdf_key,
       data = excluded.data,
-      updated_at = excluded.updated_at
+      updated_at = excluded.updated_at${hasRetiredAt ? ", retired_at = NULL" : ""}
   `;
 
   const paperWorkIdById = new Map<string, string>();
@@ -698,21 +705,52 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
     });
   }
 
-  await client.writeChunked(workStmts);
+  // Retire the works this run would have written had their rows still projected onto them. In a scoped
+  // run that is the works naming an in-scope id; a full run checks every work.
+  const writtenWorkIds = new Set(workStmts.map((st) => String(st.args![0])));
+  const retireStmts: Statement[] = [];
+  if (hasRetiredAt) {
+    // Every record read in this run is projected (a returning paper brings records that had works of
+    // their own while it was gone), as is every in-scope id, deleted ones included.
+    const screeningIdsInRun = new Set([...scopeScreeningIds, ...screeningRows.map((r) => String(r.id))]);
+    for (const w of existingWorksRows) {
+      const workId = String(w.work_id);
+      if (writtenWorkIds.has(workId) || str(w.retired_at)) continue;
+      const lp = str(w.legacy_paper_id);
+      const ls = str(w.legacy_screening_id);
+      const inScope = !scoped || (lp !== null && paperIdsInScope.has(lp)) || (ls !== null && screeningIdsInRun.has(ls));
+      if (!inScope) continue;
+      retireStmts.push({ sql: "UPDATE works SET retired_at = ? WHERE work_id = ? AND retired_at IS NULL", args: [now, workId] });
+    }
+  }
+
+  await client.writeChunked([...workStmts, ...retireStmts]);
   await client.writeChunked([...identifierStmts, ...conflictStmts, ...eventStmts]);
 
   return {
     worksUpserted: workStmts.length,
+    worksRetired: retireStmts.length,
     identifiersInserted,
     conflictsRecorded,
     screeningEventsUpserted: eventStmts.length,
   };
 }
 
+async function worksHasRetiredAt(client: DbClient): Promise<boolean> {
+  const res = await client.execute("SELECT 1 FROM pragma_table_info('works') WHERE name = 'retired_at'");
+  return res.rows.length > 0;
+}
+
 export async function verifyUnifiedWorks(client: DbClient): Promise<VerifyUnifiedWorksResult> {
   const papers = await client.selectAll("papers", ["id"]);
   const screening = await client.selectAll("screening_log", ["id", "paper_id"]);
-  const works = await client.selectAll("works", ["work_id", "legacy_paper_id", "legacy_screening_id"]);
+  const hasRetiredAt = await worksHasRetiredAt(client);
+  const works = await client.selectAll("works", [
+    "work_id",
+    "legacy_paper_id",
+    "legacy_screening_id",
+    ...(hasRetiredAt ? ["retired_at"] : []),
+  ]);
 
   const coveredPaperIds = new Set<string>();
   const coveredScreeningIds = new Set<string>();
@@ -737,6 +775,23 @@ export async function verifyUnifiedWorks(client: DbClient): Promise<VerifyUnifie
     }
   }
 
+  // A live work must still be projected from its rows: a paper work from its paper, a lone record's
+  // work from a record that is not linked to an existing paper.
+  let staleWorks = 0;
+  if (hasRetiredAt) {
+    const paperIds = new Set(papers.map((p) => String(p.id)));
+    // A record whose paper is gone is projected on its own, like an unlinked one.
+    const unlinkedScreeningIds = new Set(
+      screening.filter((s) => !paperIds.has(str(s.paper_id) ?? "")).map((s) => String(s.id))
+    );
+    for (const w of works) {
+      if (str(w.retired_at)) continue;
+      const lp = str(w.legacy_paper_id);
+      const ls = str(w.legacy_screening_id);
+      if (lp ? !paperIds.has(lp) : !(ls && unlinkedScreeningIds.has(ls))) staleWorks++;
+    }
+  }
+
   const idCountRes = await client.execute("SELECT count(*) FROM work_identifiers");
   const conflictCountRes = await client.execute("SELECT count(*) FROM work_identifier_conflicts");
   const fkRes = await client.execute("PRAGMA foreign_key_check");
@@ -746,12 +801,13 @@ export async function verifyUnifiedWorks(client: DbClient): Promise<VerifyUnifie
   const fkViolations = fkRes.rows.length;
 
   return {
-    ok: missingPapers === 0 && missingScreening === 0 && fkViolations === 0,
+    ok: missingPapers === 0 && missingScreening === 0 && fkViolations === 0 && staleWorks === 0,
     papersCount: papers.length,
     screeningCount: screening.length,
     worksCount: works.length,
     identifiersCount,
     conflictsCount,
     fkViolations,
+    staleWorks,
   };
 }
