@@ -18,17 +18,18 @@ const client = new HttpDbClient(turso.url);
 
 test("runSchemaMigrations applies numbered migrations in order and is idempotent", async () => {
   const first = await runSchemaMigrations(client);
-  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql"]);
+  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql"]);
   assert.deepEqual(first.alreadyApplied, []);
 
   const migRows = turso.db
     .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
     .all() as Array<{ version: number; name: string }>;
-  assert.equal(migRows.length, 2);
+  assert.equal(migRows.length, 3);
   assert.equal(migRows[0].version, 1);
   assert.equal(migRows[0].name, "0001_baseline.sql");
   assert.equal(migRows[1].version, 2);
   assert.equal(migRows[1].name, "0002_unified_works.sql");
+  assert.equal(migRows[2].name, "0003_screening_log_paper_index.sql");
 
   const tables = new Set(
     (
@@ -53,7 +54,7 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
   // Second run applies nothing
   const second = await runSchemaMigrations(client);
   assert.deepEqual(second.applied, []);
-  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql"]);
+  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql"]);
 });
 
 test("backfillUnifiedWorks migrates papers + screening_log + screening_decisions idempotently and logs DOI conflicts", async () => {
@@ -341,4 +342,41 @@ test("a scoped refresh projects only the named rows, and matches what a full bac
   assert.equal(linked.worksUpserted, 1);
   assert.equal(snapshot(), afterScoped);
   assert.equal((await backfillUnifiedWorks(client, { paperIds: [], screeningIds: [] })).worksUpserted, 0);
+});
+
+test("a scoped refresh after a screening record is unlinked or deleted matches a full backfill", async () => {
+  const snapshot = () =>
+    JSON.stringify([
+      turso.db.prepare("SELECT * FROM works ORDER BY work_id").all(),
+      turso.db.prepare("SELECT * FROM work_identifiers ORDER BY scheme, value").all(),
+      turso.db.prepare("SELECT * FROM screening_events ORDER BY id").all(),
+    ]);
+  const workIdA = deterministicWorkId("paper", "paperA2024");
+
+  // Unlinked: the record gets a work of its own, and paperA keeps its work (it is not taken over).
+  turso.db
+    .prepare("UPDATE screening_log SET paper_id = NULL, data = json_remove(data, '$.paper_id') WHERE id = ?")
+    .run("scr-linked-1");
+  await backfillUnifiedWorks(client, { screeningIds: ["scr-linked-1"] });
+  const workA = turso.db.prepare("SELECT work_id FROM works WHERE legacy_paper_id = 'paperA2024'").get() as { work_id: string };
+  assert.equal(workA.work_id, workIdA);
+  const own = turso.db.prepare("SELECT work_id FROM works WHERE legacy_screening_id = 'scr-linked-1'").get() as { work_id: string };
+  assert.equal(own.work_id, deterministicWorkId("screening", "scr-linked-1"));
+  const afterUnlink = snapshot();
+  await backfillUnifiedWorks(client);
+  assert.equal(snapshot(), afterUnlink, "a full backfill changes nothing after the scoped refresh of an unlink");
+
+  // Relinked, then deleted: the paper whose record it was is projected again.
+  turso.db.prepare("UPDATE screening_log SET paper_id = 'paperA2024', data = json_set(data, '$.paper_id', 'paperA2024') WHERE id = ?").run("scr-linked-1");
+  await backfillUnifiedWorks(client, { screeningIds: ["scr-linked-1"] });
+  const afterRelink = snapshot();
+  await backfillUnifiedWorks(client);
+  assert.equal(snapshot(), afterRelink, "a full backfill changes nothing after the scoped refresh of a relink");
+
+  turso.db.prepare("DELETE FROM screening_decisions WHERE id = ?").run("scr-linked-1");
+  turso.db.prepare("DELETE FROM screening_log WHERE id = ?").run("scr-linked-1");
+  await backfillUnifiedWorks(client, { screeningIds: ["scr-linked-1"] });
+  const afterDelete = snapshot();
+  await backfillUnifiedWorks(client);
+  assert.equal(snapshot(), afterDelete, "a full backfill changes nothing after the scoped refresh of a delete");
 });

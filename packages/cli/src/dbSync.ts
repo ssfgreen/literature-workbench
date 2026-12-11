@@ -847,7 +847,8 @@ export async function runDbPush(opts: PushOptions = {}): Promise<void> {
   if (annWatermarkToPush && !watermarkHeld) metaWrites.push({ sql: watermarkSql, args: [ZOTERO_ANNOTATION_STATE_KEY, JSON.stringify(annWatermarkToPush)] });
   await db.writeChunked(metaWrites);
 
-  await refreshWorksAfterPush(db, ordered.filter((i) => !raced.includes(i)));
+  // Raced rows are projected too: works follow what the database now holds, whoever wrote it.
+  await refreshWorksAfterPush(db, ordered);
 
   // Advance the base only for rows on which files and database now agree.
   const newBase: Base = base ?? new Map();
@@ -1570,8 +1571,11 @@ export async function runDbCommand(positional: string[], flags: Record<string, s
  * legacy rows are written, and the next push or full backfill brings works up to date.
  */
 async function refreshWorksAfterPush(db: DbClient, landed: PlanItem[]): Promise<void> {
-  const paperIds = landed.filter((i) => i.table === "papers" && i.action !== "delete").map((i) => i.key);
-  const screeningIds = landed.filter((i) => i.table === "screening_log" && i.action !== "delete").map((i) => i.key);
+  // Deleted ids stay in the scope: whatever now links to them (a paper whose primary screening record
+  // went) is projected again.
+  const changed = landed.filter((i) => i.action === "insert" || i.action === "update" || i.action === "delete");
+  const paperIds = changed.filter((i) => i.table === "papers").map((i) => i.key);
+  const screeningIds = changed.filter((i) => i.table === "screening_log").map((i) => i.key);
   const deleted = landed.filter((i) => (i.table === "papers" || i.table === "screening_log") && i.action === "delete").length;
   if (!paperIds.length && !screeningIds.length && !deleted) return;
   try {
