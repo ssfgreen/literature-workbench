@@ -674,8 +674,8 @@ export const App: React.FC = () => {
 
   const [overflowOpen, setOverflowOpen] = useState(false);
   const overflowRef = useRef<HTMLDivElement | null>(null);
-  // The tab strip scrolls sideways on narrow screens, which would clip an absolutely positioned
-  // menu, so the menu is placed in viewport coordinates under its button.
+  // The menu is placed in viewport coordinates under its button, so no ancestor's overflow clips it.
+  // (On phones this menu is hidden and its actions sit in the burger menu instead.)
   const [overflowPos, setOverflowPos] = useState<{ top: number; right: number } | null>(null);
   const toggleOverflow = (btn: HTMLElement) => {
     const r = btn.getBoundingClientRect();
@@ -686,10 +686,36 @@ export const App: React.FC = () => {
   // Open or closed with the other views' sidebars on a wide screen; a drawer, closed at first, on a phone.
   const graphSidebar = useFilterSidebar();
   const filtersOpen = graphSidebar.open;
-  // On phones the tab strip scrolls sideways: keep the current tab in view.
+  // On phones the tabs live in a burger menu that drops down under the top bar.
+  const [navOpen, setNavOpen] = useState(false);
+  const topbarRef = useRef<HTMLElement | null>(null);
+  const goTab = (t: TabKey) => {
+    setTab(t);
+    setNavOpen(false);
+  };
+  // The dropped-down list may use the height left under the top bar, which grows when the brand row wraps.
+  const toggleNav = () => {
+    const bottom = topbarRef.current?.getBoundingClientRect().bottom;
+    if (bottom != null) topbarRef.current?.style.setProperty("--nav-top", `${Math.ceil(bottom)}px`);
+    setNavOpen((v) => !v);
+  };
   useEffect(() => {
-    document.querySelector(".tabs .tab-btn.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [tab, !!data]);
+    if (!isPhone) setNavOpen(false);
+  }, [isPhone]);
+  useEffect(() => {
+    setNavOpen(false);
+  }, [tab]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setNavOpen(false);
+        topbarRef.current?.querySelector<HTMLButtonElement>(".nav-burger")?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [navOpen]);
   useEffect(() => {
     if (!overflowOpen) return;
     const onPointerDown = (e: MouseEvent) => {
@@ -982,13 +1008,13 @@ export const App: React.FC = () => {
   return (
     <AbstractHighlightsContext.Provider value={abstractHighlights}>
     <div className="app-shell">
-      <header className="topbar">
+      <header className={`topbar ${navOpen ? "nav-open" : ""}`} ref={topbarRef}>
         <div className="brand">
           <h1>
             <button
               type="button"
               className="brand-link"
-              onClick={() => setTab("library")}
+              onClick={() => goTab("library")}
               title="Go to Library"
             >
               {viewerConfig.projectName}
@@ -1012,32 +1038,49 @@ export const App: React.FC = () => {
             </span>
           ) : null}
         </div>
-        <div className="tabs">
-          <button className={`tab-btn ${tab === "library" ? "active" : ""}`} onClick={() => setTab("library")}>
+        <button
+          type="button"
+          className="nav-burger"
+          onClick={toggleNav}
+          aria-expanded={navOpen}
+          aria-controls="main-nav"
+          aria-label={`Menu (${TAB_LABELS[tab]})`}
+        >
+          <span className="nav-burger-label">{TAB_LABELS[tab]}</span>
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+            {navOpen ? (
+              <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            ) : (
+              <path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            )}
+          </svg>
+        </button>
+        <nav id="main-nav" className={`tabs ${navOpen ? "open" : ""}`} aria-label="Views">
+          <button className={`tab-btn ${tab === "library" ? "active" : ""}`} onClick={() => goTab("library")}>
             Library ({libraryNodes.length.toLocaleString()})
           </button>
-          <button className={`tab-btn ${tab === "graph" ? "active" : ""}`} onClick={() => setTab("graph")}>
+          <button className={`tab-btn ${tab === "graph" ? "active" : ""}`} onClick={() => goTab("graph")}>
             Graph
           </button>
-          <button className={`tab-btn ${tab === "prisma" ? "active" : ""}`} onClick={() => setTab("prisma")}>
+          <button className={`tab-btn ${tab === "prisma" ? "active" : ""}`} onClick={() => goTab("prisma")}>
             Searches
           </button>
-          <button className={`tab-btn ${tab === "screen" ? "active" : ""}`} onClick={() => setTab("screen")}>
+          <button className={`tab-btn ${tab === "screen" ? "active" : ""}`} onClick={() => goTab("screen")}>
             Screening ({data.partial === "core" ? "…" : admittedCount.toLocaleString()})
           </button>
-          <button className={`tab-btn ${tab === "queue" ? "active" : ""}`} onClick={() => setTab("queue")}>
+          <button className={`tab-btn ${tab === "queue" ? "active" : ""}`} onClick={() => goTab("queue")}>
             Triage
           </button>
-          <button className={`tab-btn ${tab === "reading" ? "active" : ""}`} onClick={() => setTab("reading")}>
+          <button className={`tab-btn ${tab === "reading" ? "active" : ""}`} onClick={() => goTab("reading")}>
             Reading List ({readingList.items.length})
           </button>
-          <button className={`tab-btn ${tab === "highlights" ? "active" : ""}`} onClick={() => setTab("highlights")}>
+          <button className={`tab-btn ${tab === "highlights" ? "active" : ""}`} onClick={() => goTab("highlights")}>
             Highlights
           </button>
-          <button className={`tab-btn ${tab === "evidence" ? "active" : ""}`} onClick={() => setTab("evidence")}>
+          <button className={`tab-btn ${tab === "evidence" ? "active" : ""}`} onClick={() => goTab("evidence")}>
             Evidence
           </button>
-          <button className={`tab-btn ${tab === "thesis" ? "active" : ""}`} onClick={() => setTab("thesis")}>
+          <button className={`tab-btn ${tab === "thesis" ? "active" : ""}`} onClick={() => goTab("thesis")}>
             Thesis idea
           </button>
           <div className="topbar-overflow" ref={overflowRef}>
@@ -1078,8 +1121,24 @@ export const App: React.FC = () => {
               </div>
             )}
           </div>
-        </div>
+          {/* On phones the "more actions" menu is folded into the burger menu. */}
+          <div className="nav-actions">
+            <button
+              type="button"
+              className="tab-btn"
+              disabled={screeningCount === 0}
+              onClick={() => {
+                exportScreeningDecisions();
+                setNavOpen(false);
+              }}
+              title="Download screening decisions for `lit candidates apply`"
+            >
+              Export Decisions ({screeningCount})
+            </button>
+          </div>
+        </nav>
       </header>
+      {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
       {tab === "reading" && <ProjectScopeBar listCount={readingList.items.length} nodes={allNodesMap} list={readingList} />}
 
       <ErrorBoundary label={TAB_LABELS[tab]} resetKey={tab}>

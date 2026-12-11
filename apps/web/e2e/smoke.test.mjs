@@ -58,8 +58,8 @@ after(async () => {
 });
 
 /** A page whose /api calls are answered from the fixtures; records writes and uncaught errors. */
-async function openPage() {
-  const page = await browser.newPage();
+async function openPage(options) {
+  const page = await browser.newPage(options);
   const errors = [];
   const writes = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -112,7 +112,7 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
   assert.equal(await page.evaluate(() => localStorage.getItem("lit_sync_passcode_v1")), null);
 
   await tab(/^Graph$/).click();
-  await page.locator("svg").first().waitFor();
+  await page.locator(".graph-wrap canvas").first().waitFor();
 
   // Searches: the run log, a run's hits (fetched when expanded), then the other sections.
   await tab(/^Searches$/).click();
@@ -141,6 +141,35 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
   // The paper page, opened straight from its URL.
   await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one`);
   await page.getByText("An abstract for Smoke Test Paper One.").first().waitFor();
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("on a phone the tabs open from a burger menu", async () => {
+  const { page, errors } = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await page.goto(`${BASE}/?tab=library`);
+  await page.getByText("Smoke Test Paper One").first().waitFor();
+
+  const burger = page.locator(".nav-burger");
+  const nav = page.locator("#main-nav");
+  assert.equal(await nav.isVisible(), false, "the tabs are hidden until the menu opens");
+  assert.equal(await burger.innerText(), "Library");
+
+  await burger.click();
+  await nav.waitFor({ state: "visible" });
+  assert.equal(await burger.getAttribute("aria-expanded"), "true");
+  await nav.locator(".tab-btn", { hasText: /^Reading List/ }).click();
+  await nav.waitFor({ state: "hidden" });
+  assert.equal(await burger.innerText(), "Reading List");
+  assert.match(page.url(), /tab=reading/);
+
+  // Tapping outside the open menu closes it without changing the view.
+  await burger.click();
+  await nav.waitFor({ state: "visible" });
+  await page.mouse.click(195, 800);
+  await nav.waitFor({ state: "hidden" });
+  assert.equal(await burger.innerText(), "Reading List");
 
   assert.deepEqual(errors, []);
   await page.close();
