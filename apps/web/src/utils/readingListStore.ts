@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { timeoutSignal } from "./timeoutSignal";
 import { classifyGet, describeFailure } from "./storeStatus";
-import { getSavedSyncPasscode, saveSyncPasscode } from "./zoteroResync";
+import { syncPasscodeHeaders } from "./syncAuth";
 import { useViewerConfig } from "./useViewerConfig";
 
 // Client state for the reading list. The list lives in the database behind /api/reading-list, so it
@@ -252,16 +252,14 @@ export async function postReadingList(
   passcodeOverride?: string
 ): Promise<{ ok: boolean; passcodeRequired?: boolean; items?: ReadingListItem[]; error?: string }> {
   try {
-    const passcode = passcodeOverride ?? getSavedSyncPasscode();
     const res = await fetch("/api/reading-list", {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...(passcode ? { "x-sync-passcode": passcode } : {}) },
+      headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcodeOverride) },
       body: JSON.stringify(body),
     });
     const data = await readJson(res);
     if (res.status === 401) return { ok: false, passcodeRequired: true, error: "Passcode needed to change the reading list." };
     if (!res.ok || !data) return { ok: false, error: String(data?.error ?? `Save failed (HTTP ${res.status})`) };
-    if (passcodeOverride) saveSyncPasscode(passcodeOverride);
     return { ok: true, items: cleanItems(data.items) };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };

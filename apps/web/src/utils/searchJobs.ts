@@ -1,5 +1,5 @@
 import { getJson, plural, type Job } from "./jobs";
-import { getSavedSyncPasscode, saveSyncPasscode } from "./zoteroResync";
+import { syncPasscodeHeaders } from "./syncAuth";
 
 // "New search": the request the form sends to POST /api/search, and the search job as the worker
 // (`lit search-job`, in the corpus repo's search.yml) reports it.
@@ -91,13 +91,12 @@ export interface SubmitSearchResponse {
   errors?: string[];
 }
 
-/** Queue a search. A passcode that the server accepts is remembered for the other write actions too. */
+/** Queue a search. A passcode the server accepts is remembered (as an HttpOnly cookie) for the other write actions too. */
 export async function submitSearch(request: SearchRequest, passcodeOverride?: string): Promise<SubmitSearchResponse> {
-  const passcode = passcodeOverride ?? getSavedSyncPasscode();
   try {
     const res = await fetch("/api/search", {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...(passcode ? { "x-sync-passcode": passcode } : {}) },
+      headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcodeOverride) },
       body: JSON.stringify(request),
     });
     if (!(res.headers.get("content-type") || "").includes("application/json")) {
@@ -105,7 +104,6 @@ export async function submitSearch(request: SearchRequest, passcodeOverride?: st
     }
     const data = (await res.json()) as Omit<SubmitSearchResponse, "status">;
     if (res.status === 401 && data.passcodeRequired) return { ok: false, status: 401, passcodeRequired: true, error: data.error };
-    if (res.status !== 401 && passcodeOverride) saveSyncPasscode(passcodeOverride);
     return { ...data, ok: res.ok && data.ok, status: res.status, error: data.error || (res.ok ? undefined : `HTTP ${res.status}`) };
   } catch (err) {
     return { ok: false, status: 0, error: err instanceof Error ? err.message : String(err) };

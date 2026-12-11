@@ -12,6 +12,7 @@
 import { next } from "@vercel/functions";
 
 const COOKIE = "lit_viewer_auth";
+const SYNC_COOKIE = "lit_sync_auth";
 const LOGIN_PATH = "/__login";
 const LOGOUT_PATH = "/__logout";
 const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
@@ -179,14 +180,11 @@ export default async function middleware(request) {
         headers: { allow: "GET, POST", "cache-control": "no-store" },
       });
     }
-    return new Response(null, {
-      status: 303,
-      headers: {
-        location: "/",
-        "set-cookie": `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`,
-        "cache-control": "no-store",
-      },
-    });
+    // Signing out also forgets the sync passcode this browser proved (api/_db.js sets that cookie).
+    const headers = new Headers({ location: "/", "cache-control": "no-store" });
+    headers.append("set-cookie", `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`);
+    headers.append("set-cookie", `${SYNC_COOKIE}=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0${secure}`);
+    return new Response(null, { status: 303, headers });
   }
 
   if (url.pathname === LOGIN_PATH) {

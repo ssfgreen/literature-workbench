@@ -1,4 +1,5 @@
 import type { PaperNode } from "../types";
+import { syncPasscodeHeaders } from "./syncAuth";
 import type { ZoteroJob } from "./zoteroJobs";
 
 /** What Zotero holds for one paper (single paper check), or a summary of the library sweep. */
@@ -52,25 +53,6 @@ export interface ZoteroResyncResponse {
   converted?: boolean;
 }
 
-const PASSCODE_STORAGE_KEY = "lit_sync_passcode_v1";
-
-export function getSavedSyncPasscode(): string {
-  try {
-    return localStorage.getItem(PASSCODE_STORAGE_KEY) || "";
-  } catch {
-    return "";
-  }
-}
-
-export function saveSyncPasscode(code: string): void {
-  try {
-    if (code) localStorage.setItem(PASSCODE_STORAGE_KEY, code);
-    else localStorage.removeItem(PASSCODE_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-}
-
 /**
  * Ask the server to resync with Zotero: the whole library, or one paper. The server writes what it
  * finds to the database and queues an import job when there is something to pull and convert.
@@ -80,13 +62,12 @@ export async function triggerZoteroResync(
     Partial<Pick<PaperNode, "authors" | "year" | "arxiv_id">>,
   passcodeOverride?: string
 ): Promise<ZoteroResyncResponse> {
-  const passcode = passcodeOverride ?? getSavedSyncPasscode();
   try {
     const res = await fetch("/api/zotero-resync", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(passcode ? { "x-sync-passcode": passcode } : {}),
+        ...syncPasscodeHeaders(passcodeOverride),
       },
       body: JSON.stringify(
         paper
@@ -121,7 +102,6 @@ export async function triggerZoteroResync(
     if (!res.ok) {
       return { ok: false, error: data.error || `HTTP ${res.status}` };
     }
-    if (passcodeOverride) saveSyncPasscode(passcodeOverride);
     return data;
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
