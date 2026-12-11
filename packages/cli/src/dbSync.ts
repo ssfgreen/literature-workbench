@@ -847,6 +847,8 @@ export async function runDbPush(opts: PushOptions = {}): Promise<void> {
   if (annWatermarkToPush && !watermarkHeld) metaWrites.push({ sql: watermarkSql, args: [ZOTERO_ANNOTATION_STATE_KEY, JSON.stringify(annWatermarkToPush)] });
   await db.writeChunked(metaWrites);
 
+  await refreshWorksAfterPush(db, ordered.filter((i) => !raced.includes(i)));
+
   // Advance the base only for rows on which files and database now agree.
   const newBase: Base = base ?? new Map();
   for (const t of TABLES) if (!newBase.has(t.name)) newBase.set(t.name, new Map());
@@ -1558,6 +1560,38 @@ export async function runDbCommand(positional: string[], flags: Record<string, s
       throw new Error(
         "Usage: lit db <migrate|migrate-works [--verify]|push [--dry-run] [--on-conflict fail|local|remote]|pull [--force]|status [--check]|backup <outDir>|mark-applied [--dry-run]|verify-candidate-links|job <start|progress|finish|fail|show> <id>>"
       );
+  }
+}
+
+/**
+ * Keep the unified works tables (works, work_identifiers, screening_events) in step with the papers
+ * and screening records this push wrote, so they never wait for the next full `lit db migrate-works`.
+ * Skipped until that migration has created the tables. A failure here does not undo the push: the
+ * legacy rows are written, and the next push or full backfill brings works up to date.
+ */
+async function refreshWorksAfterPush(db: DbClient, landed: PlanItem[]): Promise<void> {
+  const paperIds = landed.filter((i) => i.table === "papers" && i.action !== "delete").map((i) => i.key);
+  const screeningIds = landed.filter((i) => i.table === "screening_log" && i.action !== "delete").map((i) => i.key);
+  const deleted = landed.filter((i) => (i.table === "papers" || i.table === "screening_log") && i.action === "delete").length;
+  if (!paperIds.length && !screeningIds.length && !deleted) return;
+  try {
+    const exists = await db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'works'");
+    if (!exists.rows.length) return;
+    const { backfillUnifiedWorks } = await import("./migrations.ts");
+    const r = await backfillUnifiedWorks(db, { paperIds, screeningIds });
+    process.stderr.write(
+      `Works updated: ${r.worksUpserted} work(s), ${r.screeningEventsUpserted} screening event(s), ${r.identifiersInserted} new identifier(s)` +
+        (r.conflictsRecorded ? `, ${r.conflictsRecorded} identifier conflict(s) recorded` : "") +
+        ".\n"
+    );
+    if (deleted) {
+      process.stderr.write(`${deleted} deleted row(s) keep their works rows: works are never deleted automatically.\n`);
+    }
+  } catch (err) {
+    process.stderr.write(
+      `Warning: the push landed, but updating the works tables failed: ${err instanceof Error ? err.message : String(err)}. ` +
+        "Run `lit db migrate-works` to bring them up to date.\n"
+    );
   }
 }
 

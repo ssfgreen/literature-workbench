@@ -229,10 +229,45 @@ async function tableExists(client: DbClient, name: string): Promise<boolean> {
   return res.rows.length > 0;
 }
 
-export async function backfillUnifiedWorks(client: DbClient): Promise<BackfillUnifiedWorksResult> {
+/** Rows of `table` whose `keyColumn` is one of `ids`, fetched in batches. */
+async function selectWhereIn(
+  client: DbClient,
+  table: string,
+  columns: string[],
+  keyColumn: string,
+  ids: Iterable<string>
+): Promise<Array<Record<string, SqlValue>>> {
+  const all = [...new Set(ids)];
+  const out: Array<Record<string, SqlValue>> = [];
+  for (let i = 0; i < all.length; i += 200) {
+    const batch = all.slice(i, i + 200);
+    const res = await client.execute(
+      `SELECT ${columns.join(", ")} FROM ${table} WHERE ${keyColumn} IN (${batch.map(() => "?").join(", ")})`,
+      batch
+    );
+    for (const row of res.rows) {
+      const rec: Record<string, SqlValue> = {};
+      columns.forEach((c, j) => (rec[c] = row[j]));
+      out.push(rec);
+    }
+  }
+  return out;
+}
+
+/**
+ * Which legacy rows to project into works. Without a scope every row is projected (the full backfill).
+ * With one, only these papers and screening records (and the records linked to them) are: what
+ * `lit db push` uses after writing, so works stays in step without rewriting every row.
+ */
+export interface UnifiedWorksScope {
+  paperIds?: Iterable<string>;
+  screeningIds?: Iterable<string>;
+}
+
+export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWorksScope): Promise<BackfillUnifiedWorksResult> {
   const now = new Date().toISOString();
 
-  const papersRows = await client.selectAll("papers", [
+  const paperColumns = [
     "id",
     "title",
     "year",
@@ -249,8 +284,8 @@ export async function backfillUnifiedWorks(client: DbClient): Promise<BackfillUn
     "has_abstract",
     "data",
     "updated_at",
-  ]);
-  const screeningRows = await client.selectAll("screening_log", [
+  ];
+  const screeningColumns = [
     "id",
     "paper_id",
     "run_id",
@@ -263,11 +298,35 @@ export async function backfillUnifiedWorks(client: DbClient): Promise<BackfillUn
     "doi",
     "has_abstract",
     "data",
-  ]);
+  ];
+  const decisionColumns = ["id", "decision", "note", "decided_at", "applied_at"];
   const hasDecisionsTable = await tableExists(client, "screening_decisions");
-  const decisionRows = hasDecisionsTable
-    ? await client.selectAll("screening_decisions", ["id", "decision", "note", "decided_at", "applied_at"])
-    : [];
+
+  let papersRows: Array<Record<string, SqlValue>>;
+  let screeningRows: Array<Record<string, SqlValue>>;
+  let decisionRows: Array<Record<string, SqlValue>>;
+  if (!scope) {
+    papersRows = await client.selectAll("papers", paperColumns);
+    screeningRows = await client.selectAll("screening_log", screeningColumns);
+    decisionRows = hasDecisionsTable ? await client.selectAll("screening_decisions", decisionColumns) : [];
+  } else {
+    // A screening record linked to a paper is projected onto that paper's work, so take the paper too;
+    // and a paper brings every screening record linked to it (their identifiers and events).
+    const scopedScreening = await selectWhereIn(client, "screening_log", screeningColumns, "id", scope.screeningIds ?? []);
+    const paperIdsInScope = new Set(scope.paperIds ?? []);
+    for (const s of scopedScreening) {
+      const pid = str(s.paper_id);
+      if (pid) paperIdsInScope.add(pid);
+    }
+    papersRows = await selectWhereIn(client, "papers", paperColumns, "id", paperIdsInScope);
+    const linked = await selectWhereIn(client, "screening_log", screeningColumns, "paper_id", papersRows.map((p) => String(p.id)));
+    const byId = new Map<string, Record<string, SqlValue>>();
+    for (const s of [...scopedScreening, ...linked]) byId.set(String(s.id), s);
+    screeningRows = [...byId.values()];
+    decisionRows = hasDecisionsTable
+      ? await selectWhereIn(client, "screening_decisions", decisionColumns, "id", [...byId.keys(), ...papersRows.map((p) => String(p.id))])
+      : [];
+  }
 
   const existingWorksRows = await client.selectAll("works", [
     "work_id",

@@ -310,3 +310,35 @@ test("backfillUnifiedWorks migrates papers + screening_log + screening_decisions
   assert.equal(legacyPapersCount, 2);
   assert.equal(legacyScreeningCount, 4);
 });
+
+test("a scoped refresh projects only the named rows, and matches what a full backfill writes", async () => {
+  turso.db.prepare("UPDATE papers SET title = ? WHERE id = ?").run("Cognitive Offloading, Revised", "paperA2024");
+  turso.db
+    .prepare("UPDATE screening_log SET decision = 'exclude', data = json_set(data, '$.decision', 'exclude') WHERE id = ?")
+    .run("scr-cand-2");
+  const snapshot = () =>
+    JSON.stringify([
+      turso.db.prepare("SELECT * FROM works ORDER BY work_id").all(),
+      turso.db.prepare("SELECT * FROM work_identifiers ORDER BY scheme, value").all(),
+      turso.db.prepare("SELECT * FROM screening_events ORDER BY id").all(),
+    ]);
+
+  const scoped = await backfillUnifiedWorks(client, { paperIds: ["paperA2024"], screeningIds: ["scr-cand-2"] });
+  // paperA's work, plus the standalone candidate's work; nothing else is rewritten.
+  assert.equal(scoped.worksUpserted, 2);
+  assert.equal(scoped.identifiersInserted, 0);
+  const workA = turso.db.prepare("SELECT title FROM works WHERE legacy_paper_id = 'paperA2024'").get() as { title: string };
+  assert.equal(workA.title, "Cognitive Offloading, Revised");
+  const cand = turso.db.prepare("SELECT lifecycle_status FROM works WHERE legacy_screening_id = 'scr-cand-2'").get() as { lifecycle_status: string };
+  assert.equal(cand.lifecycle_status, "excluded");
+
+  const afterScoped = snapshot();
+  await backfillUnifiedWorks(client);
+  assert.equal(snapshot(), afterScoped, "a full backfill changes nothing after the scoped refresh");
+
+  // A screening record linked to a paper brings that paper into scope.
+  const linked = await backfillUnifiedWorks(client, { screeningIds: ["scr-linked-1"] });
+  assert.equal(linked.worksUpserted, 1);
+  assert.equal(snapshot(), afterScoped);
+  assert.equal((await backfillUnifiedWorks(client, { paperIds: [], screeningIds: [] })).worksUpserted, 0);
+});
