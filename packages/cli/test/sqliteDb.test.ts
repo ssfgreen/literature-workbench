@@ -8,14 +8,14 @@ import { DatabaseSync } from "node:sqlite";
 import { setupRepo } from "./helpers/repo.ts";
 
 const dir = setupRepo();
-process.env.TURSO_DATABASE_URL = "file:data/lit.sqlite";
+process.env.TURSO_DATABASE_URL = "file:.lit/lit.sqlite";
 
 const { DbError, openDb } = await import("../src/db.ts");
 const { SqliteDbClient, resolveFileUrl } = await import("../src/sqliteDb.ts");
 const { runSchemaMigrations } = await import("../src/migrations.ts");
 const { WorkRepository } = await import("../src/workRepo.ts");
 
-const dbFile = path.join(dir, "data/lit.sqlite");
+const dbFile = path.join(dir, ".lit/lit.sqlite");
 const client = openDb();
 const repo = new WorkRepository(client);
 
@@ -23,7 +23,10 @@ test("openDb opens a file: URL as a local SQLite database under the corpus repo"
   assert.ok(client instanceof SqliteDbClient);
   assert.equal(client.url, `file:${dbFile}`);
   assert.equal(resolveFileUrl("file:///tmp/x.sqlite"), "/tmp/x.sqlite");
-  assert.throws(() => resolveFileUrl("file:data/lit.db"), DbError, "the rebuilt query index is refused");
+  for (const bad of ["file:data/lit.db", "file:data/x.sqlite", "file://server/share/x.sqlite", "file:x.sqlite?mode=ro", "file:100%.sqlite", "file::memory:"]) {
+    assert.throws(() => resolveFileUrl(bad), DbError, bad);
+  }
+  assert.equal(resolveFileUrl("file://localhost/tmp/x.sqlite"), "/tmp/x.sqlite");
   assert.ok(fs.existsSync(dbFile));
 });
 
@@ -91,4 +94,34 @@ test("results are positional, so duplicate column names survive; selectAll pages
   const all = await client.selectAll("t", ["id", "v"], 7);
   assert.equal(all.length, 31);
   assert.deepEqual(all[1], { id: 10, v: "v0" });
+});
+
+test("whole numbers are stored as integers, as Turso stores them", async () => {
+  await client.execute("CREATE TABLE ty (v TEXT, n)");
+  await client.execute("INSERT INTO ty (v, n) VALUES (?, ?)", [7, 3]);
+  await client.execute("INSERT INTO ty (v, n) VALUES (?, ?)", [1.5, 2.5]);
+  const r = await client.execute("SELECT v, typeof(n), json_object('n', n) FROM ty ORDER BY rowid");
+  assert.deepEqual(r.rows, [["7", "integer", '{"n":3}'], ["1.5", "real", '{"n":2.5}']]);
+});
+
+test("execute refuses several statements; UPDATE of no row affects 0", async () => {
+  await assert.rejects(client.execute("INSERT INTO ty (v) VALUES ('a'); INSERT INTO ty (v) VALUES ('b')"), /one statement/);
+  const ok = await client.execute("SELECT 1; -- trailing comment\n");
+  assert.deepEqual(ok.rows, [[1]]);
+  assert.equal((await client.execute("UPDATE ty SET v = 'z' WHERE v = 'missing'")).affected, 0);
+});
+
+test("when SQLite rolls back by itself, the original error is reported and the client stays usable", async () => {
+  await client.execute("CREATE TABLE rb (id INTEGER PRIMARY KEY ON CONFLICT ROLLBACK)");
+  await assert.rejects(
+    client.transaction([
+      { sql: "INSERT INTO rb (id) VALUES (?)", args: [1] },
+      { sql: "INSERT INTO rb (id) VALUES (?)", args: [1] },
+    ]),
+    (err: Error) => err instanceof DbError && /UNIQUE/.test(err.message) && /rolled back/.test(err.message)
+  );
+  await assert.rejects(client.executeScript("BEGIN; INSERT INTO rb (id) VALUES (5); INSERT INTO nope VALUES (1);"), DbError);
+  // No transaction was left open by either failure.
+  await client.transaction([{ sql: "INSERT INTO rb (id) VALUES (?)", args: [2] }]);
+  assert.deepEqual((await client.execute("SELECT id FROM rb ORDER BY id")).rows, [[2]]);
 });

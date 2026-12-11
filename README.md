@@ -75,11 +75,12 @@ Every `lit db` and `lit works` command also runs against a local SQLite file. Se
 `file:` path (relative to the corpus repo) instead of a Turso URL; no token is needed:
 
 ```bash
-TURSO_DATABASE_URL=file:data/lit.sqlite npm --prefix ../literature-workbench run lit -- --repo . db migrate-works --verify
+TURSO_DATABASE_URL=file:.lit/lit.sqlite npm --prefix ../literature-workbench run lit -- --repo . db migrate-works --verify
 ```
 
-Keep the file out of git (it is a database, not a reviewable file) and do not point it at `data/lit.db`,
-which is the query index `lit export` rebuilds. The viewer's live API still needs Turso.
+Add `.lit/` to the corpus repo's `.gitignore`: a database (and its `-wal`/`-shm` files) is not a
+reviewable file. Paths under `data/` are refused, because CLI commands commit that folder. The viewer's
+live API still needs Turso.
 
 ### 4. Live Viewer with Turso + Vercel
 

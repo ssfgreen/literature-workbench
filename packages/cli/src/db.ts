@@ -286,7 +286,7 @@ export function openDb(): DbClient {
   if (!tursoDatabaseUrl) {
     throw new DbError(
       "TURSO_DATABASE_URL is not set. Set it (and TURSO_AUTH_TOKEN) in the environment or in .env.local to use the lit db commands, " +
-        "or set it to file:data/lit.sqlite to keep the database in a local file."
+        "or set it to file:.lit/lit.sqlite to keep the database in a local file."
     );
   }
   return openDbUrl(tursoDatabaseUrl, tursoAuthToken);
