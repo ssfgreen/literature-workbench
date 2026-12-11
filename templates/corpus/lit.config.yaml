@@ -81,3 +81,23 @@ zotero:
 
 pdf:
   converter: pymupdf4llm
+
+# Evidence Table (viewer): one column per facet of an agent extraction, compared across papers.
+# `path` is where the value sits inside the extraction's `facets` object (defaults to `key`);
+# `values` lists the allowed values, offered as filters. Push with `lit config push`.
+# extraction:
+#   facets:
+#     - key: design
+#       label: Study design
+#       path: study_design
+#       values: [rct, quasi_experiment, observational, qualitative, survey]
+#     - key: setting
+#       label: Setting
+#     - key: task
+#       label: Task type
+#       path: task.type
+#     - key: minutes
+#       label: Session length (min)
+#       path: session_minutes_typical
+#     - key: countries
+#       label: Countries

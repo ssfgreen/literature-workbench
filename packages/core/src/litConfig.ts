@@ -2,6 +2,8 @@
 // Zotero highlight palette, PDF converter, viewer settings). This module holds the schema and its
 // validation, which are pure; reading the file from disk lives in the CLI (packages/cli/src/litConfig.ts).
 
+import { evidenceFacetConfigs, evidenceFacetsProblem, type EvidenceFacetConfig } from "./evidence.ts";
+
 export interface LitConfigProject {
   name?: string;
   owner_label?: string;
@@ -69,8 +71,16 @@ export interface LitConfigPdf {
   command?: string;
 }
 
+/** One Evidence Table column, as written in lit.config.yaml (see ./evidence.ts). */
+export type LitConfigEvidenceFacet = EvidenceFacetConfig;
+
+export interface LitConfigExtraction {
+  facets?: LitConfigEvidenceFacet[];
+}
+
 export interface LitConfig {
   project?: LitConfigProject;
+  extraction?: LitConfigExtraction;
   disciplines?: LitConfigDiscipline[];
   screening?: LitConfigScreening;
   zotero?: LitConfigZotero;
@@ -261,6 +271,14 @@ export function validateLitConfig(raw: unknown, configPath: string): LitConfig {
     }
   }
 
+  if (raw.extraction !== undefined) {
+    if (!isPlainObject(raw.extraction)) throw new Error(`Invalid ${configPath}: extraction must be an object`);
+    if (raw.extraction.facets !== undefined) {
+      const problem = evidenceFacetsProblem(raw.extraction.facets);
+      if (problem) throw new Error(`Invalid ${configPath}: ${problem}`);
+    }
+  }
+
   if (raw.pdf !== undefined) {
     if (!isPlainObject(raw.pdf)) throw new Error(`Invalid ${configPath}: pdf must be an object`);
     if (raw.pdf.converter !== undefined) {
@@ -280,6 +298,8 @@ export interface ViewerConfigPayload {
   libraryDiscoveryUrl?: string;
   ezproxyPrefix?: string;
   defaultProjectTags?: string[];
+  /** Evidence Table columns (extraction.facets): labels and allowed values only, nothing sensitive. */
+  evidenceFacets?: LitConfigEvidenceFacet[];
 }
 
 /**
@@ -303,6 +323,9 @@ export function extractViewerConfig(cfg: LitConfig): ViewerConfigPayload {
   }
   if (Array.isArray(project?.default_project_tags)) {
     out.defaultProjectTags = project.default_project_tags.map((t) => t.trim()).filter(Boolean);
+  }
+  if (Array.isArray(cfg.extraction?.facets)) {
+    out.evidenceFacets = evidenceFacetConfigs(cfg.extraction.facets);
   }
   return out;
 }

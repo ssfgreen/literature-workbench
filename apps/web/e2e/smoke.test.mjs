@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { test, before, after } from "node:test";
 import { chromium } from "playwright";
-import { CANDIDATE_PAYLOAD, CORE_PAYLOAD, RUN_HITS } from "./fixtures.mjs";
+import { CANDIDATE_PAYLOAD, CORE_PAYLOAD, EVIDENCE, RUN_HITS, VIEWER_CONFIG } from "./fixtures.mjs";
 
 const PORT = Number(process.env.SMOKE_PORT || 4317);
 const BASE = `http://localhost:${PORT}`;
@@ -73,6 +73,19 @@ async function openPage() {
     switch (url.pathname) {
       case "/api/graph":
         return json(url.searchParams.get("tier") === "candidates" ? CANDIDATE_PAYLOAD : CORE_PAYLOAD);
+      case "/api/config":
+        return json({ ok: true, configured: true, config: VIEWER_CONFIG });
+      case "/api/extractions":
+        if (url.searchParams.get("facets") !== "1") break;
+        return json({
+          ok: true,
+          configured: true,
+          migrated: true,
+          sealed_count: EVIDENCE.sealed_count,
+          rows: url.searchParams.get("reveal") === "1"
+            ? [...EVIDENCE.rows, { paper_id: "smoke-paper-one-sealed", sealed: true, provenance: "agent_draft", quotes_passed: 0, quotes_failed: 0, facets: {} }]
+            : EVIDENCE.rows,
+        });
       case "/api/search-run-hits":
         return json({ ok: true, hits: RUN_HITS[url.searchParams.get("run_id")] ?? [] });
       case "/api/screening":
@@ -81,10 +94,9 @@ async function openPage() {
           ok: true,
           decisions: Object.fromEntries((req.postDataJSON()?.decisions ?? []).map((d) => [d.id, { decision: d.decision }])),
         });
-      default:
-        // Everything else behaves as on a deployment without that feature configured.
-        return json({ ok: false, error: "Not configured in the smoke test." }, 503);
     }
+    // Everything else behaves as on a deployment without that feature configured.
+    return json({ ok: false, error: "Not configured in the smoke test." }, 503);
   });
   return { page, errors, writes };
 }
@@ -129,6 +141,32 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
   // The paper page, opened straight from its URL.
   await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one`);
   await page.getByText("An abstract for Smoke Test Paper One.").first().waitFor();
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("the Evidence Table shows configured facets, filters by value and exports", async () => {
+  const { page, errors } = await openPage();
+  await page.goto(`${BASE}/?tab=evidence`);
+  const table = page.getByTestId("evidence-table");
+  await table.getByRole("columnheader", { name: "Study design" }).waitFor();
+  await table.getByText("Smoke Test Paper One").waitFor();
+  await table.getByText("Smoke Test Paper Two").waitFor();
+  assert.equal(await table.locator("tbody tr").count(), 2);
+  assert.match(await table.locator("tbody tr").first().innerText(), /agent draft/);
+
+  await table.locator("fieldset", { hasText: "Study design" }).getByRole("button", { name: /^survey/ }).click();
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=evidence-table] tbody tr").length === 1);
+  assert.match(await table.locator("tbody tr").first().innerText(), /Smoke Test Paper Two/);
+
+  const download = page.waitForEvent("download");
+  await table.getByRole("button", { name: "Export CSV" }).click();
+  const file = await download;
+  assert.match(file.suggestedFilename(), /^evidence-table-\d{4}-\d{2}-\d{2}\.csv$/);
+
+  await table.getByLabel(/Include sealed extractions \(1\)/).check();
+  await table.getByText(/1 extraction outside the library/).waitFor();
 
   assert.deepEqual(errors, []);
   await page.close();
