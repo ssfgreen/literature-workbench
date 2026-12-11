@@ -1568,7 +1568,9 @@ export async function runDbCommand(positional: string[], flags: Record<string, s
  * Keep the unified works tables (works, work_identifiers, screening_events) in step with the papers
  * and screening records this push wrote, so they never wait for the next full `lit db migrate-works`.
  * Skipped until that migration has created the tables. A failure here does not undo the push: the
- * legacy rows are written, and the next push or full backfill brings works up to date.
+ * legacy rows are written, and `lit db migrate-works` brings works up to date. Only rows this push
+ * wrote are projected: writes made elsewhere (the site's screening decisions, `lit db mark-applied`)
+ * reach works on the next push of the same row, or on the next full backfill.
  */
 async function refreshWorksAfterPush(db: DbClient, landed: PlanItem[]): Promise<void> {
   // Deleted ids stay in the scope: whatever now links to them (a paper whose primary screening record

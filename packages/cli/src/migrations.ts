@@ -256,7 +256,7 @@ async function selectWhereIn(
   return out.sort((a, b) => Number(a._rowid) - Number(b._rowid));
 }
 
-/** Above this many ids a scoped refresh reads more than the full backfill would, so it runs that instead. */
+/** Above this many ids a scoped refresh costs about as much as the full backfill, so it runs that instead. */
 const MAX_SCOPED_IDS = 2000;
 
 /**
@@ -360,13 +360,10 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
   ]);
 
   const existingWorkByPaperId = new Map<string, string>();
-  const existingWorkByScreeningId = new Map<string, string>();
   for (const row of existingWorksRows) {
     const workId = String(row.work_id);
     const lp = str(row.legacy_paper_id);
-    const ls = str(row.legacy_screening_id);
     if (lp) existingWorkByPaperId.set(lp, workId);
-    if (ls) existingWorkByScreeningId.set(ls, workId);
   }
 
   const claimedIdentifiers = new Map<string, string>();
@@ -458,6 +455,16 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
 
   const paperWorkIdById = new Map<string, string>();
   const screeningWorkIdById = new Map<string, string>();
+  // Works that belong to a paper (in the table, or given to one in this run) are never handed to a
+  // standalone screening record or to another paper.
+  const paperOwnedWorkIds = new Set<string>();
+  const unownedWorkByScreeningId = new Map<string, string>();
+  for (const row of existingWorksRows) {
+    const ls = str(row.legacy_screening_id);
+    if (str(row.legacy_paper_id)) paperOwnedWorkIds.add(String(row.work_id));
+    else if (ls) unownedWorkByScreeningId.set(ls, String(row.work_id));
+  }
+  const claimedWorkIds = new Set<string>();
 
   for (const p of papersRows) {
     const paperId = String(p.id);
@@ -467,13 +474,17 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
       linkedList.find((s) => str(s.decision) === "include") ?? linkedList[0] ?? null;
     const primaryScreeningId = primaryLinked ? str(primaryLinked.id) : null;
 
+    // A paper keeps its work; a new paper takes over the work of its primary screening record only
+    // when that work belongs to no paper (a record moved from another paper leaves that paper its work).
     let workId = existingWorkByPaperId.get(paperId);
     if (!workId && primaryScreeningId) {
-      workId = existingWorkByScreeningId.get(primaryScreeningId);
+      const candidate = unownedWorkByScreeningId.get(primaryScreeningId);
+      if (candidate && !claimedWorkIds.has(candidate)) workId = candidate;
     }
     if (!workId) {
       workId = deterministicWorkId("paper", paperId);
     }
+    claimedWorkIds.add(workId);
     paperWorkIdById.set(paperId, workId);
     for (const ls of linkedList) {
       screeningWorkIdById.set(String(ls.id), workId);
@@ -534,7 +545,6 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
     );
   }
 
-  const paperOwnedWorkIds = new Set(paperWorkIdById.values());
   for (const s of screeningRows) {
     const screeningId = String(s.id);
     const parsed = parseJsonObject<ScreeningDecision & { openalex_id?: string; s2_id?: string }>(s.data);
@@ -558,10 +568,14 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
       continue;
     }
 
-    // The work this record was the primary record of may belong to a paper (it was linked, now it is
-    // not): that work stays the paper's, and the record gets a work of its own.
-    const previous = existingWorkByScreeningId.get(screeningId);
-    const workId = previous && !paperOwnedWorkIds.has(previous) ? previous : deterministicWorkId("screening", screeningId);
+    // A record that was a paper's primary record (and is now unlinked, or its paper deleted) leaves
+    // that work to the paper and gets a work of its own. Its deterministic id may itself be the paper's
+    // (the paper took over the record's work when it was linked), hence the second, salted id.
+    const previous = unownedWorkByScreeningId.get(screeningId);
+    const free = (id: string) => !paperOwnedWorkIds.has(id) && !claimedWorkIds.has(id);
+    let workId = previous && free(previous) ? previous : deterministicWorkId("screening", screeningId);
+    if (!free(workId)) workId = deterministicWorkId("screening", `${screeningId}#unlinked`);
+    claimedWorkIds.add(workId);
     screeningWorkIdById.set(screeningId, workId);
 
     const title = str(s.title) ?? str(parsed.title) ?? screeningId;
