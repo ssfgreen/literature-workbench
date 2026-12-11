@@ -121,6 +121,10 @@ function printHelp(): void {
   console.log(`
 lit — Deep-Research Literature CLI
 
+--db (on candidates apply, candidates link, zotero sync, search-job, prisma backfill and prisma
+run-entries) reads and writes the database instead of the corpus files: no corpus file changes, the
+works tables stay in step, and \`lit db pull\` exports the result to files.
+
 Commands:
   migrate                                 Import existing _markdown/, theses, CSV maps & _related_work/
   reindex                                 Rebuild local SQLite + FTS5 index from data/*.jsonl
@@ -315,6 +319,30 @@ async function main() {
     flags.source = flags.source.replace(/\b(s2|semanticscholar|semantic_scholar)\b/gi, "semantic-scholar");
   }
 
+  // --db: run the command against the database instead of the corpus files (dbSession.ts). The
+  // commands listed here are safe to run again after a push that stopped partway; `candidates apply`
+  // and `zotero sync` handle --db themselves.
+  const sessionKey = ["prisma", "candidates", "zotero"].includes(cmd) ? `${cmd} ${positional[0] ?? ""}`.trim() : cmd;
+  if (flags.db && DATABASE_SESSION_COMMANDS.has(sessionKey)) {
+    if (typeof flags.db === "string") throw new Error("`--db` takes no value.");
+    return withDatabaseCorpus(() => dispatch(cmd, positional, flags));
+  }
+  if (flags.db && !["candidates apply", "zotero sync"].includes(sessionKey)) {
+    throw new Error(`\`lit ${sessionKey}\` does not run against the database yet: leave out --db (or run \`lit db pull\`, the command, then \`lit db push\`).`);
+  }
+  return dispatch(cmd, positional, flags);
+}
+
+/**
+ * Commands that run unchanged inside a database session when given --db: each is safe to run again
+ * (search-job derives its run id from the job id; candidates link recomputes the links; PRISMA backfill
+ * only adds missing provenance; run-entries derives run ids from the entry and the date and matches
+ * records already screened). Commands that reset or append on every run (prisma sweep, run-protocol)
+ * are left to the file workflow for now.
+ */
+const DATABASE_SESSION_COMMANDS = new Set(["search-job", "candidates link", "prisma backfill", "prisma run-entries"]);
+
+async function dispatch(cmd: string, positional: string[], flags: Record<string, string | boolean>): Promise<void> {
   switch (cmd) {
     case "migrate": {
       const res = runMigration();
