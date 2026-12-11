@@ -570,11 +570,13 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
 
     // A record that was a paper's primary record (and is now unlinked, or its paper deleted) leaves
     // that work to the paper and gets a work of its own. Its deterministic id may itself be the paper's
-    // (the paper took over the record's work when it was linked), hence the second, salted id.
+    // (the paper took over the record's work when it was linked), hence the salted ids, tried until one is free.
     const previous = unownedWorkByScreeningId.get(screeningId);
     const free = (id: string) => !paperOwnedWorkIds.has(id) && !claimedWorkIds.has(id);
     let workId = previous && free(previous) ? previous : deterministicWorkId("screening", screeningId);
-    if (!free(workId)) workId = deterministicWorkId("screening", `${screeningId}#unlinked`);
+    for (let n = 1; !free(workId); n++) {
+      workId = deterministicWorkId("screening", n === 1 ? `${screeningId}#unlinked` : `${screeningId}#unlinked${n}`);
+    }
     claimedWorkIds.add(workId);
     screeningWorkIdById.set(screeningId, workId);
 

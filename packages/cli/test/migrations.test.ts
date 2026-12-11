@@ -432,4 +432,12 @@ test("a record promoted into a paper and then unlinked, or moved to a new paper,
   assert.equal(paperWork("paperPromoted"), candWork);
   // The new paper takes over the record's own (unowned) work from the unlink, not the old paper's.
   assert.equal(paperWork("paperNew"), deterministicWorkId("screening", "scr-cand-2#unlinked"));
+
+  // Unlinked again: both papers keep their works, and the record gets a third.
+  link("scr-cand-2", null);
+  await scopedThenFull({ screeningIds: ["scr-cand-2"] }, "unlink from the new paper");
+  assert.equal(paperWork("paperPromoted"), candWork);
+  assert.equal(paperWork("paperNew"), deterministicWorkId("screening", "scr-cand-2#unlinked"));
+  const third = turso.db.prepare("SELECT work_id FROM works WHERE legacy_screening_id = 'scr-cand-2' AND legacy_paper_id IS NULL").get() as { work_id: string };
+  assert.equal(third.work_id, deterministicWorkId("screening", "scr-cand-2#unlinked2"));
 });
