@@ -20,6 +20,7 @@ import { PIPELINE_STAGES, classifyPaperVerification, paperStage, summarizeLedger
 import { preScreenCandidate } from "@lit-workbench/core/dist/preScreen.js";
 import { RELEVANCE_WEIGHTS, scorePapers, scoreRelevance, tierFromScore } from "@lit-workbench/core/dist/relevance.js";
 import { DEFAULT_LENSES } from "../_lenses.js";
+import { paperSource, worksReadable } from "../_works.js";
 
 const PAGE_SIZE = 1500;
 const OPTIONAL_TABLES = ["candidate_links", "paper_keywords", "paper_reading_state", "screening_decisions"];
@@ -174,7 +175,10 @@ export function buildGraphPayload(rows = {}, opts = {}) {
   };
 
   const readingStates = parseReadingStates(rows.paperReadingState ?? rows.paper_reading_state);
-  const papers = parseRecordList(rows.papers).map((rawPaper) => {
+  // Rows read from `works` carry the paper's immutable work_id alongside its JSON.
+  const papers = parseRecordList(rows.papers, (parsed, r) =>
+    r && r.work_id ? { ...parsed, work_id: String(r.work_id) } : parsed
+  ).map((rawPaper) => {
     const p = { ...rawPaper };
     p.authors = Array.isArray(p.authors) ? p.authors : [];
     p.tags = Array.isArray(p.tags) ? p.tags : [];
@@ -1077,6 +1081,10 @@ export function createGraphHandler({ dbConfigured: isConfigured, query: queryFn 
     try {
       const tier = readTierParam(req);
       let payload;
+      // Catalogue papers come from the live works once the database is migrated and in step.
+      const fromWorks = tier === "candidates" ? false : await worksReadable(queryFn);
+      const source = paperSource(fromWorks);
+      res.setHeader("X-Papers-Source", source.table);
 
       if (tier === "core") {
         const coreOptional = ["paper_keywords", "paper_reading_state", "screening_decisions"];
@@ -1098,7 +1106,7 @@ export function createGraphHandler({ dbConfigured: isConfigured, query: queryFn 
           paperReadingState,
           screeningDecisions,
         ] = await Promise.all([
-          queryKeyset(queryFn, "papers", "id, data"),
+          queryKeyset(queryFn, source.table, source.columns, source.where),
           queryFn("SELECT source_id, target_id, edge_type, origin, data FROM edges"),
           queryFn("SELECT id, data FROM search_runs"),
           queryFn("SELECT run_id, status, COUNT(*) AS n FROM search_run_hits GROUP BY run_id, status"),
@@ -1185,7 +1193,7 @@ export function createGraphHandler({ dbConfigured: isConfigured, query: queryFn 
           paperReadingState,
           screeningDecisions,
         ] = await Promise.all([
-          queryKeyset(queryFn, "papers", "id, data"),
+          queryKeyset(queryFn, source.table, source.columns, source.where),
           queryFn("SELECT source_id, target_id, edge_type, origin, data FROM edges"),
           queryFn("SELECT id, data FROM search_runs"),
           queryFn("SELECT run_id, status, paper_id FROM search_run_hits"),

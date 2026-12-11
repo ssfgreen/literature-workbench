@@ -66,6 +66,7 @@
 
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { STALE_ERROR, ZOTERO_JOB_TYPE, activeJob, getJob } from "../_jobs.js";
+import { workDataUpdate, worksWritable } from "../_works.js";
 import { recordArxivId, titleMatchScore } from "@lit-workbench/core/dist/match.js";
 import {
   ZoteroTimeBudgetError,
@@ -143,14 +144,21 @@ export function applyZoteroState(rec, { itemKey, pdfKey, hasPdf, pdfUploaded }, 
 const col = (v) => (typeof v === "string" && v !== "" ? v : null);
 
 /**
- * One UPDATE per changed paper. Each is conditional on the row still holding the JSON that was read,
- * so a worker push that lands in between is not overwritten (the next resync picks the paper up again).
+ * The statements for one changed paper: its UPDATE, conditional on the row still holding the JSON
+ * that was read, so a worker push that lands in between is not overwritten (the next resync picks the
+ * paper up again); then, once the database has works, the same JSON onto the paper's live work, which
+ * the graph reads. The paper's statement comes first in the returned list.
  */
-function paperUpdate(rec, rawData, now) {
-  return {
-    sql: "UPDATE papers SET data = ?, zotero_status = ?, zotero_item_key = ?, zotero_pdf_key = ?, updated_at = ? WHERE id = ? AND data = ?",
-    args: [JSON.stringify(rec), col(rec.zotero_status), col(rec.zotero_item_key), col(rec.zotero_pdf_key), now, rec.id, rawData],
-  };
+function paperUpdates(rec, rawData, now, withWorks) {
+  const data = JSON.stringify(rec);
+  const statements = [
+    {
+      sql: "UPDATE papers SET data = ?, zotero_status = ?, zotero_item_key = ?, zotero_pdf_key = ?, updated_at = ? WHERE id = ? AND data = ?",
+      args: [data, col(rec.zotero_status), col(rec.zotero_item_key), col(rec.zotero_pdf_key), now, rec.id, rawData],
+    },
+  ];
+  if (withWorks) statements.push(workDataUpdate(rec.id, data, col(rec.zotero_item_key), col(rec.zotero_pdf_key), now));
+  return statements;
 }
 
 /**
@@ -480,8 +488,10 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
   }
 
   if (save && changedPapers.length) {
-    const results = await writeBatch(changedPapers.map((p) => paperUpdate(p, rawById.get(p.id), now)));
-    changedPapers.forEach((p, i) => (results[i].rowsAffected ? result.updatedIds : result.skippedIds).push(p.id));
+    const withWorks = await worksWritable(query);
+    const perPaper = withWorks ? 2 : 1;
+    const results = await writeBatch(changedPapers.flatMap((p) => paperUpdates(p, rawById.get(p.id), now, withWorks)));
+    changedPapers.forEach((p, i) => (results[i * perPaper].rowsAffected ? result.updatedIds : result.skippedIds).push(p.id));
     result.saved = result.updatedIds.length > 0;
   }
   result.notUploaded = papers.filter((p) => !p.markdown_path && p.zotero_status === "in_zotero_pdf" && p.zotero_pdf_synced === false).map((p) => p.id);
@@ -690,7 +700,7 @@ async function resyncPaper({ apiKey, userId, body, save, token }) {
     now
   );
   if (changed) {
-    const [res] = await writeBatch([paperUpdate(rec, rows[0].data, now)]);
+    const [res] = await writeBatch(paperUpdates(rec, rows[0].data, now, await worksWritable(query)));
     result.saved = res.rowsAffected > 0;
     if (result.saved) result.updatedIds.push(paperId);
   }

@@ -199,6 +199,8 @@ export interface PrismaSummary {
 
 export interface PaperNode {
   id: string;
+  /** The paper's immutable work id, present when the site reads the unified works table. */
+  work_id?: string;
   work_type: string;
   title: string;
   authors: string[];
