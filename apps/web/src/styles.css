@@ -900,7 +900,7 @@ body,
 }
 
 /* ------------------------------------------------------------------ */
-/* Phones: header in two rows, graph filters in a drawer, the paper     */
+/* Phones: tabs in a burger menu, graph filters in a drawer, the paper  */
 /* inspector as a bottom sheet, and table rows as cards.                */
 /* ------------------------------------------------------------------ */
 @media (max-width: 760px) {
@@ -937,8 +937,15 @@ body,
   .brand h1 {
     min-width: 0;
     flex-shrink: 1;
+  }
+
+  /* Ellipsis on the button itself: on the h1 it would hide the whole inline-block button. */
+  .brand h1 .brand-link {
+    display: block;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .nav-burger {
@@ -979,7 +986,8 @@ body,
     top: 100%;
     left: 0;
     right: 0;
-    max-height: calc(100dvh - 60px);
+    max-height: calc(100vh - var(--nav-top, 60px));
+    max-height: calc(100dvh - var(--nav-top, 60px));
     overflow-y: auto;
     padding: 8px 12px 12px;
     background: var(--panel);

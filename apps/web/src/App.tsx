@@ -674,8 +674,8 @@ export const App: React.FC = () => {
 
   const [overflowOpen, setOverflowOpen] = useState(false);
   const overflowRef = useRef<HTMLDivElement | null>(null);
-  // The tab strip scrolls sideways on narrow screens, which would clip an absolutely positioned
-  // menu, so the menu is placed in viewport coordinates under its button.
+  // The menu is placed in viewport coordinates under its button, so no ancestor's overflow clips it.
+  // (On phones this menu is hidden and its actions sit in the burger menu instead.)
   const [overflowPos, setOverflowPos] = useState<{ top: number; right: number } | null>(null);
   const toggleOverflow = (btn: HTMLElement) => {
     const r = btn.getBoundingClientRect();
@@ -692,6 +692,12 @@ export const App: React.FC = () => {
   const goTab = (t: TabKey) => {
     setTab(t);
     setNavOpen(false);
+  };
+  // The dropped-down list may use the height left under the top bar, which grows when the brand row wraps.
+  const toggleNav = () => {
+    const bottom = topbarRef.current?.getBoundingClientRect().bottom;
+    if (bottom != null) topbarRef.current?.style.setProperty("--nav-top", `${Math.ceil(bottom)}px`);
+    setNavOpen((v) => !v);
   };
   useEffect(() => {
     if (!isPhone) setNavOpen(false);
@@ -1008,7 +1014,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               className="brand-link"
-              onClick={() => setTab("library")}
+              onClick={() => goTab("library")}
               title="Go to Library"
             >
               {viewerConfig.projectName}
@@ -1035,7 +1041,7 @@ export const App: React.FC = () => {
         <button
           type="button"
           className="nav-burger"
-          onClick={() => setNavOpen((v) => !v)}
+          onClick={toggleNav}
           aria-expanded={navOpen}
           aria-controls="main-nav"
           aria-label={`Menu (${TAB_LABELS[tab]})`}
@@ -1125,6 +1131,7 @@ export const App: React.FC = () => {
                 exportScreeningDecisions();
                 setNavOpen(false);
               }}
+              title="Download screening decisions for `lit candidates apply`"
             >
               Export Decisions ({screeningCount})
             </button>
