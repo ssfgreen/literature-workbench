@@ -1573,13 +1573,12 @@ export async function runDbCommand(positional: string[], flags: Record<string, s
  * reach works on the next push of the same row, or on the next full backfill.
  */
 async function refreshWorksAfterPush(db: DbClient, landed: PlanItem[]): Promise<void> {
-  // Deleted ids stay in the scope: whatever now links to them (a paper whose primary screening record
-  // went) is projected again.
+  // Deleted ids stay in the scope: their works are retired, and whatever now links to them (a paper
+  // whose primary screening record went) is projected again.
   const changed = landed.filter((i) => i.action === "insert" || i.action === "update" || i.action === "delete");
   const paperIds = changed.filter((i) => i.table === "papers").map((i) => i.key);
   const screeningIds = changed.filter((i) => i.table === "screening_log").map((i) => i.key);
-  const deleted = landed.filter((i) => (i.table === "papers" || i.table === "screening_log") && i.action === "delete").length;
-  if (!paperIds.length && !screeningIds.length && !deleted) return;
+  if (!paperIds.length && !screeningIds.length) return;
   try {
     const exists = await db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'works'");
     if (!exists.rows.length) return;
@@ -1587,12 +1586,10 @@ async function refreshWorksAfterPush(db: DbClient, landed: PlanItem[]): Promise<
     const r = await backfillUnifiedWorks(db, { paperIds, screeningIds });
     process.stderr.write(
       `Works updated: ${r.worksUpserted} work(s), ${r.screeningEventsUpserted} screening event(s), ${r.identifiersInserted} new identifier(s)` +
+        (r.worksRetired ? `, ${r.worksRetired} retired` : "") +
         (r.conflictsRecorded ? `, ${r.conflictsRecorded} identifier conflict(s) recorded` : "") +
         ".\n"
     );
-    if (deleted) {
-      process.stderr.write(`${deleted} deleted row(s) keep their works rows: works are never deleted automatically.\n`);
-    }
   } catch (err) {
     process.stderr.write(
       `Warning: the push landed, but updating the works tables failed: ${err instanceof Error ? err.message : String(err)}. ` +
