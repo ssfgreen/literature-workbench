@@ -55,7 +55,7 @@ const { recomputeReadingStates, loadReadingStates, saveReadingStates } = await i
 const { runDbPush, runDbPull, runDbMigrate, runDbStatus, runDbBackup, runDbMarkApplied } = await import("../src/dbSync.ts");
 const { applyCandidateDecisions, readCandidateDecisions } = await import("../src/candidates.ts");
 const { PATHS } = await import("../src/config.ts");
-const { DbClient } = await import("../src/db.ts");
+const { HttpDbClient } = await import("../src/db.ts");
 const sealed = await import("../src/sealed.ts");
 const { writeZoteroAnnotationState, readZoteroAnnotationState, clearZoteroAnnotationState } = await import("../src/zoteroSyncState.ts");
 
@@ -66,7 +66,7 @@ const childrenRead = new Map(papers.filter((p) => p.zotero_item_key).map((p) => 
 recomputeReadingStates(papers, { now: "2026-12-01T00:00:00.000Z", isSync: true, childrenRead });
 recomputeReadingStates(papers, { now: "2026-12-01T00:00:00.000Z", isSync: true });
 savePapers(papers);
-const db = new DbClient(turso.url);
+const db = new HttpDbClient(turso.url);
 const count = (table: string) => Number((turso.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n);
 const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
   const log = console.log;

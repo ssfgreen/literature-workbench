@@ -9,9 +9,9 @@ const turso = await startFakeTurso();
 after(() => turso.close());
 turso.db.exec(fs.readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8"));
 
-const { DbClient } = await import("../src/db.ts");
+const { HttpDbClient } = await import("../src/db.ts");
 const { renameReadingListItems } = await import("../src/readingList.ts");
-const db = new DbClient(turso.url);
+const db = new HttpDbClient(turso.url);
 const rows = () =>
   (turso.db.prepare("SELECT item_id, added_at, position, status, note, projects FROM reading_list ORDER BY position").all() as Array<Record<string, unknown>>).map((r) => ({ ...r }));
 

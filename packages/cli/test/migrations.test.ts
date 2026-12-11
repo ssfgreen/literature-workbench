@@ -8,13 +8,13 @@ const turso = await startFakeTurso();
 process.env.TURSO_DATABASE_URL = turso.url;
 after(() => turso.close());
 
-const { DbClient } = await import("../src/db.ts");
+const { HttpDbClient } = await import("../src/db.ts");
 const { backfillUnifiedWorks, deterministicWorkId, runSchemaMigrations, verifyUnifiedWorks } = await import(
   "../src/migrations.ts"
 );
 const { runDbMigrateWorks } = await import("../src/dbSync.ts");
 
-const client = new DbClient(turso.url);
+const client = new HttpDbClient(turso.url);
 
 test("runSchemaMigrations applies numbered migrations in order and is idempotent", async () => {
   const first = await runSchemaMigrations(client);

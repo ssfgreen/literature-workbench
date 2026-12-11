@@ -69,7 +69,20 @@ npm --prefix ../literature-workbench run lit -- --repo . search-api "cognitive o
 npm --prefix ../literature-workbench run lit -- --repo . export
 ```
 
-### 3. Live Viewer with Turso + Vercel
+### 3. A database without Turso (offline)
+
+Every `lit db` and `lit works` command also runs against a local SQLite file. Set the database URL to a
+`file:` path (relative to the corpus repo) instead of a Turso URL; no token is needed:
+
+```bash
+TURSO_DATABASE_URL=file:.lit/lit.sqlite npm --prefix ../literature-workbench run lit -- --repo . db migrate-works --verify
+```
+
+Add `.lit/` to the corpus repo's `.gitignore`: a database (and its `-wal`/`-shm` files) is not a
+reviewable file. Paths under `data/` are refused, because CLI commands commit that folder. The viewer's
+live API still needs Turso.
+
+### 4. Live Viewer with Turso + Vercel
 
 1. **Create a Turso database** and add `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` to `.env.local`.
 2. **Migrate and push your corpus state:**
