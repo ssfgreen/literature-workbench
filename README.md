@@ -91,7 +91,11 @@ live API still needs Turso.
    npm --prefix ../literature-workbench run lit -- --repo . db migrate
    npm --prefix ../literature-workbench run lit -- --repo . db push
    ```
-3. **Run the viewer locally** (`npm run dev` from the monorepo root) or **deploy `apps/web` to Vercel**:
+3. **Apply screening decisions straight to the database.** `lit candidates apply --db` reads the decisions
+   saved in the viewer, applies them, writes the result back (keeping the works tables in step) and marks
+   them applied, in one step and without changing the corpus files. `lit db pull` exports the result to
+   files when you want them.
+4. **Run the viewer locally** (`npm run dev` from the monorepo root) or **deploy `apps/web` to Vercel**:
    - Set Root Directory to `apps/web`.
    - Configure environment variables: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `VIEWER_PASSWORD`, optional `SYNC_PASSCODE`, and for GitHub Actions triggers: `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPO_OWNER`, `GITHUB_CORPUS_REPO`, `ZOTERO_API_KEY`, `ZOTERO_USER_ID`.
 

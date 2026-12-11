@@ -349,6 +349,9 @@ export interface CandidateDecision {
 }
 
 /** Apply human screening decisions (exported from the viewer's Screening tab) to the store. */
+const normaliseTitleKey = (title: unknown): string =>
+  typeof title === "string" ? title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() : "";
+
 export function applyCandidateDecisions(
   decisions: CandidateDecision[],
   opts: { dryRun?: boolean } = {}
@@ -388,6 +391,18 @@ export function applyCandidateDecisions(
       }
     }
     if (allowIdentityMatch) {
+      // A paper an earlier run of this command created from the record (its push failed before the
+      // record was written back): same screening source, title and year.
+      const titleKey = normaliseTitleKey(s.title);
+      if (titleKey) {
+        const p = papers.find(
+          (x) =>
+            (x.sources ?? []).includes(`screening:${s.run_id}`) &&
+            normaliseTitleKey(x.title) === titleKey &&
+            (x.year ?? null) === (s.year ?? null)
+        );
+        if (p) return p;
+      }
       if (s.zotero_item_key) {
         const p = papers.find((x) => x.zotero_item_key === s.zotero_item_key);
         if (p) return p;

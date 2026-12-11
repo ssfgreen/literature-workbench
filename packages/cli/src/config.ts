@@ -52,6 +52,9 @@ export const PATHS = {
   apiCacheDir: path.join(REPO_ROOT, "data/.api_cache"),
   // Local record of what `lit db pull` / `lit db push` last saw in the database (inside the gitignored cache).
   dbSyncStateDir: path.join(REPO_ROOT, "data/.api_cache/db_sync"),
+  /** The Zotero item and annotation watermarks (zoteroSyncState.ts), kept with the sync state. */
+  zoteroSyncStateJson: path.join(REPO_ROOT, "data/.api_cache/zotero_sync_state.json"),
+  zoteroAnnotationStateJson: path.join(REPO_ROOT, "data/.api_cache/zotero_annotation_state.json"),
   auditReviewedJson: path.join(REPO_ROOT, "data/audit_reviewed.json"),
   graphJson: path.join(REPO_ROOT, "data/graph.json"),
   cardsDir: path.join(REPO_ROOT, "library/cards"),
