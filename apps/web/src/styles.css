@@ -2327,7 +2327,6 @@ button.pp-chip {
   border-radius: 14px 14px 0 0;
   box-shadow: 0 -6px 24px rgba(28, 25, 23, 0.16);
   padding: 10px max(10px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-  max-height: 70vh;
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: manipulation;
@@ -2350,7 +2349,7 @@ button.pp-chip {
 .ah-sheet .ah-recolour { display: flex; justify-content: space-between; }
 .ah-sheet .ah-dot { width: 36px; height: 36px; font-size: 13px; }
 /* 16px keeps the phone from zooming in when the comment takes the cursor. */
-.ah-sheet .ah-comment { font-size: 16px; }
+.ah-sheet .ah-comment, .ah-sheet .ah-problem input { font-size: 16px; }
 .ah-sheet .ah-editor-foot { justify-content: space-between; }
 .ah-sheet .ah-remove, .ah-sheet .ah-editor-foot .tab-btn { min-height: 40px; padding: 0 12px; font-size: 14px; }
 .ah-under { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--ink-muted); }

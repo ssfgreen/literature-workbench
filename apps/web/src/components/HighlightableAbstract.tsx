@@ -72,8 +72,10 @@ function useCoarsePointer(): boolean {
 const BAR_ROOM = 170;
 
 const dockFor = (rect: DOMRect): Dock => {
-  const vh = window.visualViewport?.height ?? window.innerHeight;
-  return rect.bottom > vh - BAR_ROOM && rect.top > BAR_ROOM ? "top" : "bottom";
+  const vv = window.visualViewport;
+  const top = vv?.offsetTop ?? 0;
+  const vh = vv?.height ?? window.innerHeight;
+  return rect.bottom - top > vh - BAR_ROOM && rect.top - top > BAR_ROOM ? "top" : "bottom";
 };
 
 const isTyping = (t: EventTarget | null) => {
@@ -113,17 +115,21 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
   const readSelection = useCallback(() => {
     const root = rootRef.current;
     const sel = window.getSelection();
-    if (!root || !sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    // The docked bar never outlives the selection it was offered for (it has no click outside to close it).
+    const none = () => {
+      if (touch) setPop((p) => (p?.kind === "new" ? null : p));
+    };
+    if (!root || !sel || sel.rangeCount === 0 || sel.isCollapsed) return none();
     const range = sel.getRangeAt(0);
     const startIn = root.contains(range.startContainer);
     const endIn = root.contains(range.endContainer);
-    if (!startIn && !endIn) return;
+    if (!startIn && !endIn) return none();
     // A selection that runs past either end of the abstract (a triple click, a drag past the last
     // line) is clipped to it.
     const a = startIn ? offsetIn(root, range.startContainer, range.startOffset) : 0;
     const b = endIn ? offsetIn(root, range.endContainer, range.endOffset) : text.length;
     const t = trimRange(text, a, b);
-    if (!t) return;
+    if (!t) return none();
     if (t.end - t.start > MAX_QUOTE) {
       setTooLong(true);
       setPop(null);
@@ -341,6 +347,8 @@ function Popover({
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   /** Docked: how far the visible part of the page is from the edge of the layout (keyboard, zoom). */
   const [edge, setEdge] = useState(0);
+  /** Docked: the most room the visible part of the page has for it (little, with the keyboard up). */
+  const [room, setRoom] = useState<number | undefined>(undefined);
   const place = useCallback(() => {
     const el = ref.current;
     if (!el) return;
@@ -348,6 +356,7 @@ function Popover({
       const vv = window.visualViewport;
       const off = !vv ? 0 : dock === "top" ? vv.offsetTop : window.innerHeight - vv.offsetTop - vv.height;
       setEdge(Math.max(0, Math.round(off)));
+      setRoom(vv ? Math.max(120, Math.round(vv.height - 12)) : undefined);
       return;
     }
     const w = el.offsetWidth;
@@ -409,7 +418,7 @@ function Popover({
   }, [onClose, place, dock, followsSelection]);
   if (dock)
     return createPortal(
-      <div ref={ref} className={`ah-pop ah-sheet ah-sheet-${dock}`} role="dialog" aria-label={label} style={{ [dock]: edge }} onPointerDown={onPress}>
+      <div ref={ref} className={`ah-pop ah-sheet ah-sheet-${dock}`} role="dialog" aria-label={label} style={{ [dock]: edge, maxHeight: room }} onPointerDown={onPress}>
         {children}
       </div>,
       document.body
