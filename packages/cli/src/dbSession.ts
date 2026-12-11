@@ -31,8 +31,9 @@ function sessionPathKeys(): PathKey[] {
     if (key === "apiCacheDir") continue;
     if (value === dataDir || value.startsWith(dataDir + path.sep)) keys.push(key);
   }
-  // A pull writes paper cards and removes card files the database lacks.
-  keys.push("cardsDir", "extractionsDir");
+  // A pull writes paper cards and removes card files the database lacks. (Extractions stay: only
+  // `lit export` writes them, and commands read the repository's copies.)
+  keys.push("cardsDir");
   return keys;
 }
 

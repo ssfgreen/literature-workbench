@@ -190,7 +190,7 @@ Commands:
                                           Copy the highlights made on abstracts in the viewer into Zotero, as
                                           highlight annotations placed on each paper's PDF (tag lit-abstract).
                                           Needs a Zotero key with write access.
-  zotero sync [--full [--screen-all]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F]
+  zotero sync [--full [--screen-all]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F] [--db]
                                           Live-sync Zotero items & PDF attachments via Zotero Web API v3;
                                           items not in the catalogue go to Screening (--no-screening: don't).
                                           Reads only what changed since the last sync (watermark kept in the
@@ -202,6 +202,8 @@ Commands:
                                           since the annotation watermark and derives read depth from them
                                           (resets manual marks Zotero does not back). --annotations-backfill:
                                           read all annotations and notes once (first run; local). --skip-reading
+                                          --db: read and write the database (papers, screening, annotations,
+                                          watermarks) instead of the corpus files; no corpus file changes
   zotero reading-state [--dry-run]        (Skipped until the annotation backfill has run) Re-derive read depth from the local copy of annotations and notes (no API)
   zotero fix [--dry-run] [--only <itemKey>] [--min-score 0.9]
                                           Rewrite preprint / DOI-less Zotero items as the official published record
@@ -628,7 +630,9 @@ async function main() {
         return;
       }
       if (sub === "sync") {
-        const res = await runZoteroSync({
+        // --db: read and write the database instead of the corpus files (see dbSession.ts). Safe to
+        // run again after a push that stopped partway: records and papers are keyed by Zotero item.
+        const sync = () => runZoteroSync({
           collection: typeof flags.collection === "string" ? flags.collection : undefined,
           importMissing: Boolean(flags["import-missing"]),
           screenMissing: !flags["no-screening"],
@@ -638,6 +642,8 @@ async function main() {
           annotationsBackfill: Boolean(flags["annotations-backfill"]),
           skipReading: Boolean(flags["skip-reading"]),
         });
+        if (typeof flags.db === "string") throw new Error("`--db` takes no value.");
+        const res = flags.db ? await withDatabaseCorpus(sync) : await sync();
         // For the Zotero import worker: `lit zotero ingest --result-file` keeps what is written here.
         if (typeof flags["result-file"] === "string") {
           fs.mkdirSync(path.dirname(path.resolve(flags["result-file"])), { recursive: true });
