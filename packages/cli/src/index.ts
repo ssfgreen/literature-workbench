@@ -48,7 +48,8 @@ import { agentScreenStatus, importAgentScreens } from "./agentScreen.ts";
 import { checkGraph, syncGraph } from "./graphSync.ts";
 import { loadAdmissionConfig, summariseAdmission } from "./admission.ts";
 import { hasUsableAbstract, isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
-import { runConfigPush, runDbCommand, runProjectsPush } from "./dbSync.ts";
+import { runConfigPush, runDbCommand, runDbMarkApplied, runProjectsPush } from "./dbSync.ts";
+import { withDatabaseCorpus } from "./dbSession.ts";
 import { extractMarkdownCitations } from "./localRefs.ts";
 import { runReadingListCommand } from "./readingList.ts";
 import { runWorksCommand } from "./workRepo.ts";
@@ -165,6 +166,9 @@ Commands:
                                           Apply include/exclude decisions made in the viewer's Screening tab (by default
                                           the ones it saved to data/screening_decisions.jsonl): included candidates
                                           become catalogue records with their citation links
+  candidates apply --db [--dry-run]       The same, straight against the database: reads the viewer's decisions there,
+                                          applies them, writes the result back (works included) and marks them applied.
+                                          No corpus file changes; \`lit db pull\` exports the result
   abstracts backfill [--limit N] [--sources openalex,semantic-scholar,crossref,arxiv,eric] [--no-title] [--title-sources a,b] [--refresh] [--dry-run]
                                           Find the abstract of every record that lacks one (screening log, search hits and
                                           catalogue) by DOI, arXiv id, then exact title and year, and apply the abstract
@@ -879,6 +883,23 @@ async function main() {
       const sub = positional[0] || "list";
       if (sub === "link") {
         console.log(JSON.stringify(await linkCandidates(), null, 2));
+        return;
+      }
+      if (sub === "apply" && flags.db) {
+        // The whole loop against the database: read the decisions the viewer saved, apply them, write
+        // the result back (works included) and mark the decisions applied. No corpus file changes.
+        if (positional[1]) throw new Error("`lit candidates apply --db` reads the decisions from the database; it takes no file.");
+        const dryRun = Boolean(flags["dry-run"]);
+        const out = await withDatabaseCorpus(
+          () => {
+            const decisions = readCandidateDecisions(PATHS.screeningDecisionsJsonl);
+            const result = applyCandidateDecisions(decisions, { dryRun });
+            const skipped = result.skipped.filter((s) => !s.why.startsWith("already decided"));
+            return { database: true, dry_run: dryRun, decisions: decisions.length, ...result, skipped };
+          },
+          { dryRun, afterPush: () => runDbMarkApplied() }
+        );
+        console.log(JSON.stringify(out, null, 2));
         return;
       }
       if (sub === "apply") {
