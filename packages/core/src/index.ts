@@ -12,6 +12,7 @@ export * from "./litConfig.ts";
 export * from "./match.ts";
 export * from "./normalize.ts";
 export * from "./pipeline.ts";
+export * from "./importDate.ts";
 export * from "./preScreen.ts";
 export * from "./relevance.ts";
 export * from "./schema.ts";

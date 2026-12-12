@@ -1332,6 +1332,52 @@ body,
     flex-basis: 100%;
   }
 
+  /* Screening has an Added column after Year, so its labelled cells run one further (6 to 10). */
+  .screening-table.work-table td:nth-child(9) {
+    grid-column: 1 / 3;
+    display: block;
+  }
+
+  .screening-table.work-table td:nth-child(10)::before {
+    display: block;
+    font-family: var(--font-sans);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ink-faint);
+  }
+
+  .screening-table.work-table td:nth-child(6)::before {
+    content: "Added";
+  }
+
+  .screening-table.work-table td:nth-child(7)::before {
+    content: "Cites";
+  }
+
+  .screening-table.work-table td:nth-child(8)::before {
+    content: "Ancestors";
+  }
+
+  .screening-table.work-table td:nth-child(9)::before {
+    content: "Descend.";
+    margin-bottom: 0;
+    flex-basis: auto;
+  }
+
+  .screening-table.work-table td:nth-child(10)::before {
+    content: "Source";
+    margin-bottom: 2px;
+    flex-basis: 100%;
+  }
+
+  .screening-table.work-table td:nth-child(10) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+
   .reading-table td:nth-child(11) {
     grid-column: 1 / 3;
   }

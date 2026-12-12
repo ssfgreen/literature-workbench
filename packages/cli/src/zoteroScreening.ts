@@ -2,6 +2,7 @@ import { normalizeArxivId, normalizeDoi, normalizeTitle } from "./config.ts";
 import { loadScreeningLog, loadSearchRunHits, loadSearchRuns, saveScreeningLog, saveSearchRunHits, writeSearchRuns } from "./store.ts";
 import { MISSING_ABSTRACT_RATIONALE, cleanAbstract, hasUsableAbstract, hitStatusFor, storedAbstract } from "@lit-workbench/core/abstractPolicy";
 import type { ScreeningDecision, SearchRun, SearchRunHit } from "@lit-workbench/core/schema";
+import { ZOTERO_LIBRARY_RUN_ID } from "@lit-workbench/core/importDate";
 import { formatCreators, parseYear, type ZoteroApiItem } from "./zotero.ts";
 
 // ---------------------------------------------------------------------------
@@ -24,7 +25,7 @@ import { formatCreators, parseYear, type ZoteroApiItem } from "./zotero.ts";
 // does not put back.
 // ---------------------------------------------------------------------------
 
-export const ZOTERO_SCREENING_RUN_ID = "Z-zotero-library";
+export const ZOTERO_SCREENING_RUN_ID = ZOTERO_LIBRARY_RUN_ID;
 export const ZOTERO_SCREENING_SOURCE = "ZOTERO";
 
 export const ZOTERO_PICK_RATIONALE =

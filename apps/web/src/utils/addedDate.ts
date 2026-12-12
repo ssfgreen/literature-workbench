@@ -11,7 +11,9 @@ export interface AddedDate {
 
 const parse = (s: string | undefined): Date | null => {
   if (!s) return null;
-  const d = new Date(s);
+  // A bare YYYY-MM-DD is a calendar day: read it as local midnight, not UTC (which shows a day early west of UTC).
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  const d = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : new Date(s);
   return Number.isNaN(d.getTime()) ? null : d;
 };
 

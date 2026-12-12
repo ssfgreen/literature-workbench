@@ -472,7 +472,7 @@ export const ScreeningTable: React.FC<Props> = ({
         </div>
       )}
 
-      <table className="queue-table work-table">
+      <table className="queue-table work-table screening-table">
         <thead>
           <tr>
             <th style={{ width: 28 }}>#</th>
