@@ -14,6 +14,7 @@ import { RELEVANCE_WEIGHTS, loadPaperRelevanceMap, scorePapers, scoreRelevance, 
 import { hasWrongPdf } from "@lit-workbench/core/schema";
 import type { Edge, Paper } from "@lit-workbench/core/schema";
 import { PIPELINE_STAGES, paperStage } from "@lit-workbench/core/pipeline";
+import { importDateOf, runDatesOf } from "@lit-workbench/core/importDate";
 
 export { PIPELINE_STAGES, paperStage } from "@lit-workbench/core/pipeline";
 
@@ -230,7 +231,9 @@ export function exportUiGraph(): {
   const screening = loadScreeningLog();
   const links = loadCandidateLinks();
   const hitsByRun = loadSearchRunHits();
-  const knownRuns = new Set(loadSearchRuns().map((r) => r.id));
+  const searchRuns = loadSearchRuns();
+  const knownRuns = new Set(searchRuns.map((r) => r.id));
+  const runDates = runDatesOf(searchRuns);
   const paperRelevance = scorePapers(papers, validEdges, hitsByRun, knownRuns);
   const lensDiscipline = new Map(lenses.map((l) => [l.id, l.discipline]));
   // Policy: a record is only a screening candidate with an abstract in hand. One that still says
@@ -272,6 +275,8 @@ export function exportUiGraph(): {
       // A candidate saved in the owner's Zotero opens there ("Show in Zotero") instead of the find-it links.
       zotero_item_key: s.zotero_item_key || undefined,
       zotero_added_at: s.zotero_added_at || undefined,
+      // When the record entered the screening log; the Added column falls back to it.
+      imported_at: importDateOf(s, runDates),
       citation_count: l?.citation_count ?? s.citation_count,
       local_in_degree: l?.cited_by_included.length ?? 0,
       card: null,

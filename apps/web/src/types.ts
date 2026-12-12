@@ -213,6 +213,8 @@ export interface PaperNode {
   zotero_item_key?: string;
   /** When the owner added its Zotero item (Zotero's dateAdded, ISO). */
   zotero_added_at?: string;
+  /** On a screening candidate: when its record entered the screening log (search run or Zotero import), YYYY-MM-DD. */
+  imported_at?: string;
   zotero_pdf_key?: string;
   zotero_status?: "in_zotero_pdf" | "in_zotero_no_pdf" | "not_in_zotero";
   /** false while the PDF is attached in Zotero but its file has not reached Zotero's cloud storage. Absent otherwise. */

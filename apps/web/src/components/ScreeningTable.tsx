@@ -58,13 +58,14 @@ import { keywordsOf, shortRef } from "../utils/libraryLinks";
 import { TierFilter, VenueCell } from "./VenueTier";
 import { matchesTierFilter, tierCounts, type TierKey } from "../utils/venueTier";
 import { HighlightableAbstract } from "./HighlightableAbstract";
+import { addedOf, shortAddedLabel } from "../utils/addedDate";
 
-type SortKey = "score" | "venue" | "citations" | "ancestors" | "descendants" | "year";
+type SortKey = "score" | "venue" | "citations" | "ancestors" | "descendants" | "year" | "added";
 type AnySortKey = SortKey | AgentKey;
 type Scope = "held" | "prescreen" | "you";
 
 const STORE_KEY = "lit.screening.agentFilters";
-const SORT_KEYS = new Set<string>(["score", "venue", "citations", "ancestors", "descendants", "year"]);
+const SORT_KEYS = new Set<string>(["score", "venue", "citations", "ancestors", "descendants", "year", "added"]);
 
 /** The sort is kept here; the filters moved to the shared filter store (which reads the old filters once). */
 function loadSort(): AnySortKey {
@@ -125,6 +126,7 @@ const SORT_VALUE: Record<Exclude<SortKey, "venue">, (n: PaperNode) => number> = 
   ancestors: (n) => n.candidate?.cites_included.length ?? 0,
   descendants: (n) => n.candidate?.cited_by_included.length ?? 0,
   year: (n) => n.year ?? 0,
+  added: (n) => addedOf(n)?.time ?? -1,
 };
 
 export const ScreeningTable: React.FC<Props> = ({
@@ -470,7 +472,7 @@ export const ScreeningTable: React.FC<Props> = ({
         </div>
       )}
 
-      <table className="queue-table work-table">
+      <table className="queue-table work-table screening-table">
         <thead>
           <tr>
             <th style={{ width: 28 }}>#</th>
@@ -484,6 +486,11 @@ export const ScreeningTable: React.FC<Props> = ({
             <th>Work</th>
             {header("venue", "Venue", "Publication venue.", "left")}
             {header("year", "Year", "Publication year.")}
+            {header(
+              "added",
+              "Added",
+              "When you added the paper to Zotero, or, for a paper not in your Zotero, when a search or sync imported it. Newest first."
+            )}
             {header("citations", "Cites", "Global citation count (OpenAlex).")}
             {header("ancestors", "Lib-Ancestors", "Included library works this candidate cites.")}
             {header("descendants", "Lib-Descendants", "Included library works that cite this candidate.")}
@@ -545,6 +552,7 @@ export const ScreeningTable: React.FC<Props> = ({
                   <td className="mono" style={{ textAlign: "right" }}>
                     {n.year ?? "–"}
                   </td>
+                  <AddedCell work={n} />
                   <td className="mono" style={{ textAlign: "right" }}>
                     {n.citation_count?.toLocaleString() ?? "–"}
                   </td>
@@ -590,7 +598,7 @@ export const ScreeningTable: React.FC<Props> = ({
                 {isOpen && (
                   <tr>
                     <td />
-                    <td colSpan={10} style={{ background: "var(--bg)", fontSize: 12 }}>
+                    <td colSpan={11} style={{ background: "var(--bg)", fontSize: 12 }}>
                       <div className="stack-on-mobile" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(0, 1fr)", gap: 18 }}>
                         <div>
                           {n.abstract_source === "pdf_excerpt" && (
@@ -757,6 +765,28 @@ export const ScreeningTable: React.FC<Props> = ({
     </div>
   );
 };
+
+/** The Added column: Zotero's dateAdded, else the import date (marked as such). */
+function AddedCell({ work }: { work: PaperNode }) {
+  const a = addedOf(work);
+  if (!a) {
+    return (
+      <td className="mono" style={{ textAlign: "right", color: "var(--ink-faint)" }} title="No date recorded for this record">
+        –
+      </td>
+    );
+  }
+  return (
+    <td
+      className="mono"
+      style={{ textAlign: "right", whiteSpace: "nowrap" }}
+      title={a.from === "zotero" ? `Added to your Zotero on ${a.date.toLocaleString("en-GB")}` : `Imported on ${a.date.toLocaleDateString("en-GB")} (not in your Zotero)`}
+    >
+      {shortAddedLabel(a.date)}
+      <div style={{ fontSize: 10, color: a.from === "zotero" ? "#047857" : "var(--ink-faint)" }}>{a.from === "zotero" ? "Zotero" : "imported"}</div>
+    </td>
+  );
+}
 
 /** "In your Zotero" flag, with the date the paper was added there when known. */
 function ZoteroAddedFlag({ addedAt }: { addedAt?: string }) {

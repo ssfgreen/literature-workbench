@@ -15,6 +15,7 @@ import { DEFAULT_ADMISSION, admit, summariseAdmission } from "@lit-workbench/cor
 import { disciplineFromVenue, resolveDiscipline, splitEducation } from "@lit-workbench/core/dist/discipline.js";
 import { paperReadDepthFor } from "@lit-workbench/core/dist/highlights.js";
 import { evaluateLensInference, inferLenses } from "@lit-workbench/core/dist/lensInfer.js";
+import { importDateOf, runDatesOf } from "@lit-workbench/core/dist/importDate.js";
 import { normalizeAuthors } from "@lit-workbench/core/dist/normalize.js";
 import { PIPELINE_STAGES, classifyPaperVerification, paperStage, summarizeLedgerRows } from "@lit-workbench/core/dist/pipeline.js";
 import { preScreenCandidate } from "@lit-workbench/core/dist/preScreen.js";
@@ -312,6 +313,7 @@ export function buildGraphPayload(rows = {}, opts = {}) {
       admissionConfig,
       paperIds,
       knownRuns,
+      runDates: runDatesOf(searchRuns),
       currentYear,
     });
     openCandidatesCount = built.openCandidates.length;
@@ -699,6 +701,7 @@ function buildCandidateArtifacts({
   admissionConfig,
   paperIds,
   knownRuns,
+  runDates = new Map(),
   currentYear,
 }) {
   const lensDiscipline = new Map(lenses.map((l) => [l.id, l.discipline]));
@@ -746,6 +749,7 @@ function buildCandidateArtifacts({
       proxy_url: s.doi ? makeProxyUrl(`https://doi.org/${s.doi}`) || undefined : undefined,
       zotero_item_key: s.zotero_item_key || undefined,
       zotero_added_at: s.zotero_added_at || undefined,
+      imported_at: importDateOf(s, runDates),
       citation_count: l?.citation_count ?? s.citation_count,
       local_in_degree: l?.cited_by_included?.length ?? 0,
       card: null,
@@ -895,6 +899,7 @@ export function buildCandidateTierPayload(rows = {}, opts = {}) {
     admissionConfig,
     paperIds,
     knownRuns,
+    runDates: runDatesOf(searchRuns),
     currentYear,
   });
 
