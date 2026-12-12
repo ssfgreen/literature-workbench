@@ -272,6 +272,8 @@ export function exportUiGraph(): {
       // A candidate saved in the owner's Zotero opens there ("Show in Zotero") instead of the find-it links.
       zotero_item_key: s.zotero_item_key || undefined,
       zotero_added_at: s.zotero_added_at || undefined,
+      // When the record entered the screening log (its search run or Zotero import); the Added column falls back to it.
+      imported_at: s.date || undefined,
       citation_count: l?.citation_count ?? s.citation_count,
       local_in_degree: l?.cited_by_included.length ?? 0,
       card: null,

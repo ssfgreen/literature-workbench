@@ -746,6 +746,7 @@ function buildCandidateArtifacts({
       proxy_url: s.doi ? makeProxyUrl(`https://doi.org/${s.doi}`) || undefined : undefined,
       zotero_item_key: s.zotero_item_key || undefined,
       zotero_added_at: s.zotero_added_at || undefined,
+      imported_at: s.date || undefined,
       citation_count: l?.citation_count ?? s.citation_count,
       local_in_degree: l?.cited_by_included?.length ?? 0,
       card: null,
