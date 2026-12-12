@@ -29,10 +29,13 @@ on:
         type: boolean
         default: false
       install_python_ocr:
-        description: "Install uv & Tesseract OCR for optional pymupdf4llm / quote locator support"
+        # On by default: the PDF converter (pymupdf4llm via `uv run`) and the abstract highlight
+        # locator both start uv, so without it every paper fails with "spawnSync uv ENOENT".
+        # Turn off only when the caller's lit.config.yaml uses a converter that needs no Python.
+        description: "Install uv & Tesseract OCR (needed by the pymupdf4llm converter and the quote locator)"
         required: false
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
@@ -91,7 +94,7 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           node --no-warnings ../workbench/packages/cli/src/index.ts db job start "$JOB_ID" --run-url "$RUN_URL" --create
 
-      - name: Install uv & Tesseract OCR (optional)
+      - name: Install uv & Tesseract OCR
         if: ${{ inputs.install_python_ocr }}
         run: |
           echo "Install uv & Tesseract OCR" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
