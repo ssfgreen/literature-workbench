@@ -34,7 +34,7 @@ import { hasUsableAbstract } from "@lit-workbench/core/abstractPolicy";
 import { getJob, jobsDb, setJobProgress } from "./dbJobs.ts";
 import { runLoggedSearch } from "./prisma.ts";
 import { loadLenses, loadScreeningLog, loadSearchRunHits, loadSearchRuns, saveSearchRuns } from "./store.ts";
-import type { ScreeningDecision, SearchRun } from "@lit-workbench/core/schema";
+import type { ScreeningDecision, SearchChannel, SearchRun } from "@lit-workbench/core/schema";
 
 export const SEARCH_JOB_TYPE = "search";
 
@@ -60,6 +60,8 @@ export interface SearchRequest {
   /** At most this many records from each source. */
   limit: number;
   from_year?: number;
+  /** PRISMA-S channel: an ordinary database search, or a counter-hypothesis (steelman) search. */
+  channel?: SearchChannel;
   note?: string;
 }
 
@@ -151,6 +153,10 @@ export function parseSearchRequest(raw: unknown): SearchRequest {
   if (r.lens_id !== undefined && r.lens_id !== null && r.lens_id !== "") {
     if (typeof r.lens_id !== "string" || !/^[a-z0-9][a-z0-9-]{0,59}$/.test(r.lens_id)) throw new Error('"lens_id" is not a valid lens id.');
     req.lens_id = r.lens_id;
+  }
+  if (r.channel !== undefined && r.channel !== null && r.channel !== "") {
+    if (r.channel !== "database_search" && r.channel !== "counter_hypothesis") throw new Error('"channel" must be database_search or counter_hypothesis.');
+    req.channel = r.channel;
   }
   if (typeof r.note === "string" && r.note.trim()) req.note = r.note.replace(/\s+/g, " ").trim().slice(0, D.maxNoteChars);
   return req;
@@ -328,7 +334,7 @@ export async function runSearchJob(opts: SearchJobOptions): Promise<SearchJobRes
       query: req.query,
       source: answered.map((a) => a.source),
       lensId: req.lens_id,
-      channel: "database_search",
+      channel: req.channel ?? "database_search",
       limit: req.limit,
       ingest: false,
       runId,
@@ -392,7 +398,7 @@ export async function runSearchJob(opts: SearchJobOptions): Promise<SearchJobRes
 }
 
 export const SEARCH_JOB_USAGE =
-  'Usage: lit search-job <job_id> [--result-file F] [--query "..." [--sources openalex,semantic-scholar,crossref,arxiv,eric] [--limit N] [--from-year YYYY] [--lens <id>] [--note "..."]]';
+  'Usage: lit search-job <job_id> [--result-file F] [--query "..." [--sources openalex,semantic-scholar,crossref,arxiv,eric] [--limit N] [--from-year YYYY] [--lens <id>] [--channel database_search|counter_hypothesis] [--note "..."]]';
 
 /** `lit search-job`: the request comes from the job row, or from the flags when --query is given. */
 export async function runSearchJobCommand(positional: string[], flags: Record<string, string | boolean>): Promise<void> {
@@ -407,6 +413,7 @@ export async function runSearchJobCommand(positional: string[], flags: Record<st
       limit: num(flags.limit),
       from_year: num(flags["from-year"]),
       lens_id: typeof flags.lens === "string" ? flags.lens : undefined,
+      channel: typeof flags.channel === "string" ? flags.channel : undefined,
       note: typeof flags.note === "string" ? flags.note : undefined,
     };
   }
