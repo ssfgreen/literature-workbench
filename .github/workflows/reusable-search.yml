@@ -38,6 +38,11 @@ on:
         required: false
         type: string
         default: ""
+      channel:
+        description: "PRISMA-S channel: database_search (default) or counter_hypothesis"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -54,6 +59,7 @@ env:
   HAND_LIMIT: ${{ inputs.limit }}
   HAND_FROM_YEAR: ${{ inputs.from_year }}
   HAND_LENS: ${{ inputs.lens_id }}
+  HAND_CHANNEL: ${{ inputs.channel }}
   TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
   TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
   SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
@@ -98,16 +104,18 @@ jobs:
           : > "$RUNNER_TEMP/search-args"
           PAYLOAD=""
           if [ -n "$HAND_QUERY" ]; then
-            PAYLOAD="$(jq -cn --arg query "$HAND_QUERY" --arg sources "$HAND_SOURCES" --arg limit "$HAND_LIMIT" --arg from_year "$HAND_FROM_YEAR" --arg lens "$HAND_LENS" \
+            PAYLOAD="$(jq -cn --arg query "$HAND_QUERY" --arg sources "$HAND_SOURCES" --arg limit "$HAND_LIMIT" --arg from_year "$HAND_FROM_YEAR" --arg lens "$HAND_LENS" --arg channel "$HAND_CHANNEL" \
               '{query: $query, sources: ($sources | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != "")))}
                + (if $limit != "" then {limit: ($limit | tonumber)} else {} end)
                + (if $from_year != "" then {from_year: ($from_year | tonumber)} else {} end)
-               + (if $lens != "" then {lens_id: $lens} else {} end)')"
+               + (if $lens != "" then {lens_id: $lens} else {} end)
+               + (if $channel != "" then {channel: $channel} else {} end)')"
             printf '%s\0' --query "$HAND_QUERY" >> "$RUNNER_TEMP/search-args"
             if [ -n "$HAND_SOURCES" ]; then printf '%s\0' --sources "$HAND_SOURCES" >> "$RUNNER_TEMP/search-args"; fi
             if [ -n "$HAND_LIMIT" ]; then printf '%s\0' --limit "$HAND_LIMIT" >> "$RUNNER_TEMP/search-args"; fi
             if [ -n "$HAND_FROM_YEAR" ]; then printf '%s\0' --from-year "$HAND_FROM_YEAR" >> "$RUNNER_TEMP/search-args"; fi
             if [ -n "$HAND_LENS" ]; then printf '%s\0' --lens "$HAND_LENS" >> "$RUNNER_TEMP/search-args"; fi
+            if [ -n "$HAND_CHANNEL" ]; then printf '%s\0' --channel "$HAND_CHANNEL" >> "$RUNNER_TEMP/search-args"; fi
           fi
           if [ -n "$PAYLOAD" ]; then
             node --no-warnings ../workbench/packages/cli/src/index.ts db job start "$JOB_ID" --run-url "$RUN_URL" --create --type search --payload "$PAYLOAD"
