@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { ReadingListSyncButton } from "./ReadingListSync";
 import { ZoteroOrFindIt } from "./FindItLinks";
 import { RelevanceBar } from "./RelevanceBadge";
 import { RelevanceAgentHeader, ScoreStrip } from "./AgentScore";
@@ -492,6 +493,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
           >
             Focus mode ⤢
           </button>
+          {list.mode === "database" && <ReadingListSyncButton onSynced={list.reload} />}
           <span style={{ width: 6 }} />
           {SORTS.map((s) => (
             <button key={s.key} className={`pill ${sortBy === s.key ? "active" : ""}`} onClick={() => setSortBy(s.key)} title={s.title}>

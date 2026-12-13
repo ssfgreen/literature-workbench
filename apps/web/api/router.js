@@ -12,6 +12,7 @@ import graph from "./_routes/graph.js";
 import jobs from "./_routes/jobs.js";
 import projects from "./_routes/projects.js";
 import readingList from "./_routes/reading-list.js";
+import readingListSync from "./_routes/reading-list-sync.js";
 import screening from "./_routes/screening.js";
 import screeningScores from "./_routes/screening-scores.js";
 import search from "./_routes/search.js";
@@ -29,6 +30,7 @@ export const ROUTES = {
   jobs,
   projects,
   "reading-list": readingList,
+  "reading-list-sync": readingListSync,
   screening,
   "screening-scores": screeningScores,
   search,

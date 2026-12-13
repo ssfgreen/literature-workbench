@@ -292,6 +292,8 @@ Commands:
                                           Add or remove project tags on reading list entries
   reading-list import <file.json> [--project tag] [--update-notes] [--reorder] [--sync-project tag] [--dry-run]
                                           Batch-add/tag/prioritise reading list entries from a JSON manifest
+  reading-list pending [--out file.json]  Reading list manifests under research/ that are new or changed since last applied
+  reading-list mark-synced <file.json...> Record manifests as applied (research/.reading-list-sync.json)
   config show                             Print the effective resolved lit.config.yaml + env configuration as JSON
   config init [--preset generic|cs-hci-ai] [--force]
                                           Write a starter lit.config.yaml into the corpus repository root

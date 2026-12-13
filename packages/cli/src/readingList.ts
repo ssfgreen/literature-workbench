@@ -1,9 +1,10 @@
 // CLI management of the Turso `reading_list` table (including project tags).
 import fs from "node:fs";
 import path from "node:path";
-import { normalizeDoi } from "./config.ts";
+import { PATHS, normalizeDoi } from "./config.ts";
 import { openDb, type DbClient, type Statement } from "./db.ts";
 import { loadPapers } from "./store.ts";
+import { markReadingListsSynced, pendingReadingLists } from "./readingListSync.ts";
 
 export type ReadingStatus = "to_read" | "reading" | "done";
 
@@ -282,6 +283,23 @@ export async function upsertReadingListItems(
 export async function runReadingListCommand(positional: string[], flags: Record<string, string | boolean>): Promise<void> {
   const sub = positional[0] || "list";
   const dryRun = Boolean(flags["dry-run"]);
+
+  // Neither of these needs the database: they compare the manifests with research/.reading-list-sync.json.
+  if (sub === "pending") {
+    const pending = pendingReadingLists(PATHS.repoRoot);
+    const text = `${JSON.stringify(pending, null, 2)}\n`;
+    if (typeof flags.out === "string" && flags.out) fs.writeFileSync(path.resolve(flags.out), text);
+    else process.stdout.write(text);
+    return;
+  }
+  if (sub === "mark-synced") {
+    const files = positional.slice(1);
+    if (files.length === 0) throw new Error("Usage: lit reading-list mark-synced <manifest.json...>");
+    const state = markReadingListsSynced(PATHS.repoRoot, files);
+    console.log(JSON.stringify({ marked: files, tracked: Object.keys(state.files).length }, null, 2));
+    return;
+  }
+
   const db = openDb();
 
   if (sub === "list") {
@@ -400,5 +418,5 @@ export async function runReadingListCommand(positional: string[], flags: Record<
     return;
   }
 
-  throw new Error("Usage: lit reading-list <list|add|tag|import> ...");
+  throw new Error("Usage: lit reading-list <list|add|tag|import|pending|mark-synced> ...");
 }

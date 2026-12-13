@@ -82,6 +82,8 @@ export interface ReadingList {
   dismissError: () => void;
   /** Load the list again after a failed load. */
   retryLoad: () => void;
+  /** Load the list again from the database (after a reading list sync has written to it). */
+  reload: () => void;
 }
 
 const LOCAL_KEY = "lit_reading_list_v1";
@@ -449,6 +451,8 @@ export function useReadingList(): ReadingList {
       setLoadError(undefined);
       setLoadAttempt((n) => n + 1);
     },
+    // A quiet reload: the rows stay on screen until the fresh ones arrive.
+    reload: () => setLoadAttempt((n) => n + 1),
     dismissError: () => {
       setError(undefined);
       setNeedPasscode(false);
