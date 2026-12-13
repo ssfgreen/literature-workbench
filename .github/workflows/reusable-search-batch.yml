@@ -1,0 +1,194 @@
+name: Reusable Search Batch
+
+# Runs a list of searches one after another in ONE workflow run, so none is dropped.
+# (Separate Search & Screen runs share the corpus-writer group, and GitHub cancels a queued run
+# when a newer one queues behind it; a batch avoids that.)
+#
+# A batch file in the corpus repo (research/search_batches/<name>.json):
+#   { "note": "why", "searches": [
+#       { "id": "7", "query": "...", "sources": ["openalex", "semantic-scholar"], "limit": 25,
+#         "from_year": 2023, "lens_id": "hci-offloading-reliance", "channel": "counter_hypothesis" } ] }
+# Only "query" is required; the rest take the search-job defaults. Each search gets its own row in the
+# jobs table (so it shows in the viewer's search list) and its own PRISMA-S run; a failed search is
+# marked failed and the batch carries on. The database is pulled once and pushed once, at the end.
+
+on:
+  workflow_call:
+    inputs:
+      workbench_ref:
+        description: "Git ref of ssfgreen/literature-workbench to run"
+        required: false
+        type: string
+        default: "main"
+      batch_files:
+        description: "Space separated batch file paths, relative to the corpus repo root"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: corpus-writer
+  cancel-in-progress: false
+
+env:
+  BATCH_FILES: ${{ inputs.batch_files }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+  TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+  SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
+  OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+  CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+
+jobs:
+  search-batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+
+    steps:
+      - name: Checkout corpus repository
+        uses: actions/checkout@v4
+        with:
+          path: corpus
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkout literature-workbench
+        uses: actions/checkout@v4
+        with:
+          repository: ssfgreen/literature-workbench
+          ref: ${{ inputs.workbench_ref || 'main' }}
+          path: workbench
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install CLI dependencies
+        working-directory: workbench
+        run: npm ci --workspace=packages/cli --no-audit --no-fund
+
+      - name: Read the batch and queue its jobs
+        working-directory: corpus
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          LIT="node --no-warnings ../workbench/packages/cli/src/index.ts"
+          : > "$RUNNER_TEMP/batch.jsonl"
+          for f in $BATCH_FILES; do
+            [ -f "$f" ] || { echo "::error::Batch file $f not found"; exit 1; }
+            base="$(basename "$f" .json | tr -c 'A-Za-z0-9-\n' '-')"
+            jq -c --arg base "$base" --arg run "${{ github.run_id }}" '
+              .searches | to_entries[] | .value as $s
+              | {job_id: ("search-batch-\($run)-\($base)-\($s.id // (.key + 1 | tostring))"), label: ($s.id // (.key + 1 | tostring)), payload: ($s | del(.id))}' "$f" >> "$RUNNER_TEMP/batch.jsonl"
+          done
+          echo "$(wc -l < "$RUNNER_TEMP/batch.jsonl") searches in the batch"
+          if [ -n "${TURSO_DATABASE_URL:-}" ] && [ -n "${TURSO_AUTH_TOKEN:-}" ]; then
+            while IFS= read -r row <&3; do
+              $LIT db job start "$(jq -r .job_id <<<"$row")" --run-url "$RUN_URL" --create --type search --payload "$(jq -c .payload <<<"$row")" </dev/null
+            done 3< "$RUNNER_TEMP/batch.jsonl"
+          fi
+
+      - name: Pull state from the database
+        working-directory: corpus
+        run: |
+          if [ -z "$TURSO_DATABASE_URL" ] || [ -z "$TURSO_AUTH_TOKEN" ]; then
+            echo "TURSO_DATABASE_URL / TURSO_AUTH_TOKEN not set; skipping 'lit db pull'."
+            exit 0
+          fi
+          node --no-warnings ../workbench/packages/cli/src/index.ts db pull
+
+      - name: Run each search
+        working-directory: corpus
+        run: |
+          set -uo pipefail
+          LIT="node --no-warnings ../workbench/packages/cli/src/index.ts"
+          HAVE_DB=""; if [ -n "${TURSO_DATABASE_URL:-}" ] && [ -n "${TURSO_AUTH_TOKEN:-}" ]; then HAVE_DB=1; fi
+          : > "$RUNNER_TEMP/ok.txt"; : > "$RUNNER_TEMP/failed.txt"
+          {
+            echo "| # | Query | Returned | New records | New candidates | Missing abstract | Already in catalogue |"
+            echo "|---|---|---|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r row <&3; do
+            ID="$(jq -r .job_id <<<"$row")"; LABEL="$(jq -r .label <<<"$row")"; P="$(jq -c .payload <<<"$row")"
+            ARGS=(--query "$(jq -r .query <<<"$P")")
+            v="$(jq -r '(.sources // []) | join(",")' <<<"$P")"; [ -n "$v" ] && ARGS+=(--sources "$v")
+            v="$(jq -r '.limit // empty' <<<"$P")"; [ -n "$v" ] && ARGS+=(--limit "$v")
+            v="$(jq -r '.from_year // empty' <<<"$P")"; [ -n "$v" ] && ARGS+=(--from-year "$v")
+            v="$(jq -r '.lens_id // empty' <<<"$P")"; [ -n "$v" ] && ARGS+=(--lens "$v")
+            v="$(jq -r '.channel // empty' <<<"$P")"; [ -n "$v" ] && ARGS+=(--channel "$v")
+            v="$(jq -r '.note // empty' <<<"$P")"; [ -n "$v" ] && ARGS+=(--note "$v")
+            R="$RUNNER_TEMP/result-$ID.json"
+            echo "::group::Search $LABEL: $(jq -r .query <<<"$P")"
+            if $LIT search-job "$ID" --result-file "$R" "${ARGS[@]}" </dev/null 2>&1 | tee "$RUNNER_TEMP/log-$ID.txt"; then
+              echo "$ID" >> "$RUNNER_TEMP/ok.txt"
+              [ -n "$HAVE_DB" ] && { $LIT db job progress "$ID" "Searched; waiting for the rest of the batch to be saved" </dev/null || true; }
+              jq -r --arg l "$LABEL" '"| \($l) | \(.query) | \(.records_returned) | \(.new_records) | \(.new_candidates) | \(.missing_abstract) | \(.already_in_catalogue) |"' "$R" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$ID" >> "$RUNNER_TEMP/failed.txt"
+              echo "| $LABEL | $(jq -r .query <<<"$P") | failed | | | | |" >> "$GITHUB_STEP_SUMMARY"
+              if [ -n "$HAVE_DB" ]; then
+                TAIL="$(tail -n 6 "$RUNNER_TEMP/log-$ID.txt" | tr '\n' ' ' | cut -c1-900)"
+                $LIT db job fail "$ID" --result-file "$R" --error "The search failed: $TAIL" </dev/null || true
+              fi
+            fi
+            echo "::endgroup::"
+          done 3< "$RUNNER_TEMP/batch.jsonl"
+          echo "Succeeded: $(wc -l < "$RUNNER_TEMP/ok.txt"), failed: $(wc -l < "$RUNNER_TEMP/failed.txt")"
+          [ -s "$RUNNER_TEMP/ok.txt" ] || { echo "::error::No search in the batch succeeded"; exit 1; }
+
+      - name: Re-rank candidates & export
+        working-directory: corpus
+        run: |
+          set -o pipefail
+          LIT="node --no-warnings ../workbench/packages/cli/src/index.ts"
+          $LIT candidates link
+          $LIT export
+
+      - name: Push state to the database
+        working-directory: corpus
+        run: |
+          if [ -z "$TURSO_DATABASE_URL" ] || [ -z "$TURSO_AUTH_TOKEN" ]; then
+            echo "TURSO_DATABASE_URL / TURSO_AUTH_TOKEN not set; skipping 'lit db push'."
+            exit 0
+          fi
+          node --no-warnings ../workbench/packages/cli/src/index.ts db push
+
+      - name: Commit & push corpus snapshot
+        working-directory: corpus
+        run: |
+          set -o pipefail
+          for d in data bibliography research; do
+            if [ -e "$d" ]; then git add "$d"; fi
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m "Search batch run ${{ github.run_id }} ($(wc -l < "$RUNNER_TEMP/ok.txt") searches)"
+            git pull --rebase --autostash origin main
+            git push origin HEAD:main
+          else
+            echo "No corpus changes to commit."
+          fi
+
+      - name: Mark the searches as finished
+        if: ${{ always() }}
+        working-directory: corpus
+        run: |
+          [ -n "$TURSO_DATABASE_URL" ] && [ -n "$TURSO_AUTH_TOKEN" ] || exit 0
+          LIT="node --no-warnings ../workbench/packages/cli/src/index.ts"
+          SAVED="${{ job.status == 'success' && '1' || '' }}"
+          while IFS= read -r ID <&3; do
+            if [ -n "$SAVED" ]; then
+              $LIT db job finish "$ID" --result-file "$RUNNER_TEMP/result-$ID.json" </dev/null || true
+            else
+              $LIT db job fail "$ID" --result-file "$RUNNER_TEMP/result-$ID.json" --error "The search ran, but the batch failed while saving its results" </dev/null || true
+            fi
+          done 3< <(cat "$RUNNER_TEMP/ok.txt" 2>/dev/null)
+          # Searches never reached (the run was cancelled or timed out first) are marked failed too.
+          while IFS= read -r row <&3; do
+            ID="$(jq -r .job_id <<<"$row")"
+            grep -qx "$ID" "$RUNNER_TEMP/ok.txt" "$RUNNER_TEMP/failed.txt" 2>/dev/null && continue
+            $LIT db job fail "$ID" --error "The batch stopped before this search ran" </dev/null || true
+          done 3< <(cat "$RUNNER_TEMP/batch.jsonl" 2>/dev/null)
