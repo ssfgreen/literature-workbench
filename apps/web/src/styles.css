@@ -2908,3 +2908,23 @@ button.pp-chip {
   cursor: pointer;
 }
 
+
+/* Browse (Library and Graph in one view): the table display fills the canvas area. */
+.canvas-area > .library-table-pane { flex: 1; min-height: 0; height: auto; }
+.canvas-toolbar .view-toggle + .view-toggle { margin-left: -4px; }
+.author-table tbody tr.is-selected td { background: #fef2f2; }
+.author-table-name { font-weight: 600; color: inherit; text-align: left; }
+
+/* Discover: Searches, Screening and Triage share the Searches sidebar. */
+.discover-nav-group { margin-top: 14px; }
+.discover-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.discover-main > * { flex: 1; min-height: 0; }
+
+/* Read: the reading list or its highlights, chosen by a switch above them. */
+.read-layout { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.read-switch { flex: none; padding: 10px 24px 0; }
+.read-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.read-body > * { flex: 1; min-height: 0; }
+@media (max-width: 760px) {
+  .read-switch { padding: 8px 12px 0; }
+}

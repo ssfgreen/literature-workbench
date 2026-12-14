@@ -147,6 +147,8 @@ interface BlockProps {
   onMinWeight: (n: number) => void;
   onReset: () => void;
   onPick: (id: string) => void;
+  /** The table display: only the finder and the papers cut apply, so the graph's own controls are left out. */
+  table?: boolean;
 }
 
 function PillRow<T extends number>({
@@ -194,6 +196,7 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
         )}
       </div>
       <AuthorFinder stats={p.stats} index={p.index} topIds={p.topIds} topN={p.topN} onPick={p.onPick} />
+      {!p.table && (
       <div className="ab-row">
         <div className="ab-label" id="ab-size-by">
           Size by
@@ -211,7 +214,8 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
             : "Citations from other authors in the works shown"}
         </div>
       </div>
-      <PillRow label="Show top" caption="Ranked by citations from other authors in the works shown" values={TOP_CHOICES} value={p.topN} onChange={p.onTopN} />
+      )}
+      {!p.table && <PillRow label="Show top" caption="Ranked by citations from other authors in the works shown" values={TOP_CHOICES} value={p.topN} onChange={p.onTopN} />}
       <PillRow
         label="Papers here, at least"
         caption="Hides people with a single paper here, who otherwise repeat their co-authors"
@@ -219,6 +223,8 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
         value={p.minPapers}
         onChange={p.onMinPapers}
       />
+      {!p.table && (
+      <>
       <PillRow
         label="Links per author"
         caption="Each author's strongest outgoing links. Select an author to see all of theirs"
@@ -272,6 +278,8 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
           ))}
         </ol>
       </details>
+      </>
+      )}
       <details className="ab-details">
         <summary>How this is counted</summary>
         <p>

@@ -7,6 +7,45 @@ export type Tab = "library" | "graph" | "prisma" | "screen" | "queue" | "reading
 export type TabKey = Tab;
 export type PrismaFilter = "all" | "verified" | "unverified";
 export type GraphView = "papers" | "authors";
+/** The Library view shows its works (or authors) as a graph or as a table. */
+export type LibraryDisplay = "graph" | "table";
+
+/**
+ * Library and Graph are one view. Its two old tab keys stay as its two displays, so old links keep
+ * working: ?tab=library opens the table and a URL with no tab (the old Graph tab) opens the graph.
+ */
+export const isLibraryTab = (t: Tab): t is "library" | "graph" => t === "library" || t === "graph";
+export const displayOf = (t: Tab): LibraryDisplay => (t === "library" ? "table" : "graph");
+export const tabOfDisplay = (d: LibraryDisplay): Tab => (d === "table" ? "library" : "graph");
+
+/**
+ * The top navigation groups the tabs: Browse (Library and Graph), Discover (Searches, Screening
+ * and Triage), Read (Reading List and Highlights). Thesis idea sits in the "more" menu; Evidence
+ * has no entry for now but its link still opens it. Every old ?tab= value keeps its page.
+ */
+export type NavKey = "browse" | "discover" | "read" | "thesis" | "evidence" | "paper";
+export const NAV_OF: Record<Tab, NavKey> = {
+  library: "browse",
+  graph: "browse",
+  prisma: "discover",
+  screen: "discover",
+  queue: "discover",
+  reading: "read",
+  highlights: "read",
+  evidence: "evidence",
+  thesis: "thesis",
+  paper: "paper",
+};
+export const NAV_LABELS: Record<NavKey, string> = {
+  browse: "Browse",
+  discover: "Discover",
+  read: "Read",
+  thesis: "Thesis idea",
+  evidence: "Evidence",
+  paper: "Paper",
+};
+export const isDiscoverTab = (t: Tab): t is "prisma" | "screen" | "queue" => NAV_OF[t] === "discover";
+export const isReadTab = (t: Tab): t is "reading" | "highlights" => NAV_OF[t] === "read";
 
 export interface UrlState {
   live: boolean;
@@ -61,8 +100,8 @@ export const VALID_TABS = new Set<Tab>([
 ]);
 
 export const TAB_LABELS: Record<Tab, string> = {
-  library: "Library",
-  graph: "Graph",
+  library: "Browse",
+  graph: "Browse",
   prisma: "Searches",
   screen: "Screening",
   queue: "Triage",
@@ -142,8 +181,8 @@ export const navKeyOf = (s: UrlState, opts?: { phone?: boolean }): string =>
   buildSearchString(
     {
       ...s,
-      // Filter changes push a history entry on the graph only; elsewhere they replace the current one.
-      filters: s.tab === "graph" ? s.filters : null,
+      // Filter changes push a history entry in the Library view only; elsewhere they replace the current one.
+      filters: isLibraryTab(s.tab) ? s.filters : null,
       q: "",
       atop: null,
       apapers: DEFAULT_AUTHOR_OPTIONS.minPapers,
@@ -165,7 +204,7 @@ export function buildSearchString(s: UrlState, opts?: { phone?: boolean }): stri
   if (!s.admittedOnly) sp.set("held", "1");
   if (s.prismaFilter !== "all") sp.set("prisma", s.prismaFilter);
   if (s.size !== "local") sp.set("size", s.size);
-  if (s.q.trim() && s.tab === "graph") sp.set("q", s.q.trim());
+  if (s.q.trim() && isLibraryTab(s.tab)) sp.set("q", s.q.trim());
   if (s.stage !== DEFAULT_STAGE) sp.set("stage", String(s.stage));
   if (s.stageOnly) sp.set("only", "1");
   if (s.view !== "papers") sp.set("view", s.view);

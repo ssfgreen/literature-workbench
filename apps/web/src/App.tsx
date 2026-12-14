@@ -21,6 +21,7 @@ import { AuthorLegend, AuthorsBlock } from "./components/AuthorControls";
 import { authorIndexOf, resolveAuthorId } from "./utils/authorIdentity";
 import { DEFAULT_AUTHOR_OPTIONS, authorStats, buildAuthorGraph } from "./utils/authorGraph";
 import { LibraryTable } from "./components/LibraryTable";
+import { AuthorTable } from "./components/AuthorTable";
 import { PaperInspector } from "./components/PaperInspector";
 import { PaperPage } from "./components/PaperPage";
 import { PrismaView } from "./components/PrismaView";
@@ -61,9 +62,16 @@ import { sourceLabel } from "./utils/sourceLabel";
 import { isLiveDataSource } from "./utils/dataSource";
 import {
   PHONE_QUERY,
+  NAV_LABELS,
+  NAV_OF,
   TAB_LABELS,
   defaultTop,
+  isDiscoverTab,
+  isReadTab,
+  displayOf,
+  isLibraryTab,
   isPhoneNow,
+  tabOfDisplay,
   navKeyOf,
   parseUrlState,
   syncBrowserHistory,
@@ -110,6 +118,23 @@ export interface ScreeningSync {
   applyUrl?: string;
   applyMessage?: string;
 }
+
+/** Read: the reading list, or its highlights, chosen by the switch above them. */
+const ReadLayout: React.FC<{ tab: TabKey; onTab: (t: TabKey) => void; children: React.ReactNode }> = ({ tab, onTab, children }) => (
+  <div className="read-layout">
+    <div className="read-switch">
+      <div className="view-toggle" role="group" aria-label="Read">
+        <button type="button" className={tab === "reading" ? "active" : ""} aria-pressed={tab === "reading"} onClick={() => onTab("reading")}>
+          Reading list
+        </button>
+        <button type="button" className={tab === "highlights" ? "active" : ""} aria-pressed={tab === "highlights"} onClick={() => onTab("highlights")}>
+          Highlights
+        </button>
+      </div>
+    </div>
+    <div className="read-body">{children}</div>
+  </div>
+);
 
 export const App: React.FC = () => {
   const viewerConfig = useViewerConfig();
@@ -225,7 +250,7 @@ export const App: React.FC = () => {
       setActiveRunId(next.run);
       // Only a graph entry carries filters and the graph search. Back to another view keeps the
       // shared filters and the graph search as they are, so edits made off the graph are not undone.
-      if (next.tab === "graph") {
+      if (isLibraryTab(next.tab)) {
         setUnifiedFilters(next.filters ?? EMPTY_UNIFIED_FILTERS);
         // A restored Full text value comes with its own stage: no adjustment.
         if (lastFullTextRef.current) lastFullTextRef.current.current = (next.filters ?? EMPTY_UNIFIED_FILTERS).fullText;
@@ -689,6 +714,15 @@ export const App: React.FC = () => {
   // On phones the tabs live in a burger menu that drops down under the top bar.
   const [navOpen, setNavOpen] = useState(false);
   const topbarRef = useRef<HTMLElement | null>(null);
+  // Each group reopens on the page last used in it.
+  const [lastBrowse, setLastBrowse] = useState<TabKey>(isLibraryTab(initial.tab) ? initial.tab : "graph");
+  const [lastDiscover, setLastDiscover] = useState<TabKey>(isDiscoverTab(initial.tab) ? initial.tab : "prisma");
+  const [lastRead, setLastRead] = useState<TabKey>(isReadTab(initial.tab) ? initial.tab : "reading");
+  useEffect(() => {
+    if (isLibraryTab(tab)) setLastBrowse(tab);
+    else if (isDiscoverTab(tab)) setLastDiscover(tab);
+    else if (isReadTab(tab)) setLastRead(tab);
+  }, [tab]);
   const goTab = (t: TabKey) => {
     setTab(t);
     setNavOpen(false);
@@ -865,7 +899,7 @@ export const App: React.FC = () => {
     [selectAuthor, graphSidebar.close]
   );
   useEffect(() => {
-    if (!authorsMode || tab !== "graph") return;
+    if (!authorsMode || !isLibraryTab(tab)) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !selectedAuthor) return;
       const t = e.target as HTMLElement | null;
@@ -1002,7 +1036,10 @@ export const App: React.FC = () => {
   const selectedPaper = selectedId ? allNodesMap.get(selectedId) ?? null : null;
   const selectedIdentity = authorsMode && selectedAuthor && authorIndex ? authorIndex.authors.get(selectedAuthor) ?? null : null;
   const withIdentity = selectedIdentity && withAuthor && withAuthor !== selectedAuthor ? authorIndex?.authors.get(withAuthor) ?? null : null;
-  const hasInspector = authorsMode ? !!selectedIdentity : !!selectedPaper;
+  const display = displayOf(tab);
+  const isTable = display === "table";
+  // The paper table opens a work in its own row, so the paper inspector belongs to the graph only.
+  const hasInspector = authorsMode ? !!selectedIdentity : !!selectedPaper && !isTable;
   const screeningCount = Object.keys(screeningDecisions).length;
 
   return (
@@ -1015,7 +1052,7 @@ export const App: React.FC = () => {
               type="button"
               className="brand-link"
               onClick={() => goTab("library")}
-              title="Go to Library"
+              title="Go to Browse"
             >
               {viewerConfig.projectName}
             </button>
@@ -1044,9 +1081,9 @@ export const App: React.FC = () => {
           onClick={toggleNav}
           aria-expanded={navOpen}
           aria-controls="main-nav"
-          aria-label={`Menu (${TAB_LABELS[tab]})`}
+          aria-label={`Menu (${NAV_LABELS[NAV_OF[tab]]})`}
         >
-          <span className="nav-burger-label">{TAB_LABELS[tab]}</span>
+          <span className="nav-burger-label">{NAV_LABELS[NAV_OF[tab]]}</span>
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
             {navOpen ? (
               <path d="M4 4l10 10M14 4L4 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -1056,37 +1093,34 @@ export const App: React.FC = () => {
           </svg>
         </button>
         <nav id="main-nav" className={`tabs ${navOpen ? "open" : ""}`} aria-label="Views">
-          <button className={`tab-btn ${tab === "library" ? "active" : ""}`} onClick={() => goTab("library")}>
-            Library ({libraryNodes.length.toLocaleString()})
+          <button
+            className={`tab-btn ${isLibraryTab(tab) ? "active" : ""}`}
+            aria-current={isLibraryTab(tab) ? "page" : undefined}
+            onClick={() => goTab(isLibraryTab(tab) ? tab : lastBrowse)}
+            title="The library's works and authors, as a graph or a table"
+          >
+            Browse ({libraryNodes.length.toLocaleString()})
           </button>
-          <button className={`tab-btn ${tab === "graph" ? "active" : ""}`} onClick={() => goTab("graph")}>
-            Graph
+          <button
+            className={`tab-btn ${isDiscoverTab(tab) ? "active" : ""}`}
+            aria-current={isDiscoverTab(tab) ? "page" : undefined}
+            onClick={() => goTab(isDiscoverTab(tab) ? tab : lastDiscover)}
+            title="Searches, Screening and Triage"
+          >
+            Discover{data.partial === "core" ? "" : admittedCount > 0 ? ` (${admittedCount.toLocaleString()})` : ""}
           </button>
-          <button className={`tab-btn ${tab === "prisma" ? "active" : ""}`} onClick={() => goTab("prisma")}>
-            Searches
-          </button>
-          <button className={`tab-btn ${tab === "screen" ? "active" : ""}`} onClick={() => goTab("screen")}>
-            Screening ({data.partial === "core" ? "…" : admittedCount.toLocaleString()})
-          </button>
-          <button className={`tab-btn ${tab === "queue" ? "active" : ""}`} onClick={() => goTab("queue")}>
-            Triage
-          </button>
-          <button className={`tab-btn ${tab === "reading" ? "active" : ""}`} onClick={() => goTab("reading")}>
-            Reading List ({readingList.items.length})
-          </button>
-          <button className={`tab-btn ${tab === "highlights" ? "active" : ""}`} onClick={() => goTab("highlights")}>
-            Highlights
-          </button>
-          <button className={`tab-btn ${tab === "evidence" ? "active" : ""}`} onClick={() => goTab("evidence")}>
-            Evidence
-          </button>
-          <button className={`tab-btn ${tab === "thesis" ? "active" : ""}`} onClick={() => goTab("thesis")}>
-            Thesis idea
+          <button
+            className={`tab-btn ${isReadTab(tab) ? "active" : ""}`}
+            aria-current={isReadTab(tab) ? "page" : undefined}
+            onClick={() => goTab(isReadTab(tab) ? tab : lastRead)}
+            title="The reading list and highlights"
+          >
+            Read ({readingList.items.length})
           </button>
           <div className="topbar-overflow" ref={overflowRef}>
             <button
               type="button"
-              className={`tab-btn ${overflowOpen ? "active" : ""}`}
+              className={`tab-btn ${overflowOpen || tab === "thesis" ? "active" : ""}`}
               onClick={(e) => toggleOverflow(e.currentTarget)}
               aria-haspopup="menu"
               aria-expanded={overflowOpen}
@@ -1108,6 +1142,17 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   role="menuitem"
+                  className={`topbar-overflow-item ${tab === "thesis" ? "active" : ""}`}
+                  onClick={() => {
+                    goTab("thesis");
+                    setOverflowOpen(false);
+                  }}
+                >
+                  Thesis idea
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
                   className="topbar-overflow-item"
                   disabled={screeningCount === 0}
                   onClick={() => {
@@ -1123,6 +1168,9 @@ export const App: React.FC = () => {
           </div>
           {/* On phones the "more actions" menu is folded into the burger menu. */}
           <div className="nav-actions">
+            <button type="button" className={`tab-btn ${tab === "thesis" ? "active" : ""}`} onClick={() => goTab("thesis")}>
+              Thesis idea
+            </button>
             <button
               type="button"
               className="tab-btn"
@@ -1142,22 +1190,7 @@ export const App: React.FC = () => {
       {tab === "reading" && <ProjectScopeBar listCount={readingList.items.length} nodes={allNodesMap} list={readingList} />}
 
       <ErrorBoundary label={TAB_LABELS[tab]} resetKey={tab}>
-      {tab === "library" ? (
-        <LibraryTable
-          onOpenPage={openPaperPage}
-          nodes={libraryNodes}
-          lensNames={lensNames}
-          allNodes={allNodesMap}
-          libLinks={libLinks}
-          pipeline={data.pipeline ?? []}
-          weights={data.relevance_weights}
-          readingList={readingList}
-          onZoteroSynced={noteZoteroCheck}
-          zoteroJobs={zoteroJobs}
-          onResynced={refreshLiveZotero}
-          onShowInGraph={showInGraph}
-        />
-      ) : tab === "prisma" ? (
+      {isDiscoverTab(tab) ? (
         <PrismaView
           prisma={data.prisma}
           onFilterByRun={(runId) => {
@@ -1182,48 +1215,55 @@ export const App: React.FC = () => {
             setTab("graph");
           }}
           onOpenScreening={() => setTab("screen")}
-        />
-      ) : tab === "screen" ? (
-        <ScreeningTable
-          onOpenPage={openPaperPage}
-          candidates={candidateNodes}
-          lensNames={lensNames}
-          readingListIds={readingList.ids}
-          admissionRule={data.admission_rule}
-          allNodes={allNodesMap}
-          weights={data.relevance_weights}
-          decisions={screeningDecisions}
-          onDecide={decideCandidate}
-          onExport={exportScreeningDecisions}
-          sync={screeningSync}
-          onSubmitPasscode={(code) => void flushScreening(code)}
-          onRetrySave={() => void flushScreening()}
-          onRetryLoad={retryScreeningLoad}
-          onApply={() => void applyScreening()}
-          onShowInGraph={showInGraph}
-        />
-      ) : tab === "queue" ? (
-        <QueueTable
-          onOpenPage={openPaperPage}
-          missingAbstracts={data.missing_abstracts}
-          lensNames={lensNames}
-          relevanceWeights={data.relevance_weights}
-          nodes={queueNodes}
-          libLinks={libLinks}
-          onSelectPaper={showInGraph}
-          onZoteroSynced={noteZoteroCheck}
-          zoteroJobs={zoteroJobs}
-          onResynced={refreshLiveZotero}
-          readingList={readingList}
-        />
+          active={tab}
+          onOpenTab={goTab}
+          screeningCount={data.partial === "core" ? null : admittedCount}
+        >
+          {tab === "screen" ? (
+            <ScreeningTable
+              onOpenPage={openPaperPage}
+              candidates={candidateNodes}
+              lensNames={lensNames}
+              readingListIds={readingList.ids}
+              admissionRule={data.admission_rule}
+              allNodes={allNodesMap}
+              weights={data.relevance_weights}
+              decisions={screeningDecisions}
+              onDecide={decideCandidate}
+              onExport={exportScreeningDecisions}
+              sync={screeningSync}
+              onSubmitPasscode={(code) => void flushScreening(code)}
+              onRetrySave={() => void flushScreening()}
+              onRetryLoad={retryScreeningLoad}
+              onApply={() => void applyScreening()}
+              onShowInGraph={showInGraph}
+            />
+          ) : tab === "queue" ? (
+            <QueueTable
+              onOpenPage={openPaperPage}
+              missingAbstracts={data.missing_abstracts}
+              lensNames={lensNames}
+              relevanceWeights={data.relevance_weights}
+              nodes={queueNodes}
+              libLinks={libLinks}
+              onSelectPaper={showInGraph}
+              onZoteroSynced={noteZoteroCheck}
+              zoteroJobs={zoteroJobs}
+              onResynced={refreshLiveZotero}
+              readingList={readingList}
+            />
+          ) : null}
+        </PrismaView>
       ) : tab === "highlights" ? (
-        <HighlightsView
-          onOpenPage={openPaperPage}
-          nodes={allNodesMap}
-          paperId={selectedId}
-          onSelectPaper={setSelectedId}
-          onOpenInGraph={showInGraph}
-        />
+        <ReadLayout tab={tab} onTab={setTab}>
+          <HighlightsView
+            onOpenPage={openPaperPage}
+            nodes={allNodesMap}
+            paperId={selectedId}
+            onSelectPaper={setSelectedId}
+            onOpenInGraph={showInGraph}
+          />
+        </ReadLayout>
       ) : tab === "evidence" ? (
         <EvidenceTable nodes={libraryNodes} onOpenPage={openPaperPage} />
       ) : tab === "thesis" ? (
@@ -1254,26 +1294,30 @@ export const App: React.FC = () => {
           </div>
         )
       ) : tab === "reading" && projectNav.project ? (
-        <ProjectView
-          list={readingList}
-          nodes={allNodesMap}
-          onOpenPage={openPaperPage}
-          onSelectPaper={showInGraph}
-        />
+        <ReadLayout tab={tab} onTab={setTab}>
+          <ProjectView
+            list={readingList}
+            nodes={allNodesMap}
+            onOpenPage={openPaperPage}
+            onSelectPaper={showInGraph}
+          />
+        </ReadLayout>
       ) : tab === "reading" ? (
-        <ReadingListTable
-          onOpenPage={openPaperPage}
-          list={readingList}
-          nodes={allNodesMap}
-          lensNames={lensNames}
-          relevanceWeights={data.relevance_weights}
-          libLinks={libLinks}
-          onSelectPaper={showInGraph}
-        />
+        <ReadLayout tab={tab} onTab={setTab}>
+          <ReadingListTable
+            onOpenPage={openPaperPage}
+            list={readingList}
+            nodes={allNodesMap}
+            lensNames={lensNames}
+            relevanceWeights={data.relevance_weights}
+            libLinks={libLinks}
+            onSelectPaper={showInGraph}
+          />
+        </ReadLayout>
       ) : (
         <div className={`workspace ${hasInspector ? "" : "no-inspector"} ${filtersOpen ? "" : "no-sidebar"}`}>
           {filtersOpen && <div className="sidebar-backdrop" onClick={graphSidebar.close} aria-hidden="true" />}
-          <aside id={graphSidebar.id} className={`sidebar fs-graph ${filtersOpen ? "open" : ""}`} aria-label="Graph filters">
+          <aside id={graphSidebar.id} className={`sidebar fs-graph ${filtersOpen ? "open" : ""}`} aria-label="Browse filters">
             <div className="sidebar-drawer-head">
               <strong>Filters</strong>
               <button type="button" className="pill active" onClick={graphSidebar.close}>
@@ -1294,6 +1338,7 @@ export const App: React.FC = () => {
                 minWeight={aMinW}
                 sizeBy={authorSizeBy}
                 onSizeBy={setSizeBy}
+                table={isTable}
                 isDefault={aTop === null && aPapers === DEFAULT_AUTHOR_OPTIONS.minPapers && aLinks === DEFAULT_AUTHOR_OPTIONS.linksPerAuthor && aMinW === DEFAULT_AUTHOR_OPTIONS.minWeight}
                 selectedId={selectedAuthor}
                 onTopN={(n) => setATop(n === defaultTop(isPhone) ? null : n)}
@@ -1456,8 +1501,16 @@ export const App: React.FC = () => {
           <main className="canvas-area">
             <div className="canvas-toolbar">
               <FilterToggle state={graphSidebar} activeCount={graphFilterCount} />
-              <SearchBox className="graph-search" value={search} onChange={setSearch} placeholder={SEARCH_PLACEHOLDER} label="Search the graph" />
-              <div className="view-toggle" role="group" aria-label="Graph of">
+              <SearchBox className="graph-search" value={search} onChange={setSearch} placeholder={SEARCH_PLACEHOLDER} label="Search the library" />
+              <div className="view-toggle" role="group" aria-label="Show as">
+                <button type="button" className={!isTable ? "active" : ""} aria-pressed={!isTable} onClick={() => setTab(tabOfDisplay("graph"))}>
+                  Graph
+                </button>
+                <button type="button" className={isTable ? "active" : ""} aria-pressed={isTable} onClick={() => setTab(tabOfDisplay("table"))}>
+                  Table
+                </button>
+              </div>
+              <div className="view-toggle" role="group" aria-label="Browse">
                 <button type="button" className={graphView === "papers" ? "active" : ""} aria-pressed={graphView === "papers"} onClick={() => setGraphView("papers")}>
                   Papers
                 </button>
@@ -1478,7 +1531,7 @@ export const App: React.FC = () => {
                     {p.label}
                   </button>
                 ))}
-                {authorsMode && authorGraph ? (
+                {isTable ? null : authorsMode && authorGraph ? (
                   <AuthorLegend graph={authorGraph} wMax={authorWMax} sizeBy={authorSizeBy} onSizeBy={setSizeBy} />
                 ) : (
                   <span className="legend-item" style={{ borderLeft: "1px solid var(--border)", paddingLeft: 10 }}>
@@ -1526,14 +1579,16 @@ export const App: React.FC = () => {
                     </button>
                   </span>
                 )}
-                <span className="legend-item" style={{ color: "#dc2626", fontWeight: 600 }}>
-                  <span className="dot" style={{ background: "#dc2626" }} /> Selected
-                </span>
+                {!isTable && (
+                  <span className="legend-item" style={{ color: "#dc2626", fontWeight: 600 }}>
+                    <span className="dot" style={{ background: "#dc2626" }} /> Selected
+                  </span>
+                )}
               </div>
-              <div className="canvas-hint">
+              {!isTable && <div className="canvas-hint">
                 <span className="hint-pointer">{authorsMode ? "Scroll to zoom · Click an author or a link" : "Scroll to zoom · Click node to inspect"}</span>
                 <span className="hint-touch">{authorsMode ? "Pinch to zoom · Tap an author" : "Pinch to zoom · Tap a node to inspect"}</span>
-              </div>
+              </div>}
             </div>
 
             {activeRun && (
@@ -1550,7 +1605,34 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {authorsMode ? (
+            {isTable ? (
+              authorsMode ? (
+                authorStatsMap ? (
+                  <AuthorTable
+                    stats={authorStatsMap}
+                    minPapers={aPapers}
+                    selectedId={selectedIdentity ? selectedAuthor : null}
+                    onSelect={(id) => (id ? selectAuthor(id) : clearAuthor())}
+                  />
+                ) : (
+                  <div className="graph-wrap" />
+                )
+              ) : (
+                <LibraryTable
+                  onOpenPage={openPaperPage}
+                  nodes={filteredNodes}
+                  allNodes={allNodesMap}
+                  libLinks={libLinks}
+                  pipeline={data.pipeline ?? []}
+                  weights={data.relevance_weights}
+                  readingList={readingList}
+                  onZoteroSynced={noteZoteroCheck}
+                  zoteroJobs={zoteroJobs}
+                  onResynced={refreshLiveZotero}
+                  onShowInGraph={showInGraph}
+                />
+              )
+            ) : authorsMode ? (
               authorGraph && authorIndex ? (
                 <AuthorGraph
                   graph={authorGraph}
@@ -1598,7 +1680,7 @@ export const App: React.FC = () => {
             />
           )}
 
-          {!authorsMode && selectedPaper && (
+          {!authorsMode && selectedPaper && !isTable && (
             <ErrorBoundary label="paper inspector" resetKey={selectedPaper.id} compact onReset={() => setSelectedId(null)}>
               <PaperInspector
                 paper={selectedPaper}

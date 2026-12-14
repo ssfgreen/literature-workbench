@@ -107,15 +107,25 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
 
   await page.goto(`${BASE}/?tab=library`);
   await page.getByText("Smoke Test Paper One").first().waitFor();
-  // The candidate tier arrives in the background and fills the Screening tab's count.
-  await tab(/^Screening \(1\)$/).waitFor();
+  // The candidate tier arrives in the background and fills the Discover tab's count.
+  await tab(/^Discover \(1\)$/).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("lit_sync_passcode_v1")), null);
 
-  await tab(/^Graph$/).click();
+  // Browse: the old Library link opens the table; the switch shows the graph, then the author table.
+  const toggle = (group, label) => page.locator(`.canvas-toolbar [aria-label="${group}"] button`, { hasText: label });
+  assert.equal(await toggle("Show as", "Table").getAttribute("aria-pressed"), "true");
+  await toggle("Show as", "Graph").click();
   await page.locator(".graph-wrap canvas").first().waitFor();
+  assert.doesNotMatch(page.url(), /tab=/);
+  await toggle("Show as", "Table").click();
+  await toggle("Browse", "Authors").click();
+  await page.locator(".author-table").waitFor();
+  assert.match(page.url(), /tab=library&view=authors/);
+  await toggle("Browse", "Papers").click();
+  await page.getByText("Smoke Test Paper One").first().waitFor();
 
-  // Searches: the run log, a run's hits (fetched when expanded), then the other sections.
-  await tab(/^Searches$/).click();
+  // Discover: Searches, then the run log, a run's hits (fetched when expanded), then the other sections.
+  await tab(/^Discover/).click();
   await page.getByText("R-SMOKE-1").first().click();
   await page.getByText("Off Topic Record").waitFor();
   await page.getByText("Smoke Candidate One").first().waitFor();
@@ -124,8 +134,8 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
   await page.locator(".prisma-nav-btn", { hasText: "Pipeline" }).click();
   await page.getByText("Identified", { exact: true }).waitFor();
 
-  // Screening: include the candidate and see the decision posted, without a stored passcode.
-  await tab(/^Screening \(1\)$/).click();
+  // Screening, from the Discover sidebar: include the candidate and see the decision posted, without a stored passcode.
+  await page.locator(".prisma-nav-btn", { hasText: "Screening" }).click();
   await page.getByText("Smoke Candidate One").first().waitFor();
   const saved = page.waitForResponse((r) => r.url().endsWith("/api/screening") && r.request().method() === "POST", { timeout: 15000 });
   await page.getByRole("button", { name: "Include", exact: true }).first().click();
@@ -154,14 +164,14 @@ test("on a phone the tabs open from a burger menu", async () => {
   const burger = page.locator(".nav-burger");
   const nav = page.locator("#main-nav");
   assert.equal(await nav.isVisible(), false, "the tabs are hidden until the menu opens");
-  assert.equal(await burger.innerText(), "Library");
+  assert.equal(await burger.innerText(), "Browse");
 
   await burger.click();
   await nav.waitFor({ state: "visible" });
   assert.equal(await burger.getAttribute("aria-expanded"), "true");
-  await nav.locator(".tab-btn", { hasText: /^Reading List/ }).click();
+  await nav.locator(".tab-btn", { hasText: /^Read \(/ }).click();
   await nav.waitFor({ state: "hidden" });
-  assert.equal(await burger.innerText(), "Reading List");
+  assert.equal(await burger.innerText(), "Read");
   assert.match(page.url(), /tab=reading/);
 
   // Tapping outside the open menu closes it without changing the view.
@@ -169,7 +179,7 @@ test("on a phone the tabs open from a burger menu", async () => {
   await nav.waitFor({ state: "visible" });
   await page.mouse.click(195, 800);
   await nav.waitFor({ state: "hidden" });
-  assert.equal(await burger.innerText(), "Reading List");
+  assert.equal(await burger.innerText(), "Read");
 
   assert.deepEqual(errors, []);
   await page.close();

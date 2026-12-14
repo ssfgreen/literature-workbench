@@ -6,6 +6,9 @@ import {
   TAB_LABELS,
   VALID_TABS,
   buildSearchString,
+  displayOf,
+  isLibraryTab,
+  tabOfDisplay,
   navKeyOf,
   parseUrlState,
   type Tab,
@@ -152,7 +155,7 @@ test("round-trips authors view parameters including alinks=all and pair partner"
   assert.deepEqual(canonicalizeState(roundTripped), canonicalizeState(input));
 });
 
-test("ignores malformed params and omits graph search q outside graph tab", () => {
+test("ignores malformed params and omits the search q outside the Library view", () => {
   const s = parseUrlState("?tab=invalid&stage=99&prisma=bogus&with=orphan&depth=bogus,human_read_deep&aminw=99");
   assert.equal(s.tab, "graph" satisfies Tab);
   assert.equal(s.stage, 7);
@@ -161,11 +164,14 @@ test("ignores malformed params and omits graph search q outside graph tab", () =
   assert.deepEqual([...s.depth], ["human_read_deep"]);
   assert.equal(s.aminw, 10);
 
-  const nonGraphSearch = buildSearchString({ ...parseUrlState(""), tab: "library", q: "hello" }, { phone: false });
-  assert.equal(nonGraphSearch, "?tab=library");
+  const nonLibrarySearch = buildSearchString({ ...parseUrlState(""), tab: "reading", q: "hello" }, { phone: false });
+  assert.equal(nonLibrarySearch, "?tab=reading");
+  // Library and Graph are one view: its table display keeps the search too.
+  const tableSearch = buildSearchString({ ...parseUrlState(""), tab: "library", q: "hello" }, { phone: false });
+  assert.equal(tableSearch, "?tab=library&q=hello");
 });
 
-test("navKeyOf ignores search q and numeric author controls, and scopes filters to graph tab", () => {
+test("navKeyOf ignores search q and numeric author controls, and scopes filters to the Library view", () => {
   const base = parseUrlState("?source=static&view=authors&author=a1");
   const withTypingAndSliders: UrlState = {
     ...base,
@@ -177,13 +183,30 @@ test("navKeyOf ignores search q and numeric author controls, and scopes filters 
   };
   assert.equal(navKeyOf(base, { phone: false }), navKeyOf(withTypingAndSliders, { phone: false }));
 
-  const libraryWithFilters: UrlState = {
-    ...parseUrlState("?tab=library"),
+  const readingWithFilters: UrlState = {
+    ...parseUrlState("?tab=reading"),
     filters: { ...EMPTY_UNIFIED_FILTERS, disciplines: ["HCI"] },
   };
-  const libraryWithoutFilters: UrlState = {
-    ...parseUrlState("?tab=library"),
+  const readingWithoutFilters: UrlState = {
+    ...parseUrlState("?tab=reading"),
     filters: null,
   };
-  assert.equal(navKeyOf(libraryWithFilters, { phone: false }), navKeyOf(libraryWithoutFilters, { phone: false }));
+  assert.equal(navKeyOf(readingWithFilters, { phone: false }), navKeyOf(readingWithoutFilters, { phone: false }));
+  // The table display of the Library view pushes filter changes, as the graph does.
+  const tableWithFilters: UrlState = { ...parseUrlState("?tab=library"), filters: { ...EMPTY_UNIFIED_FILTERS, disciplines: ["HCI"] } };
+  const tableWithoutFilters: UrlState = { ...parseUrlState("?tab=library"), filters: EMPTY_UNIFIED_FILTERS };
+  assert.notEqual(navKeyOf(tableWithFilters, { phone: false }), navKeyOf(tableWithoutFilters, { phone: false }));
+});
+
+test("Library and Graph are one view with two displays", () => {
+  assert.equal(displayOf(parseUrlState("?tab=library").tab), "table");
+  assert.equal(displayOf(parseUrlState("").tab), "graph");
+  assert.equal(displayOf(parseUrlState("?tab=graph").tab), "graph");
+  assert.equal(buildSearchString({ ...parseUrlState(""), tab: tabOfDisplay("table") }, { phone: false }), "?tab=library");
+  assert.equal(buildSearchString({ ...parseUrlState(""), tab: tabOfDisplay("graph") }, { phone: false }), "");
+  assert.ok(isLibraryTab("library") && isLibraryTab("graph") && !isLibraryTab("reading"));
+  // Authors in the table display round-trip.
+  const s = parseUrlState("?tab=library&view=authors&author=a1");
+  assert.equal(s.view, "authors");
+  assert.equal(buildSearchString(s, { phone: false }), "?tab=library&view=authors&author=a1");
 });
