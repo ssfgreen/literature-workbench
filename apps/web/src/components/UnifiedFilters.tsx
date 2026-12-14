@@ -123,7 +123,12 @@ export const UnifiedFilterSections: React.FC<{
           e.count++;
           m.set(key, e);
         }
-    for (const key of f.readingListTags) if (!m.has(key)) m.set(key, { key, label: key, count: 0 });
+    // A chosen tag no work here carries keeps the spelling it has elsewhere on the list.
+    const spelling = (key: string) => {
+      for (const tags of readingListTags?.values() ?? []) for (const t of tags) if (t.toLowerCase() === key) return t;
+      return key;
+    };
+    for (const key of f.readingListTags) if (!m.has(key)) m.set(key, { key, label: spelling(key), count: 0 });
     return [...m.values()].sort((x, y) => y.count - x.count || x.label.localeCompare(y.label, undefined, { sensitivity: "base" }));
   }, [pool, readingListTags, f.readingListTags]);
 

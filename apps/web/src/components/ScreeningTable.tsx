@@ -52,6 +52,7 @@ interface Props {
   lensNames?: Map<string, string>;
   /** Works on the reading list, for the Reading list filter. */
   readingListIds?: ReadonlySet<string>;
+  /** Reading list tags by work id, for the Reading list tag filter. */
   readingListTags?: ReadonlyMap<string, readonly string[]>;
 }
 
