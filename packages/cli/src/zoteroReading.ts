@@ -90,6 +90,8 @@ export interface ZoteroNote {
   is_generated_from_annotations: boolean;
   date_modified: string | null;
   version: number;
+  /** Made by `lit zotero push-notes` from the owner's note on the paper in the viewer's Reading list (tag lit-reading-note). */
+  from_reading_list?: boolean;
 }
 
 export { OVERRIDE_TAGS, overrideTagOf, paperReadDepthFor, type ZoteroReadDepth } from "@lit-workbench/core/highlights";
@@ -187,6 +189,8 @@ export function annotationFromItem(item: ZoteroApiItem, paperId: string): Zotero
 
 /** The tag `lit zotero push-highlights` puts on the annotations it makes (zoteroHighlights.ts LIT_TAG). */
 export const LIT_ABSTRACT_TAG = "lit-abstract";
+/** The tag `lit zotero push-notes` puts on the child notes it makes (zoteroNotes.ts). */
+export const LIT_READING_NOTE_TAG = "lit-reading-note";
 
 export function noteFromItem(item: ZoteroApiItem, paperId: string, comments: Iterable<string>): ZoteroNote {
   const d = item.data as unknown as ZoteroChildData;
@@ -199,6 +203,7 @@ export function noteFromItem(item: ZoteroApiItem, paperId: string, comments: Ite
     is_generated_from_annotations: isGeneratedAnnotationNote(html, comments),
     date_modified: nonEmpty(d.dateModified),
     version: item.version,
+    ...(d.tags?.some((t) => t.tag === LIT_READING_NOTE_TAG) ? { from_reading_list: true } : {}),
   };
 }
 
@@ -344,6 +349,11 @@ export function pageKeyOf(a: Pick<ZoteroAnnotation, "attachment_key" | "page_ind
 export interface ReadingInputs {
   annotations: ZoteroAnnotation[];
   ownNoteCount: number;
+  /**
+   * Notes copied from the viewer's Reading list (from_reading_list): written while reading the abstract
+   * in focus mode, so they count as reading the abstract, not as an own note on the paper.
+   */
+  abstractNoteCount?: number;
   overrideTag: string | null;
   /** 0-based page of the abstract on PDF attachments (see abstractPageIndex). */
   abstractPageIndex: number;
@@ -361,7 +371,8 @@ export interface DerivedReading {
 /**
  * Derive a paper's read depth from its Zotero activity.
  *   unread         no annotations and no own child note
- *   abstract_read  every annotation on the abstract page (and no own note)
+ *   abstract_read  every annotation on the abstract page (and no own note), or no annotations and only
+ *                  a note copied from the Reading list
  *   skimmed        annotations on 2+ pages, no own note, fewer than 3 comments, no commented
  *                  Red/Blue/Magenta/Green annotation on a body page. Also the cases the rules above
  *                  leave open: annotations on a single body page, or an own note with fewer than 2 pages.
@@ -389,7 +400,7 @@ export function deriveReadingState(input: ReadingInputs): DerivedReading {
   }
   const onAbstractPage = (a: ZoteroAnnotation) => a.page_index !== null && a.page_index === input.abstractPageIndex;
   let depth: ZoteroReadDepth;
-  if (anns.length === 0 && input.ownNoteCount === 0) depth = "unread";
+  if (anns.length === 0 && input.ownNoteCount === 0) depth = (input.abstractNoteCount ?? 0) > 0 ? "abstract_read" : "unread";
   else if (pages.size >= DEEP_MIN_PAGES) {
     const engagedComment = comments.some((a) => DEEP_COLOURS.has(a.colour_class) && !onAbstractPage(a));
     depth = input.ownNoteCount > 0 || comments.length >= DEEP_MIN_COMMENTS || engagedComment ? "deep_read" : "skimmed";
@@ -472,7 +483,12 @@ export function recomputeReadingStates(
   const annsBy = new Map<string, ZoteroAnnotation[]>();
   for (const a of annotations) (annsBy.get(a.paper_id) ?? annsBy.set(a.paper_id, []).get(a.paper_id)!).push(a);
   const ownNotesBy = new Map<string, number>();
-  for (const n of notes) if (isOwnNote(n)) ownNotesBy.set(n.paper_id, (ownNotesBy.get(n.paper_id) ?? 0) + 1);
+  const abstractNotesBy = new Map<string, number>();
+  for (const n of notes) {
+    if (!isOwnNote(n)) continue;
+    const by = n.from_reading_list ? abstractNotesBy : ownNotesBy;
+    by.set(n.paper_id, (by.get(n.paper_id) ?? 0) + 1);
+  }
 
   const states: PaperReadingState[] = [];
   const result: ReadingStateResult = {
@@ -511,7 +527,7 @@ export function recomputeReadingStates(
       const overrideTag = opts.overrides?.has(p.id) ? opts.overrides.get(p.id)! : (prev?.override_tag ?? null);
       // Only the abstract page needs the Markdown, and only when there are annotations to place.
       const absPage = anns.length ? abstractPageIndex(readPaperMarkdown(p), p.abstract) : (prev?.abstract_page_index ?? 0);
-      const derived = deriveReadingState({ annotations: anns, ownNoteCount: ownNotesBy.get(p.id) ?? 0, overrideTag, abstractPageIndex: absPage });
+      const derived = deriveReadingState({ annotations: anns, ownNoteCount: ownNotesBy.get(p.id) ?? 0, abstractNoteCount: abstractNotesBy.get(p.id) ?? 0, overrideTag, abstractPageIndex: absPage });
       depth = derived.read_depth;
       const newKey = opts.childrenRead?.get(p.id) ?? prev?.zotero_item_key ?? null;
       // A paper relinked to a different item starts its streak again: the old one was another item's.
