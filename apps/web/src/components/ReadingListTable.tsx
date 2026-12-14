@@ -442,6 +442,12 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     setEditingNote(null);
   };
 
+  // Focus mode at one work, full screen. A click on the row does this; the Paper button opens the paper page instead.
+  const openFocus = (id: string) => {
+    setFocusAt(id);
+    requestFullScreen();
+  };
+
   const moveButton = (label: string, title: string, disabled: boolean, onClick: () => void) => (
     <button className="pill reading-move" disabled={disabled} onClick={onClick} title={title} aria-label={title}>
       {label}
@@ -768,7 +774,18 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                 const descCount = links?.descendants.length ?? 0;
                 const kws = n ? keywordsOf(n) : [];
                 return (
-                  <tr key={it.item_id} data-reading-row={it.item_id} style={it.status === "done" ? { opacity: 0.62 } : undefined}>
+                  <tr
+                    key={it.item_id}
+                    data-reading-row={it.item_id}
+                    style={{ cursor: "pointer", ...(it.status === "done" ? { opacity: 0.62 } : {}) }}
+                    title="Click to read it in focus mode"
+                    onClick={(e) => {
+                      // Controls in the row keep their own clicks, and selecting text does not open anything.
+                      if ((e.target as HTMLElement).closest("button, a, input, select, textarea, label, [data-row-static]")) return;
+                      if (window.getSelection()?.toString()) return;
+                      openFocus(it.item_id);
+                    }}
+                  >
                     <td className="mono">{manualRank.get(it.item_id)}</td>
                     <td style={{ minWidth: 118 }}>
                       {n && <RelevanceBar relevance={relevanceOf(n)} />}
@@ -781,7 +798,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                     <td style={{ minWidth: 260, maxWidth: 380 }}>
                       {n ? (
                         <>
-                          <div style={{ fontWeight: 600, cursor: "pointer", color: "var(--ink)" }} onClick={() => onSelectPaper(n.id)} data-reading-title>
+                          <div style={{ fontWeight: 600, color: "var(--ink)" }} data-reading-title>
                             <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
                             {n.title}
                           </div>
@@ -789,18 +806,39 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                             {n.authors.slice(0, 3).join(", ")}
                             {n.authors.length > 3 ? " et al." : ""}
                           </div>
-                          {onOpenPage && (
-                            <button type="button" className="pp-open" onClick={(e) => { e.stopPropagation(); onOpenPage(n.id); }} title="Abstract, tags and the broken-down extraction">
-                              Paper page →
+                          <div className="link-row reading-open" data-reading-open>
+                            <button type="button" className="ext-link" onClick={() => openFocus(it.item_id)} title="Read it in focus mode: the abstract and your note, full screen">
+                              Focus
                             </button>
-                          )}
+                            <button type="button" className="ext-link" onClick={() => onSelectPaper(n.id)} title="Show it in the citation graph">
+                              Graph
+                            </button>
+                            {onOpenPage && (
+                              <button type="button" className="ext-link" onClick={() => onOpenPage(n.id)} title="Open the paper page: abstract, tags and the broken-down extraction">
+                                Paper
+                              </button>
+                            )}
+                            {n.zotero_item_key ? (
+                              <a
+                                className="ext-link"
+                                href={`zotero://select/library/items/${n.zotero_item_key}`}
+                                title={n.zotero_status === "in_zotero_no_pdf" ? "Open in Zotero (no PDF attached)" : "Open in Zotero"}
+                              >
+                                Zotero
+                              </a>
+                            ) : (
+                              <button type="button" className="ext-link" disabled title="Not in Zotero yet: the Source column has links to find it">
+                                Zotero
+                              </button>
+                            )}
+                          </div>
                         </>
                       ) : (
                         <div style={{ color: "var(--ink-faint)" }} title="This work is not in the current catalogue snapshot">
                           <span className="mono">{it.item_id}</span> (not in this snapshot)
                         </div>
                       )}
-                      <div style={{ marginTop: 4 }}>
+                      <div style={{ marginTop: 4 }} data-row-static>
                         <ProjectTagsEditor
                           projects={it.projects}
                           allProjects={list.allProjects}
@@ -831,8 +869,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                           onClick={() => {
                             // A formatted note is edited in focus mode, which keeps its formatting.
                             if (it.note && /[\n*_`#<>\\$[~]/.test(it.note)) {
-                              setFocusAt(it.item_id);
-                              requestFullScreen();
+                              openFocus(it.item_id);
                               return;
                             }
                             setNoteDraft(it.note ?? "");
@@ -857,11 +894,11 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                     <td className="mono" style={{ textAlign: "right", color: descCount ? "#1d4ed8" : "var(--ink-faint)" }}>
                       {descCount}
                     </td>
-                    <td style={{ whiteSpace: "nowrap" }}>
+                    <td style={{ whiteSpace: "nowrap" }} data-row-static>
                       {n && <ZoteroOrFindIt work={n} />}
                     </td>
                     <td style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 190 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
-                    <td>
+                    <td data-row-static>
                       <select
                         className="reading-status"
                         style={STATUS_COLOURS[it.status]}
@@ -876,7 +913,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                         ))}
                       </select>
                     </td>
-                    <td>
+                    <td data-row-static>
                       <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", flexWrap: "nowrap" }}>
                         {sortBy === "manual" && projectFilter === "__all__" && (
                           <>

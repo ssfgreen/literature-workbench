@@ -2682,6 +2682,22 @@ button.pp-chip {
   text-decoration: underline;
 }
 
+/* Reading list rows: Focus, Graph, Paper and Zotero under the title. */
+.reading-open {
+  margin-top: 4px;
+  gap: 4px;
+}
+.reading-open .ext-link {
+  padding: 2px 7px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.reading-open .ext-link:disabled {
+  opacity: 0.45;
+  cursor: default;
+  border-color: var(--border);
+}
+
 /* ------------------------------------------------------------------ */
 /* Progressive loading overlay & non-blocking topbar hydration pill.  */
 /* ------------------------------------------------------------------ */
