@@ -1038,6 +1038,10 @@ export const App: React.FC = () => {
   const withIdentity = selectedIdentity && withAuthor && withAuthor !== selectedAuthor ? authorIndex?.authors.get(withAuthor) ?? null : null;
   const display = displayOf(tab);
   const isTable = display === "table";
+  // The paper table lists catalogued works only (a stage 2 pick on the graph adds no candidates to it).
+  const tableNodes = isTable ? filteredNodes.filter((n) => stageOf(n) >= 3) : filteredNodes;
+  let tableAuthorCount = 0;
+  if (isTable && authorStatsMap) for (const st of authorStatsMap.values()) if (st.papers >= aPapers) tableAuthorCount++;
   // The paper table opens a work in its own row, so the paper inspector belongs to the graph only.
   const hasInspector = authorsMode ? !!selectedIdentity : !!selectedPaper && !isTable;
   const screeningCount = Object.keys(screeningDecisions).length;
@@ -1322,8 +1326,8 @@ export const App: React.FC = () => {
               <strong>Filters</strong>
               <button type="button" className="pill active" onClick={graphSidebar.close}>
                 {authorsMode && authorGraph
-                  ? `Show ${authorGraph.shown.length.toLocaleString()} authors`
-                  : `Show ${filteredNodes.length.toLocaleString()} works`}
+                  ? `Show ${(isTable ? tableAuthorCount : authorGraph.shown.length).toLocaleString()} authors`
+                  : `Show ${(isTable ? tableNodes : filteredNodes).length.toLocaleString()} works`}
               </button>
             </div>
             {authorsMode && authorGraph && authorStatsMap && authorIndex && (
@@ -1339,13 +1343,15 @@ export const App: React.FC = () => {
                 sizeBy={authorSizeBy}
                 onSizeBy={setSizeBy}
                 table={isTable}
-                isDefault={aTop === null && aPapers === DEFAULT_AUTHOR_OPTIONS.minPapers && aLinks === DEFAULT_AUTHOR_OPTIONS.linksPerAuthor && aMinW === DEFAULT_AUTHOR_OPTIONS.minWeight}
+                isDefault={isTable ? aPapers === DEFAULT_AUTHOR_OPTIONS.minPapers : aTop === null && aPapers === DEFAULT_AUTHOR_OPTIONS.minPapers && aLinks === DEFAULT_AUTHOR_OPTIONS.linksPerAuthor && aMinW === DEFAULT_AUTHOR_OPTIONS.minWeight}
                 selectedId={selectedAuthor}
                 onTopN={(n) => setATop(n === defaultTop(isPhone) ? null : n)}
                 onMinPapers={setAPapers}
                 onLinksPerAuthor={setALinks}
                 onMinWeight={setAMinW}
                 onReset={() => {
+                  setAPapers(DEFAULT_AUTHOR_OPTIONS.minPapers);
+                  if (isTable) return;
                   setATop(null);
                   setAPapers(DEFAULT_AUTHOR_OPTIONS.minPapers);
                   setALinks(DEFAULT_AUTHOR_OPTIONS.linksPerAuthor);
@@ -1492,7 +1498,9 @@ export const App: React.FC = () => {
               </div>
               <div className="mono" style={{ marginTop: 2 }}>
                 {authorsMode && authorGraph
-                  ? `${authorGraph.shown.length.toLocaleString()} of ${authorGraph.eligible.toLocaleString()} authors from ${filteredNodes.length.toLocaleString()} works`
+                  ? isTable
+                    ? `${tableAuthorCount.toLocaleString()} authors from ${filteredNodes.length.toLocaleString()} works`
+                    : `${authorGraph.shown.length.toLocaleString()} of ${authorGraph.eligible.toLocaleString()} authors from ${filteredNodes.length.toLocaleString()} works`
                   : `Showing ${filteredNodes.length} / ${stageNodes.length} works`}
               </div>
             </div>
@@ -1620,7 +1628,7 @@ export const App: React.FC = () => {
               ) : (
                 <LibraryTable
                   onOpenPage={openPaperPage}
-                  nodes={filteredNodes}
+                  nodes={tableNodes}
                   allNodes={allNodesMap}
                   libLinks={libLinks}
                   pipeline={data.pipeline ?? []}

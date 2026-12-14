@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { DISCIPLINE_COLORS } from "../types";
 import type { AuthorStat } from "../utils/authorGraph";
 
@@ -7,8 +7,6 @@ interface Props {
   stats: Map<string, AuthorStat>;
   /** Authors with fewer papers among the works shown are left out. */
   minPapers: number;
-  /** Lower-cased search text: authors whose name contains it. */
-  query?: string;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
 }
@@ -27,20 +25,30 @@ const COLUMNS: { key: SortKey; label: string; title: string; align: "left" | "ri
 ];
 
 /** The Browse view's author table: the authors of the works shown, ranked like the author graph. */
-export const AuthorTable: React.FC<Props> = ({ stats, minPapers, query, selectedId, onSelect }) => {
+export const AuthorTable: React.FC<Props> = ({ stats, minPapers, selectedId, onSelect }) => {
   const [sortKey, setSortKey] = useState<SortKey>("cited");
   const [limit, setLimit] = useState(100);
 
   const rows = useMemo(() => {
-    const q = (query ?? "").trim().toLowerCase();
-    const list = [...stats.values()].filter((s) => s.papers >= minPapers && (!q || s.name.toLowerCase().includes(q)));
+    const list = [...stats.values()].filter((s) => s.papers >= minPapers);
     const tie = (a: AuthorStat, b: AuthorStat) => b.cited - a.cited || b.papers - a.papers || a.name.localeCompare(b.name);
     return list.sort((a, b) => {
       if (sortKey === "name") return a.name.localeCompare(b.name);
       const d = (b[sortKey] as number) - (a[sortKey] as number);
       return d || tie(a, b);
     });
-  }, [stats, minPapers, query, sortKey]);
+  }, [stats, minPapers, sortKey]);
+
+  // A new list starts from its top rows; an author picked elsewhere (the finder, the inspector) is
+  // brought into the shown rows and scrolled to.
+  useEffect(() => setLimit(100), [stats, minPapers, sortKey]);
+  const selectedIndex = selectedId ? rows.findIndex((s) => s.id === selectedId) : -1;
+  useEffect(() => {
+    if (selectedIndex < 0) return;
+    if (selectedIndex >= limit) setLimit(Math.ceil((selectedIndex + 1) / 100) * 100);
+    document.getElementById(`author-row-${selectedId}`)?.scrollIntoView({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, selectedIndex, limit >= selectedIndex + 1]);
 
   return (
     <div className="queue-view library-table-pane">
@@ -71,6 +79,7 @@ export const AuthorTable: React.FC<Props> = ({ stats, minPapers, query, selected
             return (
               <tr
                 key={s.id}
+                id={`author-row-${s.id}`}
                 className={selected ? "is-selected" : undefined}
                 style={{ cursor: "pointer" }}
                 onClick={() => onSelect(selected ? null : s.id)}
