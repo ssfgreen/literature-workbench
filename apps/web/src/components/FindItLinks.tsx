@@ -7,7 +7,7 @@ import { DiscoverEdIcon, DoiIcon, GoogleIcon } from "./ActionIcons";
 type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status">;
 
 /** "Open in Zotero" when the work is linked to a Zotero item. */
-export const OpenInZoteroLink: React.FC<{ work: Work }> = ({ work }) =>
+export const OpenInZoteroLink: React.FC<{ work: Work; label?: string }> = ({ work, label = "Open in Zotero" }) =>
   work.zotero_item_key ? (
     <a
       className="ext-link"
@@ -16,7 +16,7 @@ export const OpenInZoteroLink: React.FC<{ work: Work }> = ({ work }) =>
       onClick={(e) => e.stopPropagation()}
       style={{ whiteSpace: "nowrap" }}
     >
-      Open in Zotero
+      {label}
     </a>
   ) : null;
 

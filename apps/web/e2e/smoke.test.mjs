@@ -175,6 +175,48 @@ test("on a phone the tabs open from a burger menu", async () => {
   await page.close();
 });
 
+test("a reading list row opens focus mode and has Focus, Graph, Paper and Zotero buttons", async () => {
+  const { page, errors } = await openPage();
+  const items = [
+    { item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] },
+    { item_id: "smoke-paper-two", added_at: "2026-01-02", position: 2, status: "to_read", projects: [] },
+  ];
+  await page.route("**/api/reading-list", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, items }) })
+  );
+  await page.goto(`${BASE}/?tab=reading`);
+  const row = page.locator('[data-reading-row="smoke-paper-two"]');
+  await row.waitFor();
+  const buttons = row.locator("[data-reading-open]");
+  assert.deepEqual(await buttons.locator(".ext-link").allInnerTexts(), ["Focus", "Graph", "Paper", "Zotero"]);
+  // Not in Zotero, so its Zotero button is off.
+  assert.equal(await buttons.getByRole("button", { name: "Zotero" }).isDisabled(), true);
+
+  // A double click to select text in the row does not open focus mode.
+  await row.locator("[data-reading-title]").dblclick();
+  await page.waitForTimeout(500);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+
+  // A single click on the row itself opens focus mode at that work.
+  await row.locator("[data-reading-title]").click();
+  const focus = page.getByRole("dialog", { name: "Focus mode: Smoke Test Paper Two" });
+  await focus.waitFor();
+  await page.getByRole("button", { name: "Leave focus mode" }).click();
+  await focus.waitFor({ state: "hidden" });
+
+  // The status menu keeps its own click.
+  await row.getByLabel("Reading status").click();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+
+  // Paper opens the paper page instead.
+  await buttons.getByRole("button", { name: "Paper" }).click();
+  await page.getByText("An abstract for Smoke Test Paper Two.").first().waitFor();
+  assert.match(page.url(), /tab=paper/);
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("the Evidence Table shows configured facets, filters by value and exports", async () => {
   const { page, errors } = await openPage();
   await page.goto(`${BASE}/?tab=evidence`);
