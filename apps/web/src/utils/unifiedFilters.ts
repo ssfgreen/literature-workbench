@@ -45,6 +45,8 @@ export interface UnifiedFilters {
   includeInferredLens: boolean;
   fullText: FullTextFilter;
   onReadingList: boolean;
+  /** Lower-cased reading list tags; a work passes when its reading list entry carries any of them. Empty keeps all. */
+  readingListTags: string[];
   /** Lower-cased keywords; a work passes when it carries any of them. */
   keywords: string[];
 }
@@ -58,6 +60,7 @@ export const EMPTY_UNIFIED_FILTERS: UnifiedFilters = {
   includeInferredLens: true,
   fullText: "all",
   onReadingList: false,
+  readingListTags: [],
   keywords: [],
 };
 
@@ -93,6 +96,8 @@ export const VIEW_SECTIONS: Record<ViewId, SectionId[]> = {
 export interface FilterCtx {
   view: ViewId;
   readingListIds?: ReadonlySet<string>;
+  /** Reading list tags by catalogue paper id, as written on the list (any case). */
+  readingListTags?: ReadonlyMap<string, readonly string[]>;
   /** Sections to leave out of this test, e.g. ["proximity"] for the graph's histogram. */
   skip?: SectionId[];
 }
@@ -127,7 +132,7 @@ export function matchesFullText(n: Pick<PaperNode, "markdown_path" | "zotero_sta
 export function matchesUnifiedFilters(n: PaperNode | null | undefined, f: UnifiedFilters, ctx: FilterCtx): boolean {
   const { view, skip } = ctx;
   const on = (s: SectionId) => has(view, s, skip);
-  if (!n) return countUnifiedFilters({ ...f, onReadingList: false }, view, skip) === 0;
+  if (!n) return countUnifiedFilters({ ...f, onReadingList: false, readingListTags: [] }, view, skip) === 0;
   const agent = agentFiltersFor(f.agent, view, skip);
   if (countAgentFilters(agent) > 0 && !matchesAgentFilters(agentScreenOf(n), agent)) return false;
   if (on("tier") && f.tiers.length > 0 && !matchesTierFilter(n.venue, new Set(f.tiers))) return false;
@@ -136,6 +141,7 @@ export function matchesUnifiedFilters(n: PaperNode | null | undefined, f: Unifie
   if (on("lens") && f.lenses.length > 0 && !(n.lenses ?? []).some((l) => f.lenses.includes(l.lens_id) && (f.includeInferredLens || !l.inferred))) return false;
   if (on("fullText") && !matchesFullText(n, f.fullText)) return false;
   if (on("readingList") && f.onReadingList && !ctx.readingListIds?.has(n.id)) return false;
+  if (on("readingList") && f.readingListTags.length > 0 && !(ctx.readingListTags?.get(n.id) ?? []).some((t) => f.readingListTags.includes(t.toLowerCase()))) return false;
   if (on("keywords") && f.keywords.length > 0 && !keywordsOfWork(n).some((k) => f.keywords.includes(k.trim().toLowerCase()))) return false;
   return true;
 }
@@ -151,6 +157,7 @@ export function countUnifiedFilters(f: UnifiedFilters, view: ViewId, skip?: Sect
     (on("lens") && f.lenses.length > 0 ? 1 : 0) +
     (on("fullText") && f.fullText !== "all" ? 1 : 0) +
     (on("readingList") && f.onReadingList ? 1 : 0) +
+    (on("readingList") && f.readingListTags.length > 0 ? 1 : 0) +
     (on("keywords") && f.keywords.length > 0 ? 1 : 0)
   );
 }
@@ -177,7 +184,7 @@ export function sectionCount(f: UnifiedFilters, s: SectionId): number {
     case "fullText":
       return f.fullText !== "all" ? 1 : 0;
     case "readingList":
-      return f.onReadingList ? 1 : 0;
+      return (f.onReadingList ? 1 : 0) + f.readingListTags.length;
     case "keywords":
       return f.keywords.length;
   }
@@ -205,6 +212,7 @@ export function clearUnifiedFilters(f: UnifiedFilters, view: ViewId): UnifiedFil
     includeInferredLens: f.includeInferredLens,
     fullText: on("fullText") ? "all" : f.fullText,
     onReadingList: on("readingList") ? false : f.onReadingList,
+    readingListTags: on("readingList") ? [] : f.readingListTags,
     keywords: on("keywords") ? [] : f.keywords,
   };
 }
@@ -223,6 +231,7 @@ export function parseUnifiedFilters(raw: unknown): UnifiedFilters {
     includeInferredLens: o.includeInferredLens !== false,
     fullText: FULL_TEXT_OPTIONS.includes(o.fullText as FullTextFilter) ? (o.fullText as FullTextFilter) : "all",
     onReadingList: o.onReadingList === true,
+    readingListTags: [...new Set(strings(o.readingListTags).map((t) => t.trim().toLowerCase()).filter(Boolean))],
     keywords: strings(o.keywords).map((k) => k.trim().toLowerCase()).filter(Boolean),
   };
 }
@@ -262,7 +271,7 @@ export const SEARCH_PLACEHOLDER = "Search title, author, venue, keyword…";
 // ---------------------------------------------------------------------------------------------
 // URL: the graph's links carry the filters, so a shared link or Back restores them.
 
-const FILTER_PARAMS = ["disc", "vtier", "minrel", "tier12", "ingest", "lens", "noinf", "minprox", "kinds", "ce", "ds", "cj", "sg", "fnd", "crit", "kw", "rl"];
+const FILTER_PARAMS = ["disc", "vtier", "minrel", "tier12", "ingest", "lens", "noinf", "minprox", "kinds", "ce", "ds", "cj", "sg", "fnd", "crit", "kw", "rl", "rlt"];
 
 /** Writes the filters that are set into `sp`. */
 export function filtersToParams(f: UnifiedFilters, sp: URLSearchParams): void {
@@ -284,6 +293,7 @@ export function filtersToParams(f: UnifiedFilters, sp: URLSearchParams): void {
   if (crit.length) sp.set("crit", crit.join(","));
   if (f.keywords.length) sp.set("kw", [...f.keywords].sort().join("|"));
   if (f.onReadingList) sp.set("rl", "1");
+  if (f.readingListTags.length) sp.set("rlt", [...f.readingListTags].sort().join("|"));
 }
 
 /** The filters in a URL, or null when it carries none (then the saved filters stand). */
@@ -311,6 +321,7 @@ export function filtersFromParams(sp: URLSearchParams): UnifiedFilters | null {
     includeInferredLens: sp.get("noinf") !== "1",
     fullText: sp.get("ingest") ?? "all",
     onReadingList: sp.get("rl") === "1",
+    readingListTags: list("rlt", "|"),
     keywords: list("kw", "|"),
   });
 }

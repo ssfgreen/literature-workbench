@@ -778,7 +778,7 @@ export const App: React.FC = () => {
         if (prismaFilter === "verified" && st === "unverified_curated") return false;
         if (prismaFilter === "unverified" && st !== "unverified_curated") return false;
       }
-      if (!matchesUnifiedFilters(n, uf, { view: "graph", readingListIds: readingList.ids, skip })) return false;
+      if (!matchesUnifiedFilters(n, uf, { view: "graph", readingListIds: readingList.ids, readingListTags: readingList.tagsById, skip })) return false;
       if (q && !searchTextOf(n).includes(q)) return false;
       return true;
     });
@@ -787,7 +787,7 @@ export const App: React.FC = () => {
   const preProxNodes = useMemo(
     () => applyFilters(stageNodes, ["proximity"]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [stageNodes, uf, readingList.ids, activeRunId, deferredSearch, selectedDepths, selectedVenues, prismaFilter, admittedOnly]
+    [stageNodes, uf, readingList.ids, readingList.tagsById, activeRunId, deferredSearch, selectedDepths, selectedVenues, prismaFilter, admittedOnly]
   );
   const minProx = uf.agent.minProximity;
   const filteredNodes = useMemo(
@@ -1189,6 +1189,7 @@ export const App: React.FC = () => {
           candidates={candidateNodes}
           lensNames={lensNames}
           readingListIds={readingList.ids}
+          readingListTags={readingList.tagsById}
           admissionRule={data.admission_rule}
           allNodes={allNodesMap}
           weights={data.relevance_weights}
@@ -1330,6 +1331,7 @@ export const App: React.FC = () => {
               onChange={setUf}
               lensNames={lensNames}
               readingListIds={readingList.ids}
+              readingListTags={readingList.tagsById}
               relevanceWeights={data.relevance_weights}
               after={
                 <>
