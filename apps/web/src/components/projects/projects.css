@@ -348,6 +348,11 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 .proj-notes-head h3 { margin: 0; font-family: var(--font-serif); font-size: 15px; }
 .proj-saveline { font-size: 12px; color: var(--ink-faint); }
 .proj-saveline.bad { color: #b91c1c; }
+/* The Reading list note on a paper's page and in the graph's side panel (ReadingNote.tsx). */
+.reading-note .proj-notes-head { justify-content: flex-end; min-height: 14px; }
+.reading-note .proj-rich-host { min-height: 90px; }
+.reading-note.is-compact .proj-rich-wrap { font-size: 13px; }
+.reading-note-where { margin: 4px 0 0; font-size: 11px; color: var(--ink-faint); }
 .proj-rich-wrap {
   position: relative;
   display: flex;

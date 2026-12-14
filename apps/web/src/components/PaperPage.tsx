@@ -30,6 +30,7 @@ import {
 import { classifyGet, describeFailure } from "../utils/storeStatus";
 import { timeoutSignal } from "../utils/timeoutSignal";
 import { HighlightableAbstract } from "./HighlightableAbstract";
+import { ReadingNote } from "./ReadingNote";
 
 interface Props {
   paper: PaperNode;
@@ -528,6 +529,7 @@ export const PaperPage: React.FC<Props> = ({
   const jump = (k: string) => document.getElementById(`pp-${k}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   const nav: Array<[string, string]> = [["abstract", "Abstract"]];
+  if (readingList?.byId.has(paper.id)) nav.push(["reading-note", "Reading note"]);
   if (x) {
     nav.push(["glance", "At a glance"], ["claims", "Claims"]);
     if (x.studies?.length) nav.push(["design", "Design"]);
@@ -643,6 +645,12 @@ export const PaperPage: React.FC<Props> = ({
           <Section id="abstract" title="Abstract">
             {paper.abstract ? <HighlightableAbstract paperId={paper.id} text={paper.abstract} className="pp-abstract" showList /> : <p className="pp-faint">No abstract held for this work.</p>}
           </Section>
+
+          {readingList?.byId.has(paper.id) && (
+            <Section id="reading-note" title="Reading note">
+              <ReadingNote list={readingList} paperId={paper.id} title={paper.title} zoteroItemKey={paper.zotero_item_key} />
+            </Section>
+          )}
 
           {art.state === "loading" && <div className="pp-bar">Loading the extraction…</div>}
           {art.state === "none" && <div className="pp-bar">{art.message}</div>}

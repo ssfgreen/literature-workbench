@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { runPushHighlights } from "./zoteroHighlights.ts";
+import { runPushNotes } from "./zoteroNotes.ts";
 import fs from "node:fs";
 import { format } from "node:util";
 import path from "node:path";
@@ -201,6 +202,9 @@ Commands:
                                           Copy the highlights made on abstracts in the viewer into Zotero, as
                                           highlight annotations placed on each paper's PDF (tag lit-abstract).
                                           Needs a Zotero key with write access.
+  zotero push-notes [--item <id>] [--dry-run] [--result-file F]
+                                          Copy the owner's note on each Reading list paper into Zotero, as one
+                                          child note on the paper's item (tag lit-reading-note). Needs write access.
   zotero sync [--full [--screen-all]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F] [--db]
                                           Live-sync Zotero items & PDF attachments via Zotero Web API v3;
                                           items not in the catalogue go to Screening (--no-screening: don't).
@@ -670,6 +674,18 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
           dryRun: Boolean(flags["dry-run"]),
           paper: typeof flags.paper === "string" ? flags.paper : undefined,
           timeBudgetMin: Number.isFinite(budget) && budget > 0 ? budget : undefined,
+        });
+        if (typeof flags["result-file"] === "string") {
+          fs.mkdirSync(path.dirname(path.resolve(flags["result-file"])), { recursive: true });
+          fs.writeFileSync(flags["result-file"], JSON.stringify(res, null, 2), "utf8");
+        }
+        console.log(JSON.stringify(res, null, 2));
+        return;
+      }
+      if (sub === "push-notes") {
+        const res = await runPushNotes({
+          dryRun: Boolean(flags["dry-run"]),
+          item: typeof flags.item === "string" ? flags.item : undefined,
         });
         if (typeof flags["result-file"] === "string") {
           fs.mkdirSync(path.dirname(path.resolve(flags["result-file"])), { recursive: true });
