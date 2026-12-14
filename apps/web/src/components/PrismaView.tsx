@@ -19,7 +19,16 @@ interface Props {
   pipeline?: PipelineStage[];
   onOpenStage?: (stage: number) => void;
   onOpenScreening?: () => void;
+  /** Discover: which of its pages is open. Searches is this view's own; Screening and Triage come in as children. */
+  active?: DiscoverTab;
+  onOpenTab?: (tab: DiscoverTab) => void;
+  /** Candidates waiting in Screening, for its entry in the sidebar; null while they load. */
+  screeningCount?: number | null;
+  /** The Screening or Triage page, shown beside the sidebar when one of them is open. */
+  children?: React.ReactNode;
 }
+
+export type DiscoverTab = "prisma" | "screen" | "queue";
 
 type PrismaSection = "log" | "pipeline" | "coverage";
 
@@ -36,6 +45,10 @@ export const PrismaView: React.FC<Props> = ({
   pipeline,
   onOpenStage,
   onOpenScreening,
+  active = "prisma",
+  onOpenTab,
+  screeningCount,
+  children,
 }) => {
   const [section, setSection] = useState<PrismaSection>("log");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -48,6 +61,7 @@ export const PrismaView: React.FC<Props> = ({
 
   // A finished search job links to its run: open the Log with that run expanded and bring it into view.
   const openRunInLog = (runId: string) => {
+    onOpenTab?.("prisma");
     setSection("log");
     setExpandedRunId(runId);
     setScrollToRunId(runId);
@@ -61,19 +75,7 @@ export const PrismaView: React.FC<Props> = ({
   const closeSearch = useCallback(() => setSearchOpen(false), []);
   const toggleRun = (runId: string) => setExpandedRunId((cur) => (cur === runId ? null : runId));
 
-  if (!prisma) {
-    return (
-      <div className="queue-view">
-        <h2>PRISMA 2020 &amp; Search Audit</h2>
-        <p style={{ color: "var(--ink-faint)" }}>
-          No PRISMA metadata in <code>graph.json</code> yet. Run{" "}
-          <code>npm run lit -- prisma run-protocol && npm run lit -- export</code>.
-        </p>
-      </div>
-    );
-  }
-
-  const { coverage_matrix, runs, provenance_audit: audit } = prisma;
+  const { coverage_matrix = [], runs = [], provenance_audit: audit } = prisma ?? {};
   const sections: { key: PrismaSection; label: string; hint: string; count?: number }[] = [
     { key: "log", label: "Log", hint: "Every PRISMA-S search run and the records it returned, with any search under way at the top", count: runs.length },
     { key: "pipeline", label: "Pipeline", hint: "Provenance audit and the path from identified to synthesised", count: pipeline?.length },
@@ -81,9 +83,14 @@ export const PrismaView: React.FC<Props> = ({
   ];
   const activeSearches = searchJobs.jobs.filter((j) => isActiveJob(j) && !j.stale).length;
   const knownRunIds = new Set(runs.map((r) => r.id));
+  const onSearches = active === "prisma";
+  const candidatePages: { key: DiscoverTab; label: string; hint: string; count?: number | null }[] = [
+    { key: "screen", label: "Screening", hint: "Include or exclude the candidates the searches found", count: screeningCount },
+    { key: "queue", label: "Triage", hint: "Fetch full texts and abstracts for the library's works" },
+  ];
 
   return (
-    <div className="prisma-layout">
+    <div className="prisma-layout discover-layout">
       <nav className="sidebar prisma-nav" aria-label="PRISMA and audit sections">
         <button
           type="button"
@@ -104,16 +111,47 @@ export const PrismaView: React.FC<Props> = ({
         {sections.map((s) => (
           <button
             key={s.key}
-            className={`prisma-nav-btn ${section === s.key ? "active" : ""}`}
-            aria-current={section === s.key ? "page" : undefined}
-            onClick={() => setSection(s.key)}
+            className={`prisma-nav-btn ${onSearches && section === s.key ? "active" : ""}`}
+            aria-current={onSearches && section === s.key ? "page" : undefined}
+            onClick={() => {
+              setSection(s.key);
+              onOpenTab?.("prisma");
+            }}
             title={s.hint}
           >
             <span>{s.label}</span>
             {s.count !== undefined && <span className="mono">{s.count.toLocaleString()}</span>}
           </button>
         ))}
+        {onOpenTab && (
+          <>
+            <h3 className="discover-nav-group">Candidates</h3>
+            {candidatePages.map((p) => (
+              <button
+                key={p.key}
+                className={`prisma-nav-btn ${active === p.key ? "active" : ""}`}
+                aria-current={active === p.key ? "page" : undefined}
+                onClick={() => onOpenTab(p.key)}
+                title={p.hint}
+              >
+                <span>{p.label}</span>
+                {p.count !== undefined && <span className="mono">{p.count === null ? "…" : p.count.toLocaleString()}</span>}
+              </button>
+            ))}
+          </>
+        )}
       </nav>
+      {!onSearches ? (
+        <div className="discover-main">{children}</div>
+      ) : !prisma ? (
+        <div className="queue-view prisma-main">
+          <h2>PRISMA 2020 &amp; Search Audit</h2>
+          <p style={{ color: "var(--ink-faint)" }}>
+            No PRISMA metadata in <code>graph.json</code> yet. Run{" "}
+            <code>npm run lit -- prisma run-protocol && npm run lit -- export</code>.
+          </p>
+        </div>
+      ) : (
       <div className="queue-view prisma-main">
       <div style={{ maxWidth: 1240 }}>
       <div style={{ marginBottom: 18 }}>
@@ -176,6 +214,7 @@ export const PrismaView: React.FC<Props> = ({
       {section === "coverage" && <CoverageMatrix rows={coverage_matrix} />}
       </div>
       </div>
+      )}
       <NewSearchModal
         open={searchOpen}
         onClose={closeSearch}
@@ -183,6 +222,7 @@ export const PrismaView: React.FC<Props> = ({
         onQueued={(message) => {
           setQueuedNote(message);
           setSection("log");
+          onOpenTab?.("prisma");
         }}
       />
     </div>

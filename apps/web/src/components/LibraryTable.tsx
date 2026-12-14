@@ -24,17 +24,13 @@ import type { ZoteroSyncPatch } from "./PaperInspector";
 import { projectTagStyle, ReadingListButton } from "./ReadingListTable";
 import { RELEVANCE_PART_COLORS, RELEVANCE_PART_ORDER, RelevanceBar, RelevanceLegend } from "./RelevanceBadge";
 import { ZoteroJobPanel } from "./ZoteroJobPanel";
-import { FilterLayout, FilterToggle, SearchBox, useFilterSidebar } from "./FilterSidebar";
 import { RelevanceAgentHeader, ScoreCard, ScoreStrip } from "./AgentScore";
-import { UnifiedFilterSections, useUnifiedCount } from "./UnifiedFilters";
-import { useUnifiedFilters } from "../utils/filterStore";
-import { SEARCH_PLACEHOLDER, matchesUnifiedFilters, searchTextOf } from "../utils/unifiedFilters";
 import { compareByAgentKey } from "../utils/agentScore";
 import { VenueCell } from "./VenueTier";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 
 interface Props {
-  /** Catalogued library works (stage >= 3). */
+  /** The works to list: the Library view's works after its shared filters and search. */
   nodes: PaperNode[];
   allNodes: Map<string, PaperNode>;
   libLinks: Map<string, LibraryLinkCounts>;
@@ -47,8 +43,6 @@ interface Props {
   onZoteroSynced?: (paperId: string, patch: ZoteroSyncPatch) => void;
   zoteroJobs?: ZoteroJobsState;
   onResynced?: () => void;
-  /** Lens id to its display name, for the Lens filter. */
-  lensNames?: Map<string, string>;
 }
 
 type SortKey = "score" | "venue" | "year" | "citations" | "ancestors" | "descendants" | "P";
@@ -65,12 +59,9 @@ export const LibraryTable: React.FC<Props> = ({
   onZoteroSynced,
   zoteroJobs,
   onResynced,
-  lensNames,
 }) => {
   const viewerConfig = useViewerConfig();
   const [sortKey, setSortKey] = useState<SortKey>("score");
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useUnifiedFilters();
   const [limit, setLimit] = useState(100);
   const [openId, setOpenId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -145,17 +136,11 @@ export const LibraryTable: React.FC<Props> = ({
   };
 
   const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
     const scoreOf = (n: PaperNode) => relevanceOf(n)?.score ?? -1;
     const ancOf = (n: PaperNode) => libLinks.get(n.id)?.ancestors.length ?? 0;
     const descOf = (n: PaperNode) => libLinks.get(n.id)?.descendants.length ?? 0;
 
-    return nodes
-      .filter((n) => {
-        if (!matchesUnifiedFilters(n, filters, { view: "library", readingListIds: readingList.ids })) return false;
-        if (q && !searchTextOf(n).includes(q)) return false;
-        return true;
-      })
+    return [...nodes]
       .sort((a, b) => {
         if (sortKey === "P")
           return compareByAgentKey({ score: agentScreenOf(a), relevance: scoreOf(a) }, { score: agentScreenOf(b), relevance: scoreOf(b) }, "P");
@@ -171,7 +156,7 @@ export const LibraryTable: React.FC<Props> = ({
         if (sortKey === "descendants") return descOf(b) - descOf(a) || scoreOf(b) - scoreOf(a);
         return scoreOf(b) - scoreOf(a) || descOf(b) - descOf(a);
       });
-  }, [nodes, libLinks, filters, readingList.ids, query, sortKey]);
+  }, [nodes, libLinks, sortKey]);
 
   const header = (key: SortKey, label: string, title: string, align: "left" | "right" = "right") => (
     <th
@@ -183,19 +168,11 @@ export const LibraryTable: React.FC<Props> = ({
     </th>
   );
 
-  const sidebar = useFilterSidebar();
-  const { count: activeFilterCount, clear: clearFilters } = useUnifiedCount("library", filters, setFilters);
 
   return (
-    <div className="queue-view">
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
-        <div style={{ maxWidth: 760 }}>
-          <h2 style={{ margin: "0 0 4px", fontFamily: "var(--font-serif)" }}>
-            Library ({nodes.length.toLocaleString()})
-          </h2>
-          <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
-            All works included in the catalogue. Click any row to inspect its abstract and citation links, or add it to your reading list.
-          </div>
+    <div className="queue-view library-table-pane">
+      {(resyncError || needPasscode || zoteroJobs?.latest) && (
+        <div style={{ marginBottom: 10 }}>
           {resyncError && (
             <div role="status" style={{ fontSize: 11.5, color: "#991b1b", marginTop: 4, fontWeight: 500 }}>
               {resyncError}
@@ -241,33 +218,10 @@ export const LibraryTable: React.FC<Props> = ({
             </div>
           )}
         </div>
+      )}
+      <div className="mono fs-shown" style={{ marginBottom: 8 }}>
+        {Math.min(limit, rows.length).toLocaleString()} of {rows.length.toLocaleString()} works shown
       </div>
-
-      <div className="fs-toolbar">
-        <FilterToggle state={sidebar} activeCount={activeFilterCount} />
-        <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />
-        <span className="mono fs-shown">
-          {Math.min(limit, rows.length)} of {rows.length.toLocaleString()} shown
-        </span>
-      </div>
-
-      <FilterLayout
-        state={sidebar}
-        activeCount={activeFilterCount}
-        onClear={clearFilters}
-        resultLabel={`Show ${rows.length.toLocaleString()} works`}
-        sidebar={
-          <UnifiedFilterSections
-            view="library"
-            pool={nodes}
-            filters={filters}
-            onChange={setFilters}
-            lensNames={lensNames}
-            readingListIds={readingList.ids}
-            relevanceWeights={weights}
-          />
-        }
-      >
       <table className="queue-table work-table">
         <thead>
           <tr>
@@ -505,7 +459,6 @@ export const LibraryTable: React.FC<Props> = ({
           </button>
         </div>
       )}
-      </FilterLayout>
     </div>
   );
 };
