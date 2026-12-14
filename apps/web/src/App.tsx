@@ -1051,8 +1051,8 @@ export const App: React.FC = () => {
             <button
               type="button"
               className="brand-link"
-              onClick={() => goTab("library")}
-              title="Go to Browse"
+              onClick={() => goTab("reading")}
+              title="Go to Read"
             >
               {viewerConfig.projectName}
             </button>
@@ -1094,6 +1094,14 @@ export const App: React.FC = () => {
         </button>
         <nav id="main-nav" className={`tabs ${navOpen ? "open" : ""}`} aria-label="Views">
           <button
+            className={`tab-btn ${isReadTab(tab) ? "active" : ""}`}
+            aria-current={isReadTab(tab) ? "page" : undefined}
+            onClick={() => goTab(isReadTab(tab) ? tab : lastRead)}
+            title="The reading list and highlights"
+          >
+            Read ({readingList.items.length})
+          </button>
+          <button
             className={`tab-btn ${isLibraryTab(tab) ? "active" : ""}`}
             aria-current={isLibraryTab(tab) ? "page" : undefined}
             onClick={() => goTab(isLibraryTab(tab) ? tab : lastBrowse)}
@@ -1108,14 +1116,6 @@ export const App: React.FC = () => {
             title="Searches, Screening and Triage"
           >
             Discover{data.partial === "core" ? "" : admittedCount > 0 ? ` (${admittedCount.toLocaleString()})` : ""}
-          </button>
-          <button
-            className={`tab-btn ${isReadTab(tab) ? "active" : ""}`}
-            aria-current={isReadTab(tab) ? "page" : undefined}
-            onClick={() => goTab(isReadTab(tab) ? tab : lastRead)}
-            title="The reading list and highlights"
-          >
-            Read ({readingList.items.length})
           </button>
           <div className="topbar-overflow" ref={overflowRef}>
             <button

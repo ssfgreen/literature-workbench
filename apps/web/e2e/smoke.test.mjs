@@ -116,7 +116,7 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
   assert.equal(await toggle("Show as", "Table").getAttribute("aria-pressed"), "true");
   await toggle("Show as", "Graph").click();
   await page.locator(".graph-wrap canvas").first().waitFor();
-  assert.doesNotMatch(page.url(), /tab=/);
+  assert.match(page.url(), /tab=graph/);
   await toggle("Show as", "Table").click();
   await toggle("Browse", "Authors").click();
   await page.locator(".author-table").waitFor();
@@ -148,6 +148,16 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
   );
   assert.equal(post.headers["x-sync-passcode"], undefined);
 
+  // Home is Read, first in the tabs; an old graph link with no tab still opens the graph.
+  await page.goto(`${BASE}/`);
+  await page.locator(".read-switch").waitFor();
+  assert.deepEqual(
+    (await page.locator(".tabs > .tab-btn").allInnerTexts()).slice(0, 3).map((t) => t.replace(/ \(.*$/, "")),
+    ["Read", "Browse", "Discover"]
+  );
+  await page.goto(`${BASE}/?paper=smoke-paper-one`);
+  await page.locator(".graph-wrap canvas").first().waitFor();
+
   // The paper page, opened straight from its URL.
   await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one`);
   await page.getByText("An abstract for Smoke Test Paper One.").first().waitFor();
@@ -172,7 +182,7 @@ test("on a phone the tabs open from a burger menu", async () => {
   await nav.locator(".tab-btn", { hasText: /^Read \(/ }).click();
   await nav.waitFor({ state: "hidden" });
   assert.equal(await burger.innerText(), "Read");
-  assert.match(page.url(), /tab=reading/);
+  assert.doesNotMatch(page.url(), /tab=/, "Read is the home page");
 
   // Tapping outside the open menu closes it without changing the view.
   await burger.click();

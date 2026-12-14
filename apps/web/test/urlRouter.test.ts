@@ -28,7 +28,7 @@ function canonicalizeState(s: UrlState): Record<string, unknown> {
 test("parseUrlState returns clean defaults on empty query string", () => {
   const s = parseUrlState("");
   assert.equal(s.live, true);
-  assert.equal(s.tab, "graph");
+  assert.equal(s.tab, "reading");
   assert.equal(s.paper, null);
   assert.equal(s.run, null);
   assert.equal(s.filters, null);
@@ -57,7 +57,7 @@ test("round-trips every valid tab and preserves ?source=static", () => {
     const state: UrlState = { ...base, tab, live: false };
     const search = buildSearchString(state, { phone: false });
     assert.ok(search.includes("source=static"), `expected source=static in ${search}`);
-    if (tab === "graph") {
+    if (tab === "reading") {
       assert.equal(search.includes("tab="), false);
     } else {
       assert.ok(search.includes(`tab=${tab}`), `expected tab=${tab} in ${search}`);
@@ -164,8 +164,8 @@ test("ignores malformed params and omits the search q outside the Library view",
   assert.deepEqual([...s.depth], ["human_read_deep"]);
   assert.equal(s.aminw, 10);
 
-  const nonLibrarySearch = buildSearchString({ ...parseUrlState(""), tab: "reading", q: "hello" }, { phone: false });
-  assert.equal(nonLibrarySearch, "?tab=reading");
+  const nonLibrarySearch = buildSearchString({ ...parseUrlState(""), tab: "screen", q: "hello" }, { phone: false });
+  assert.equal(nonLibrarySearch, "?tab=screen");
   // Library and Graph are one view: its table display keeps the search too.
   const tableSearch = buildSearchString({ ...parseUrlState(""), tab: "library", q: "hello" }, { phone: false });
   assert.equal(tableSearch, "?tab=library&q=hello");
@@ -200,10 +200,17 @@ test("navKeyOf ignores search q and numeric author controls, and scopes filters 
 
 test("Library and Graph are one view with two displays", () => {
   assert.equal(displayOf(parseUrlState("?tab=library").tab), "table");
-  assert.equal(displayOf(parseUrlState("").tab), "graph");
+  assert.equal(parseUrlState("").tab, "reading");
   assert.equal(displayOf(parseUrlState("?tab=graph").tab), "graph");
+  // An old graph link (no tab, graph parameters) still opens the graph.
+  assert.equal(parseUrlState("?paper=p1").tab, "graph");
+  assert.equal(parseUrlState("?view=authors&author=a1").tab, "graph");
   assert.equal(buildSearchString({ ...parseUrlState(""), tab: tabOfDisplay("table") }, { phone: false }), "?tab=library");
-  assert.equal(buildSearchString({ ...parseUrlState(""), tab: tabOfDisplay("graph") }, { phone: false }), "");
+  assert.equal(buildSearchString({ ...parseUrlState(""), tab: tabOfDisplay("graph") }, { phone: false }), "?tab=graph");
+  // Read is home: no tab, unless a parameter would make the URL read as a graph link.
+  assert.equal(buildSearchString({ ...parseUrlState(""), tab: "reading" }, { phone: false }), "");
+  assert.equal(buildSearchString({ ...parseUrlState(""), tab: "reading", paper: "p1" }, { phone: false }), "?tab=reading&paper=p1");
+  assert.equal(parseUrlState("?tab=reading&paper=p1").tab, "reading");
   assert.ok(isLibraryTab("library") && isLibraryTab("graph") && !isLibraryTab("reading"));
   // Authors in the table display round-trip.
   const s = parseUrlState("?tab=library&view=authors&author=a1");

@@ -12,8 +12,12 @@ export type LibraryDisplay = "graph" | "table";
 
 /**
  * Library and Graph are one view. Its two old tab keys stay as its two displays, so old links keep
- * working: ?tab=library opens the table and a URL with no tab (the old Graph tab) opens the graph.
+ * working: ?tab=library opens the table and ?tab=graph the graph. The home page (no tab) is Read; an
+ * old graph link with no tab but graph parameters still opens the graph (see GRAPH_PARAMS).
  */
+export const HOME_TAB = "reading" as const;
+/** Parameters only the old graph home page wrote: a URL with one of them and no tab is a graph link. */
+const GRAPH_PARAMS = ["paper", "run", "depth", "venue", "held", "prisma", "size", "q", "stage", "only", "view", "author", "atop", "apapers", "alinks", "aminw"];
 export const isLibraryTab = (t: Tab): t is "library" | "graph" => t === "library" || t === "graph";
 export const displayOf = (t: Tab): LibraryDisplay => (t === "library" ? "table" : "graph");
 export const tabOfDisplay = (d: LibraryDisplay): Tab => (d === "table" ? "library" : "graph");
@@ -129,7 +133,12 @@ function toSearchParams(search?: string | URLSearchParams): URLSearchParams {
 export function parseUrlState(search?: string | URLSearchParams): UrlState {
   const sp = toSearchParams(search);
   const tabRaw = sp.get("tab") as Tab | null;
-  const tab: Tab = tabRaw && VALID_TABS.has(tabRaw) ? tabRaw : "graph";
+  const tab: Tab =
+    tabRaw && VALID_TABS.has(tabRaw)
+      ? tabRaw
+      : GRAPH_PARAMS.some((k) => sp.has(k)) || filtersFromParams(sp)
+        ? "graph"
+        : HOME_TAB;
   const depth = new Set<ReadDepth>(
     (sp.get("depth") || "")
       .split(",")
@@ -195,7 +204,7 @@ export const navKeyOf = (s: UrlState, opts?: { phone?: boolean }): string =>
 export function buildSearchString(s: UrlState, opts?: { phone?: boolean }): string {
   const sp = new URLSearchParams();
   if (!s.live) sp.set("source", "static");
-  if (s.tab !== "graph") sp.set("tab", s.tab);
+  sp.set("tab", s.tab);
   if (s.paper) sp.set("paper", s.paper);
   if (s.run) sp.set("run", s.run);
   if (s.filters) filtersToParams(s.filters, sp);
@@ -216,6 +225,8 @@ export function buildSearchString(s: UrlState, opts?: { phone?: boolean }): stri
     sp.set("alinks", s.alinks === Infinity ? "all" : String(s.alinks));
   }
   if (s.aminw !== DEFAULT_AUTHOR_OPTIONS.minWeight) sp.set("aminw", String(s.aminw));
+  // The home page needs no tab, unless other parameters would make the URL read as an old graph link.
+  if (s.tab === HOME_TAB && [...sp.keys()].every((k) => k === "tab" || k === "source")) sp.delete("tab");
   const str = sp.toString();
   return str ? `?${str}` : "";
 }
