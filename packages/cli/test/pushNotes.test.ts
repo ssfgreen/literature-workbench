@@ -1,0 +1,220 @@
+// End to end: `lit zotero push-notes` against the in-memory Turso stand-in and a small stub of Zotero's
+// write API. No live Zotero calls.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { paper, setupRepo, writePapers } from "./helpers/repo.ts";
+import { startFakeTurso } from "./helpers/fakeTurso.ts";
+
+const dir = setupRepo();
+const turso = await startFakeTurso();
+process.env.TURSO_DATABASE_URL = turso.url;
+
+const items = new Map<string, { version: number; data: Record<string, any> }>();
+const calls: string[] = [];
+let libraryVersion = 100;
+let readOnly = false;
+const zotero = http.createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    const url = new URL(req.url ?? "/", "http://x");
+    calls.push(`${req.method} ${url.pathname}`);
+    const send = (status: number, json?: unknown, headers: Record<string, string> = {}) => {
+      res.writeHead(status, { "Content-Type": "application/json", ...headers });
+      res.end(json === undefined ? "" : JSON.stringify(json));
+    };
+    if (url.pathname === "/keys/current") return send(200, { userID: 1, username: "sam" });
+    const kids = url.pathname.match(/^\/users\/1\/items\/(\w+)\/children$/);
+    if (kids) {
+      const tag = url.searchParams.get("tag");
+      return send(
+        200,
+        [...items].filter(([, it]) => it.data.parentItem === kids[1] && (!tag || it.data.tags?.some((t: any) => t.tag === tag))).map(([key, it]) => ({ key, version: it.version, data: it.data }))
+      );
+    }
+    if (readOnly && req.method !== "GET") return send(403, "Write access denied");
+    const m = url.pathname.match(/^\/users\/1\/items(?:\/(\w+))?$/);
+    if (!m) return send(404);
+    const key = m[1];
+    if (req.method === "POST" && !key) {
+      const [item] = JSON.parse(body);
+      const k = `NOTE${String(items.size + 1).padStart(4, "0")}`;
+      libraryVersion++;
+      items.set(k, { version: libraryVersion, data: item });
+      return send(200, { successful: { "0": { key: k, version: libraryVersion } }, success: { "0": k }, failed: {} }, { "Last-Modified-Version": String(libraryVersion) });
+    }
+    const it = key ? items.get(key) : undefined;
+    if (!it) return send(404);
+    const want = Number(req.headers["if-unmodified-since-version"]);
+    if (req.method === "GET") return send(200, { key, version: it.version, data: it.data }, { "Last-Modified-Version": String(it.version) });
+    if (want && want !== it.version) return send(412);
+    libraryVersion++;
+    if (req.method === "PATCH") {
+      Object.assign(it.data, JSON.parse(body));
+      it.version = libraryVersion;
+      return send(204, undefined, { "Last-Modified-Version": String(libraryVersion) });
+    }
+    if (req.method === "DELETE") {
+      items.delete(key!);
+      return send(204, undefined, { "Last-Modified-Version": String(libraryVersion) });
+    }
+    send(405);
+  });
+});
+await new Promise<void>((r) => zotero.listen(0, "127.0.0.1", r));
+process.env.ZOTERO_API_BASE = `http://127.0.0.1:${(zotero.address() as { port: number }).port}`;
+process.env.ZOTERO_API_KEY = "test-key-not-real";
+process.env.ZOTERO_USER_ID = "1";
+after(async () => {
+  zotero.close();
+  await turso.close();
+});
+
+writePapers(dir, [paper("inzotero2024", { zotero_item_key: "ITEM0001" }), paper("notinzotero2023")]);
+fs.writeFileSync(path.join(dir, "data/screening_log.jsonl"), JSON.stringify({ id: "scr-abc", title: "A record", zotero_item_key: "ITEM0002" }) + "\n");
+
+const { runPushNotes, noteHtml } = await import("../src/zoteroNotes.ts");
+turso.db.exec(`CREATE TABLE reading_list (item_id TEXT PRIMARY KEY, added_at TEXT NOT NULL, position REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'to_read', note TEXT, projects TEXT NOT NULL DEFAULT '[]')`);
+const add = (id: string, note: string | null) =>
+  turso.db.prepare("INSERT INTO reading_list (item_id, added_at, position, note) VALUES (?, '2026-12-14T10:00:00Z', 1, ?)").run(id, note);
+const setNote = (id: string, note: string | null) => turso.db.prepare("UPDATE reading_list SET note = ? WHERE item_id = ?").run(note, id);
+const sync = (id: string) => turso.db.prepare("SELECT * FROM zotero_note_sync WHERE item_id = ?").get(id) as Record<string, any> | undefined;
+const writes = () => calls.filter((c) => /^(POST|PATCH|DELETE)/.test(c));
+
+test("a first run makes one tagged child note per paper that has a note and a Zotero item", async () => {
+  add("inzotero2024", "Shows very few studies look at **behaviour** in practice. Gap.");
+  add("scr-abc", "A screening record's note.");
+  add("notinzotero2023", "Not in Zotero yet.");
+  add("nonote2022", null);
+
+  const res = await runPushNotes();
+  assert.equal(res.created, 2);
+  assert.deepEqual(res.skipped, { no_zotero_item: 1 });
+  const r = sync("inzotero2024")!;
+  assert.equal(r.zotero_status, "synced");
+  const made = items.get(r.zotero_key)!.data;
+  assert.equal(made.itemType, "note");
+  assert.equal(made.parentItem, "ITEM0001");
+  assert.deepEqual(made.tags, [{ tag: "lit-reading-note" }]);
+  assert.match(made.note, /<h1>Reading note<\/h1>/);
+  assert.match(made.note, /<strong>behaviour<\/strong>/);
+  assert.equal(items.get(sync("scr-abc")!.zotero_key)!.data.parentItem, "ITEM0002");
+  assert.equal(sync("notinzotero2023")!.zotero_status, "no_zotero_item");
+  assert.equal(sync("nonote2022"), undefined);
+});
+
+test("a second run with nothing changed writes nothing; an edited note is patched in place", async () => {
+  calls.length = 0;
+  const quiet = await runPushNotes();
+  assert.equal(quiet.checked, 0);
+  assert.deepEqual(writes(), []);
+
+  setNote("inzotero2024", "Their framework is something to push back against or build on.");
+  const res = await runPushNotes();
+  assert.equal(res.updated, 1);
+  const r = sync("inzotero2024")!;
+  assert.equal(items.get(r.zotero_key)!.data.note, noteHtml("Their framework is something to push back against or build on."));
+  assert.equal([...items.values()].filter((it) => it.data.parentItem === "ITEM0001").length, 1, "still one note");
+});
+
+test("a Zotero version bump that left the words alone does not block an update", async () => {
+  const r = sync("inzotero2024")!;
+  items.get(r.zotero_key)!.version = 900;
+  items.get(r.zotero_key)!.data.note = `<div data-schema-version="10">${items.get(r.zotero_key)!.data.note}</div>`;
+  setNote("inzotero2024", "Updated after Zotero touched it.");
+  const res = await runPushNotes();
+  assert.equal(res.updated, 1);
+  assert.match(items.get(r.zotero_key)!.data.note, /Updated after Zotero touched it\./);
+});
+
+test("a note whose words were edited in Zotero is left alone, not retried, and --force overwrites it", async () => {
+  const r = sync("inzotero2024")!;
+  const it = items.get(r.zotero_key)!;
+  it.version = 999;
+  it.data.note = "<h1>Reading note</h1><p>Fixed a typo in Zotero.</p>";
+  setNote("inzotero2024", "Changed in the viewer.");
+  const res = await runPushNotes();
+  assert.equal(res.skipped.changed_in_zotero, 1);
+  assert.match(it.data.note, /Fixed a typo in Zotero/);
+  assert.equal(sync("inzotero2024")!.zotero_status, "changed_in_zotero");
+
+  calls.length = 0;
+  const again = await runPushNotes();
+  assert.equal(again.checked, 0, "not tried again until the note changes");
+  assert.deepEqual(writes(), []);
+
+  const forced = await runPushNotes({ force: true });
+  assert.equal(forced.updated, 1);
+  assert.match(it.data.note, /Changed in the viewer\./);
+  assert.equal(sync("inzotero2024")!.zotero_status, "synced");
+});
+
+test("a paper that gets a Zotero item later has its note copied then", async () => {
+  writePapers(dir, [paper("inzotero2024", { zotero_item_key: "ITEM0001" }), paper("notinzotero2023", { zotero_item_key: "ITEM0003" })]);
+  const res = await runPushNotes({ item: "notinzotero2023" });
+  assert.equal(res.created, 1);
+  assert.equal(items.get(sync("notinzotero2023")!.zotero_key)!.data.parentItem, "ITEM0003");
+});
+
+test("a note emptied in the viewer is deleted from Zotero", async () => {
+  const key = sync("scr-abc")!.zotero_key;
+  setNote("scr-abc", "  ");
+  const res = await runPushNotes();
+  assert.equal(res.deleted, 1);
+  assert.equal(items.has(key), false);
+  assert.equal(sync("scr-abc")!.zotero_key, null);
+  calls.length = 0;
+  await runPushNotes({ item: "scr-abc" });
+  assert.deepEqual(writes(), [], "not deleted twice");
+});
+
+test("a note an earlier run made but never recorded is taken over, not made twice", async () => {
+  items.set("NOTELOST", { version: 500, data: { itemType: "note", parentItem: "ITEM0002", note: "<p>old</p>", tags: [{ tag: "lit-reading-note" }] } });
+  setNote("scr-abc", "Back again.");
+  const res = await runPushNotes({ item: "scr-abc" });
+  assert.ok(res.details.some((d) => d.item_id === "scr-abc" && d.outcome === "found_again"));
+  assert.equal(res.taken_over, 1);
+  assert.equal(res.created, 0);
+  assert.equal(sync("scr-abc")!.zotero_key, "NOTELOST");
+  assert.match(items.get("NOTELOST")!.data.note, /Back again\./);
+});
+
+test("a reading note under the item that cannot be taken over is reported, not duplicated", async () => {
+  add("dup2020", "Second paper on an item that has a stray note.");
+  writePapers(dir, [paper("inzotero2024", { zotero_item_key: "ITEM0001" }), paper("notinzotero2023", { zotero_item_key: "ITEM0003" }), paper("dup2020", { zotero_item_key: "ITEM0005" })]);
+  // Listed at one version, but at another when written: edited in Zotero between the two.
+  items.set("NOTESTRAY", { version: 700, data: { itemType: "note", parentItem: "ITEM0005", note: "<p>Owner's own words</p>", tags: [{ tag: "lit-reading-note" }] } });
+  const realGet = items.get.bind(items);
+  let bumped = false;
+  (items as any).get = (k: string) => {
+    const v = realGet(k);
+    if (k === "NOTESTRAY" && v && !bumped && calls.at(-1)?.startsWith("PATCH")) {
+      bumped = true;
+      v.version = 701;
+    }
+    return v;
+  };
+  const res = await runPushNotes({ item: "dup2020" });
+  (items as any).get = realGet;
+  assert.equal(res.created, 0);
+  assert.equal([...items.values()].filter((it) => it.data.parentItem === "ITEM0005").length, 1, "no second note");
+  assert.equal(res.skipped.changed_in_zotero, 1);
+});
+
+test("--dry-run and a read-only key write nothing", async () => {
+  add("late2021", "Late note.");
+  writePapers(dir, [paper("inzotero2024", { zotero_item_key: "ITEM0001" }), paper("notinzotero2023", { zotero_item_key: "ITEM0003" }), paper("late2021", { zotero_item_key: "ITEM0004" })]);
+  calls.length = 0;
+  const dry = await runPushNotes({ dryRun: true });
+  assert.ok(dry.details.some((d) => d.item_id === "late2021" && d.outcome === "would_create"));
+  readOnly = true;
+  const ro = await runPushNotes();
+  readOnly = false;
+  assert.match(ro.stopped ?? "", /write access/);
+  assert.ok(![...items.values()].some((it) => it.data.parentItem === "ITEM0004"));
+  assert.equal(sync("late2021"), undefined);
+});

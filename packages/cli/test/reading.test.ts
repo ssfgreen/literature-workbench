@@ -140,3 +140,12 @@ test("highlights made on the abstract in the viewer count as abstract reading, w
   // Only abstract highlights: the abstract was read.
   assert.equal(deriveReadingState({ annotations: anns.slice(0, 3) as any, ownNoteCount: 0, overrideTag: null, abstractPageIndex: 0 }).read_depth, "abstract_read");
 });
+
+test("a note copied from the Reading list counts as reading the abstract, not as an own note", () => {
+  const { deriveReadingState, noteFromItem } = r;
+  assert.equal(deriveReadingState({ annotations: [], ownNoteCount: 0, abstractNoteCount: 1, overrideTag: null, abstractPageIndex: 0 }).read_depth, "abstract_read");
+  assert.equal(deriveReadingState({ annotations: [], ownNoteCount: 0, overrideTag: null, abstractPageIndex: 0 }).read_depth, "unread");
+  const item = { key: "N1", version: 3, data: { itemType: "note", note: "<h1>Reading note</h1><p>Gap.</p>", tags: [{ tag: "lit-reading-note" }] } };
+  assert.equal(noteFromItem(item as any, "p", []).from_reading_list, true);
+  assert.equal(noteFromItem({ ...item, data: { ...item.data, tags: [] } } as any, "p", []).from_reading_list, undefined);
+});

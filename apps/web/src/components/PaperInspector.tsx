@@ -24,6 +24,7 @@ import { ZoteroStateBadge } from "./ZoteroJobPanel";
 import { sourceLabel } from "../utils/sourceLabel";
 import { VenueTierBadge } from "./VenueTier";
 import { HighlightableAbstract } from "./HighlightableAbstract";
+import { ReadingNote } from "./ReadingNote";
 
 /** What a single paper check learnt, for the session (the database holds the lasting copy). */
 export interface ZoteroSyncPatch {
@@ -653,6 +654,13 @@ export const PaperInspector: React.FC<Props> = ({
         <div className="section-block">
           <h4>Abstract</h4>
           <HighlightableAbstract paperId={paper.id} text={paper.abstract} style={{ margin: 0, color: "var(--ink-muted)" }} />
+        </div>
+      )}
+
+      {readingList?.byId.has(paper.id) && (
+        <div className="section-block">
+          <h4>Reading note</h4>
+          <ReadingNote list={readingList} paperId={paper.id} title={paper.title} zoteroItemKey={paper.zotero_item_key} compact />
         </div>
       )}
 
