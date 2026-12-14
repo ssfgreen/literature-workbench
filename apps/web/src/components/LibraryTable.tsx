@@ -152,7 +152,7 @@ export const LibraryTable: React.FC<Props> = ({
 
     return nodes
       .filter((n) => {
-        if (!matchesUnifiedFilters(n, filters, { view: "library", readingListIds: readingList.ids })) return false;
+        if (!matchesUnifiedFilters(n, filters, { view: "library", readingListIds: readingList.ids, readingListTags: readingList.tagsById })) return false;
         if (q && !searchTextOf(n).includes(q)) return false;
         return true;
       })
@@ -171,7 +171,7 @@ export const LibraryTable: React.FC<Props> = ({
         if (sortKey === "descendants") return descOf(b) - descOf(a) || scoreOf(b) - scoreOf(a);
         return scoreOf(b) - scoreOf(a) || descOf(b) - descOf(a);
       });
-  }, [nodes, libLinks, filters, readingList.ids, query, sortKey]);
+  }, [nodes, libLinks, filters, readingList.ids, readingList.tagsById, query, sortKey]);
 
   const header = (key: SortKey, label: string, title: string, align: "left" | "right" = "right") => (
     <th
@@ -264,6 +264,7 @@ export const LibraryTable: React.FC<Props> = ({
             onChange={setFilters}
             lensNames={lensNames}
             readingListIds={readingList.ids}
+            readingListTags={readingList.tagsById}
             relevanceWeights={weights}
           />
         }
