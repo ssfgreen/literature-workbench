@@ -13,14 +13,16 @@ export function inlineToHtml(text: string): string {
   const held: string[] = [];
   const hold = (html: string) => `\u0000${held.push(html) - 1}\u0000`;
   let s = text.replace(/`([^`]+)`/g, (_, code: string) => hold(`<code>${escapeHtml(code)}</code>`));
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (whole, label: string, url: string) =>
+  // Link targets may hold balanced parentheses (Wikipedia's "Foo_(bar)").
+  s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (whole, label: string, url: string) =>
     SAFE_URL.test(url) ? hold(`<a href="${escapeHtml(url)}">${inlineToHtml(label)}</a>`) : whole
   );
+  // A backslash escape is a literal character: held, so it is neither emphasis nor left with its backslash.
+  s = s.replace(/\\([\\`*_{}[\]()#+\-.!<>~|$&])/g, (_, ch: string) => hold(escapeHtml(ch)));
   s = escapeHtml(s);
   s = s.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "<strong>$1</strong>").replace(/__(?=\S)([\s\S]*?\S)__/g, "<strong>$1</strong>");
   s = s.replace(/(^|[^*\w])\*(?=\S)([^*]*?\S)\*(?!\*)/g, "$1<em>$2</em>").replace(/(^|[^_\w])_(?=\S)([^_]*?\S)_(?![_\w])/g, "$1<em>$2</em>");
   s = s.replace(/~~(?=\S)([\s\S]*?\S)~~/g, "<s>$1</s>");
-  s = s.replace(/\\([\\`*_{}[\]()#+\-.!>~|$])/g, "$1");
   return s.replace(/\u0000(\d+)\u0000/g, (_, i: string) => held[Number(i)]);
 }
 
@@ -81,7 +83,7 @@ export function markdownToHtml(md: string): string {
       flushList();
       continue;
     }
-    const h = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
+    const h = line.match(/^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/);
     if (h) {
       flushAll();
       out.push(`<h${h[1].length}>${inlineToHtml(h[2])}</h${h[1].length}>`);
@@ -125,6 +127,11 @@ function renderList(items: ListItem[]): string {
     if (!top || it.indent > top.indent) {
       stack.push({ indent: it.indent, tag });
       html += `<${tag}>`;
+    } else if (top.tag !== tag) {
+      // Same depth, other kind of list: close this one and start the other.
+      stack.pop();
+      stack.push({ indent: it.indent, tag });
+      html += `</li></${top.tag}><${tag}>`;
     } else {
       html += "</li>";
     }

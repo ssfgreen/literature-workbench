@@ -202,9 +202,10 @@ Commands:
                                           Copy the highlights made on abstracts in the viewer into Zotero, as
                                           highlight annotations placed on each paper's PDF (tag lit-abstract).
                                           Needs a Zotero key with write access.
-  zotero push-notes [--item <id>] [--dry-run] [--result-file F]
+  zotero push-notes [--item <id>] [--force] [--dry-run] [--result-file F]
                                           Copy the owner's note on each Reading list paper into Zotero, as one
-                                          child note on the paper's item (tag lit-reading-note). Needs write access.
+                                          child note on the paper's item (tag lit-reading-note). A note edited in
+                                          Zotero is left alone unless --force. Needs write access.
   zotero sync [--full [--screen-all]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F] [--db]
                                           Live-sync Zotero items & PDF attachments via Zotero Web API v3;
                                           items not in the catalogue go to Screening (--no-screening: don't).
@@ -685,6 +686,7 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
       if (sub === "push-notes") {
         const res = await runPushNotes({
           dryRun: Boolean(flags["dry-run"]),
+          force: Boolean(flags.force),
           item: typeof flags.item === "string" ? flags.item : undefined,
         });
         if (typeof flags["result-file"] === "string") {

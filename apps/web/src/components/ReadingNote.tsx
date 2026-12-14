@@ -5,6 +5,27 @@ import { MAX_LIST_NOTE } from "./ReadingListFocus";
 import "./projects/projects.css";
 
 const SAVE_AFTER_MS = 900;
+const WAITING_KEY = "lit_reading_note_waiting_v1";
+
+// Notes typed while the sync passcode was being asked for, by paper id. Sending one then would drop the
+// change already waiting for the passcode, so they are kept here (and in this browser, so closing the
+// panel or the page does not lose them) and sent once the passcode is in.
+function readWaiting(): Record<string, string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(WAITING_KEY) || "{}");
+    return v && typeof v === "object" ? (v as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+function writeWaiting(w: Record<string, string>): void {
+  try {
+    if (Object.keys(w).length) localStorage.setItem(WAITING_KEY, JSON.stringify(w));
+    else localStorage.removeItem(WAITING_KEY);
+  } catch {
+    // Storage full or off: the note stays on screen as "Not saved".
+  }
+}
 
 interface Props {
   list: ReadingList;
@@ -31,20 +52,56 @@ export const ReadingNote: React.FC<Props> = ({ list, paperId, title, zoteroItemK
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
-    if (listRef.current.needPasscode) return;
     const p = pending.current;
+    if (listRef.current.needPasscode) {
+      // Kept until the passcode is in, even if this panel closes first.
+      if (p) writeWaiting({ ...readWaiting(), [p.id]: p.note });
+      return;
+    }
     pending.current = null;
-    if (p) listRef.current.setNote(p.id, p.note);
+    if (p) {
+      listRef.current.setNote(p.id, p.note);
+      const w = readWaiting();
+      if (p.id in w) {
+        delete w[p.id];
+        writeWaiting(w);
+      }
+    }
     setSent((n) => n + 1);
   }, []);
   // Send what is waiting when the paper changes or the panel closes.
   useEffect(() => () => flush(), [paperId, flush]);
+  // A note left waiting for the passcode on this paper comes back into the editor.
   useEffect(() => {
-    if (!list.needPasscode && pending.current) flush();
-  }, [list.needPasscode, flush]);
+    const w = readWaiting()[paperId];
+    if (w !== undefined && !pending.current) {
+      setDraft({ id: paperId, text: w });
+      pending.current = { id: paperId, note: w };
+    }
+  }, [paperId]);
+  // Once the passcode is in: this note, then any others left waiting.
+  useEffect(() => {
+    if (list.needPasscode || list.mode !== "database") return;
+    if (pending.current) flush();
+    const w = readWaiting();
+    const ids = Object.keys(w);
+    if (!ids.length) return;
+    for (const id of ids) if (listRef.current.byId.has(id)) listRef.current.setNote(id, w[id]);
+    writeWaiting({});
+  }, [list.needPasscode, list.mode, flush]);
+  // A newer note saved elsewhere (focus mode, another panel) replaces an idle draft here.
+  const stored = row?.note ?? "";
+  useEffect(() => {
+    if (draft && draft.id === paperId && !pending.current && draft.text.trim() !== stored.trim()) {
+      const editing = document.activeElement?.closest(".reading-note");
+      if (!editing) setDraft(null);
+    }
+    // Only when the stored note changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stored]);
 
   if (!row) return null;
-  const value = draft?.id === paperId ? draft.text : (row.note ?? "");
+  const value = draft?.id === paperId ? draft.text : stored;
   const locked = list.mode === "loading" || list.mode === "error";
   const saveLine =
     list.mode === "browser"
@@ -62,6 +119,8 @@ export const ReadingNote: React.FC<Props> = ({ list, paperId, title, zoteroItemK
     pending.current = { id: paperId, note: md };
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(flush, SAVE_AFTER_MS);
+    // The first words of a note on a paper still to read start it, as in focus mode.
+    if (md.trim() && row.status === "to_read" && !list.needPasscode) list.setStatus(paperId, "reading");
   };
 
   return (
@@ -85,7 +144,9 @@ export const ReadingNote: React.FC<Props> = ({ list, paperId, title, zoteroItemK
         onFinish={flush}
       />
       <p className="reading-note-where">
-        {zoteroItemKey
+        {list.mode === "browser"
+          ? "Kept in this browser only, so it is not copied to Zotero."
+          : zoteroItemKey
           ? "Copied to Zotero as a note on this item at the next Zotero sync."
           : "Goes to Zotero once this paper is in your Zotero library."}
       </p>

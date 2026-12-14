@@ -121,15 +121,36 @@ test("a second run with nothing changed writes nothing; an edited note is patche
   assert.equal([...items.values()].filter((it) => it.data.parentItem === "ITEM0001").length, 1, "still one note");
 });
 
-test("a note edited in Zotero since is left alone and reported", async () => {
+test("a Zotero version bump that left the words alone does not block an update", async () => {
   const r = sync("inzotero2024")!;
-  items.get(r.zotero_key)!.version = 999;
+  items.get(r.zotero_key)!.version = 900;
+  items.get(r.zotero_key)!.data.note = `<div data-schema-version="10">${items.get(r.zotero_key)!.data.note}</div>`;
+  setNote("inzotero2024", "Updated after Zotero touched it.");
+  const res = await runPushNotes();
+  assert.equal(res.updated, 1);
+  assert.match(items.get(r.zotero_key)!.data.note, /Updated after Zotero touched it\./);
+});
+
+test("a note whose words were edited in Zotero is left alone, not retried, and --force overwrites it", async () => {
+  const r = sync("inzotero2024")!;
+  const it = items.get(r.zotero_key)!;
+  it.version = 999;
+  it.data.note = "<h1>Reading note</h1><p>Fixed a typo in Zotero.</p>";
   setNote("inzotero2024", "Changed in the viewer.");
   const res = await runPushNotes();
   assert.equal(res.skipped.changed_in_zotero, 1);
-  assert.doesNotMatch(items.get(r.zotero_key)!.data.note, /Changed in the viewer/);
+  assert.match(it.data.note, /Fixed a typo in Zotero/);
   assert.equal(sync("inzotero2024")!.zotero_status, "changed_in_zotero");
-  items.get(r.zotero_key)!.version = sync("inzotero2024")!.zotero_version;
+
+  calls.length = 0;
+  const again = await runPushNotes();
+  assert.equal(again.checked, 0, "not tried again until the note changes");
+  assert.deepEqual(writes(), []);
+
+  const forced = await runPushNotes({ force: true });
+  assert.equal(forced.updated, 1);
+  assert.match(it.data.note, /Changed in the viewer\./);
+  assert.equal(sync("inzotero2024")!.zotero_status, "synced");
 });
 
 test("a paper that gets a Zotero item later has its note copied then", async () => {
@@ -156,8 +177,32 @@ test("a note an earlier run made but never recorded is taken over, not made twic
   setNote("scr-abc", "Back again.");
   const res = await runPushNotes({ item: "scr-abc" });
   assert.ok(res.details.some((d) => d.item_id === "scr-abc" && d.outcome === "found_again"));
+  assert.equal(res.taken_over, 1);
+  assert.equal(res.created, 0);
   assert.equal(sync("scr-abc")!.zotero_key, "NOTELOST");
   assert.match(items.get("NOTELOST")!.data.note, /Back again\./);
+});
+
+test("a reading note under the item that cannot be taken over is reported, not duplicated", async () => {
+  add("dup2020", "Second paper on an item that has a stray note.");
+  writePapers(dir, [paper("inzotero2024", { zotero_item_key: "ITEM0001" }), paper("notinzotero2023", { zotero_item_key: "ITEM0003" }), paper("dup2020", { zotero_item_key: "ITEM0005" })]);
+  // Listed at one version, but at another when written: edited in Zotero between the two.
+  items.set("NOTESTRAY", { version: 700, data: { itemType: "note", parentItem: "ITEM0005", note: "<p>Owner's own words</p>", tags: [{ tag: "lit-reading-note" }] } });
+  const realGet = items.get.bind(items);
+  let bumped = false;
+  (items as any).get = (k: string) => {
+    const v = realGet(k);
+    if (k === "NOTESTRAY" && v && !bumped && calls.at(-1)?.startsWith("PATCH")) {
+      bumped = true;
+      v.version = 701;
+    }
+    return v;
+  };
+  const res = await runPushNotes({ item: "dup2020" });
+  (items as any).get = realGet;
+  assert.equal(res.created, 0);
+  assert.equal([...items.values()].filter((it) => it.data.parentItem === "ITEM0005").length, 1, "no second note");
+  assert.equal(res.skipped.changed_in_zotero, 1);
 });
 
 test("--dry-run and a read-only key write nothing", async () => {
