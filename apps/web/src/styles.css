@@ -2682,7 +2682,13 @@ button.pp-chip {
   text-decoration: underline;
 }
 
-/* Reading list rows: Focus, Graph, Paper and Zotero under the title. */
+/* Reading list rows: a click on the row opens focus mode; Focus, Graph, Paper and Zotero sit under the title. */
+.reading-row {
+  cursor: pointer;
+}
+.reading-row [data-row-static] {
+  cursor: auto;
+}
 .reading-open {
   margin-top: 4px;
   gap: 4px;

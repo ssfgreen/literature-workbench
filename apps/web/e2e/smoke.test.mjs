@@ -192,7 +192,12 @@ test("a reading list row opens focus mode and has Focus, Graph, Paper and Zotero
   // Not in Zotero, so its Zotero button is off.
   assert.equal(await buttons.getByRole("button", { name: "Zotero" }).isDisabled(), true);
 
-  // A click on the row itself opens focus mode at that work.
+  // A double click to select text in the row does not open focus mode.
+  await row.locator("[data-reading-title]").dblclick();
+  await page.waitForTimeout(500);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+
+  // A single click on the row itself opens focus mode at that work.
   await row.locator("[data-reading-title]").click();
   const focus = page.getByRole("dialog", { name: "Focus mode: Smoke Test Paper Two" });
   await focus.waitFor();

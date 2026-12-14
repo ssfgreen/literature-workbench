@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ReadingListSyncButton } from "./ReadingListSync";
-import { ZoteroOrFindIt } from "./FindItLinks";
+import { FindItButtons, OpenInZoteroLink } from "./FindItLinks";
 import { RelevanceBar } from "./RelevanceBadge";
 import { RelevanceAgentHeader, ScoreStrip } from "./AgentScore";
 import { compareByAgentKey } from "../utils/agentScore";
@@ -448,6 +448,25 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     requestFullScreen();
   };
 
+  // A row click waits out the double-click delay, so a double or triple click to select text does not open
+  // focus mode. A click that closes an inline editor in the row (note or project tag) does not open it either.
+  const rowClickTimer = useRef<number | undefined>(undefined);
+  const rowClickSkip = useRef(false);
+  useEffect(() => () => window.clearTimeout(rowClickTimer.current), []);
+  const rowMouseDown = (e: React.MouseEvent<HTMLTableRowElement>) => {
+    rowClickSkip.current = e.currentTarget.querySelector("input, textarea, .project-inline-editor") !== null;
+  };
+  const rowClick = (e: React.MouseEvent<HTMLTableRowElement>, id: string) => {
+    window.clearTimeout(rowClickTimer.current);
+    // Controls in the row keep their own clicks.
+    if ((e.target as HTMLElement).closest("button, a, input, select, textarea, label, [data-row-static]")) return;
+    if (rowClickSkip.current || e.detail > 1) return;
+    rowClickTimer.current = window.setTimeout(() => {
+      if (window.getSelection()?.toString()) return;
+      openFocus(id);
+    }, 250);
+  };
+
   const moveButton = (label: string, title: string, disabled: boolean, onClick: () => void) => (
     <button className="pill reading-move" disabled={disabled} onClick={onClick} title={title} aria-label={title}>
       {label}
@@ -751,7 +770,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                 >
                   Lib-Descendants {sortBy === "descendants" ? "▾" : ""}
                 </th>
-                <th title="Open this work in Zotero, or find it if it is not in your library yet">Source</th>
+                <th title="Links to find this work when it is not in Zotero yet">Source</th>
                 <th>Keywords</th>
                 <th
                   style={{ cursor: "pointer", whiteSpace: "nowrap" }}
@@ -777,14 +796,10 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                   <tr
                     key={it.item_id}
                     data-reading-row={it.item_id}
-                    style={{ cursor: "pointer", ...(it.status === "done" ? { opacity: 0.62 } : {}) }}
-                    title="Click to read it in focus mode"
-                    onClick={(e) => {
-                      // Controls in the row keep their own clicks, and selecting text does not open anything.
-                      if ((e.target as HTMLElement).closest("button, a, input, select, textarea, label, [data-row-static]")) return;
-                      if (window.getSelection()?.toString()) return;
-                      openFocus(it.item_id);
-                    }}
+                    className="reading-row"
+                    style={it.status === "done" ? { opacity: 0.62 } : undefined}
+                    onMouseDown={rowMouseDown}
+                    onClick={(e) => rowClick(e, it.item_id)}
                   >
                     <td className="mono">{manualRank.get(it.item_id)}</td>
                     <td style={{ minWidth: 118 }}>
@@ -798,7 +813,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                     <td style={{ minWidth: 260, maxWidth: 380 }}>
                       {n ? (
                         <>
-                          <div style={{ fontWeight: 600, color: "var(--ink)" }} data-reading-title>
+                          <div style={{ fontWeight: 600, color: "var(--ink)" }} title="Click the row to read it in focus mode" data-reading-title>
                             <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
                             {n.title}
                           </div>
@@ -819,13 +834,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                               </button>
                             )}
                             {n.zotero_item_key ? (
-                              <a
-                                className="ext-link"
-                                href={`zotero://select/library/items/${n.zotero_item_key}`}
-                                title={n.zotero_status === "in_zotero_no_pdf" ? "Open in Zotero (no PDF attached)" : "Open in Zotero"}
-                              >
-                                Zotero
-                              </a>
+                              <OpenInZoteroLink work={n} label="Zotero" />
                             ) : (
                               <button type="button" className="ext-link" disabled title="Not in Zotero yet: the Source column has links to find it">
                                 Zotero
@@ -895,7 +904,8 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                       {descCount}
                     </td>
                     <td style={{ whiteSpace: "nowrap" }} data-row-static>
-                      {n && <ZoteroOrFindIt work={n} />}
+                      {/* A work in Zotero opens from its Zotero button under the title. */}
+                      {n && (n.zotero_item_key ? <span style={{ color: "var(--ink-faint)", fontSize: 11 }}>In Zotero</span> : <FindItButtons work={n} />)}
                     </td>
                     <td style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 190 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
                     <td data-row-static>
