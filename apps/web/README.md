@@ -32,4 +32,14 @@ Viewer branding, institutional library discovery URL, EZproxy prefix, and defaul
 - `SYNC_PASSCODE`: optional write passcode for screening, reading list, highlights, and job triggers. The viewer asks for it once; the API then remembers it for that browser in an HttpOnly `lit_sync_auth` cookie (30 days, cleared at `/__logout`), so it is never stored in `localStorage`. Scripts can send it as an `x-sync-passcode` header on each call
 - `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPO_OWNER`, `GITHUB_CORPUS_REPO` — GitHub Actions workflow dispatch for search, Zotero sync, screening apply and "Sync reading lists" (the token needs Actions: read and write; the reading list sync also reads the corpus repo, so give it Contents: read to show which lists are waiting)
 - `ZOTERO_API_KEY`, `ZOTERO_USER_ID` — Zotero Web API v3 access for `/api/zotero-resync`
+- `ANTHROPIC_API_KEY`: turns on the note review in the Learn view (`/api/note-review`). Optional `REVIEW_MODEL` (default `claude-opus-5-5`) and `REVIEW_EFFORT` (`low`, the default, to `max`). Without the key the Learn view still works, with no review button
 - `EZPROXY_PREFIX`, `LIBRARY_DISCOVERY_URL` — optional institutional proxy / library discovery templates
+
+## Learn view
+
+Read, then Learn, is a short course in reading a paper critically: seven moves (orient, gap and question, what it builds on, method, evidence, claims and limits, use), each with the passages to read marked on the paper's own PDF, a note to write, and a review of that note by a model. The first two lessons are walked through, with worked example notes that thin out; the third is solo, with the passages hidden unless asked for and the review held until the end.
+
+- The course is `public/learn/course.json`. A lesson names its paper by DOI and each passage by its page and its first and last words, so no text of the paper is kept in this repository. After editing it, or to add a paper, check every passage against the PDFs with `node scripts/check-learn-anchors.mjs <folder holding <lesson id>.pdf> [--text]`.
+- The PDF is the paper's attachment in the owner's Zotero library, passed through `/api/zotero-pdf` (Zotero's file storage cannot be read from a browser directly). It needs `ZOTERO_API_KEY`, and the paper in Zotero with its PDF synced to Zotero's storage.
+- Notes are saved as they are typed to table `learn_notes` (in this browser only when there is no database), and `lit zotero push-notes` copies each lesson's notes to Zotero as one child note of the paper, "Critical reading notes" (tag `lit-learning-note`), at the next Zotero sync.
+- The review sends the note, the marked passages and the course's own reading of them to the Anthropic API. It is asked to check the note against the paper's words, to say what was misread or missed, and to say how to make the note one that can be written from later; it does not rewrite the note.

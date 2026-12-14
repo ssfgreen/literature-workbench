@@ -262,3 +262,27 @@ test("the Evidence Table shows configured facets, filters by value and exports",
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("the Learn tab lists three lessons, and a lesson takes notes that survive a reload without a database or Zotero", async () => {
+  const { page, errors } = await openPage();
+  await page.goto(`${BASE}/?tab=learn`);
+  await page.locator(".learn-home").waitFor();
+  assert.equal(await page.locator(".learn-card").count(), 3);
+
+  await page.locator(".learn-card").first().locator(".learn-primary").click();
+  await page.locator(".learn-step").waitFor();
+  assert.match(page.url(), /tab=learn&lesson=dangol-2026/);
+  // No Zotero in the smoke test: the lesson says so and links to the paper instead of failing.
+  await page.locator(".learn-pdf-missing a[href^='https://doi.org/']").waitFor();
+
+  const note = page.locator(".learn-write .ProseMirror, .learn-write textarea").first();
+  await note.click();
+  await page.keyboard.type("An interview study of 22 teachers.");
+  await page.waitForTimeout(1500);
+  await page.reload();
+  await page.locator(".learn-step").waitFor();
+  await page.getByText("An interview study of 22 teachers.").first().waitFor();
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});

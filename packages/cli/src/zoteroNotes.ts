@@ -14,6 +14,10 @@
 //   - a note emptied in the viewer is deleted from Zotero. Taking a paper off the Reading list leaves
 //     its note in Zotero: it is still the owner's writing;
 //   - a paper with no Zotero item waits as `no_zotero_item` and is copied once it has one.
+// The notes written in the viewer's Learn view (table learn_notes, one row per lesson step) go the same
+// way: the steps of one lesson are put together, each under its heading, into one child note headed
+// LEARNING_NOTE_TITLE and tagged LIT_LEARNING_NOTE_TAG, under the Zotero item the viewer found for the
+// lesson's paper. Its row in zotero_note_sync is `learn:<lesson id>`. The model's feedback is not copied.
 // Zotero is not read back into reading_list. Writing needs a Zotero key with write access.
 import { PATHS } from "./config.ts";
 import { readJsonl } from "./store.ts";
@@ -27,6 +31,23 @@ import { LIT_READING_NOTE_TAG } from "./zoteroReading.ts";
 export const LIT_NOTE_TAG = LIT_READING_NOTE_TAG;
 /** First line of the note, which Zotero shows as its title. */
 export const READING_NOTE_TITLE = "Reading note";
+
+/** Tag and title of the one note per lesson made from the Learn view's notes. */
+export const LIT_LEARNING_NOTE_TAG = "lit-learning-note";
+export const LEARNING_NOTE_TITLE = "Critical reading notes";
+const LEARN_PREFIX = "learn:";
+const isLearn = (id: string): boolean => id.startsWith(LEARN_PREFIX);
+const tagFor = (id: string): string => (isLearn(id) ? LIT_LEARNING_NOTE_TAG : LIT_NOTE_TAG);
+const titleFor = (id: string): string => (isLearn(id) ? LEARNING_NOTE_TITLE : READING_NOTE_TITLE);
+
+/** One lesson's step notes as a single note: each step that has a note, in order, under its heading. */
+export function compileLearnNote(steps: Array<{ position: number; heading: string | null; note: string | null }>): string {
+  return [...steps]
+    .sort((a, b) => a.position - b.position)
+    .filter((s) => (s.note ?? "").trim())
+    .map((s) => `## ${(s.heading ?? "").trim() || `Step ${s.position}`}\n\n${(s.note ?? "").trim()}`)
+    .join("\n\n");
+}
 
 export type NoteStatus = "synced" | "no_zotero_item" | "changed_in_zotero" | "failed";
 
@@ -56,8 +77,8 @@ export interface NoteSyncRow {
 }
 
 /** The note's HTML as Zotero keeps it: a title line, then the note. */
-export function noteHtml(markdown: string): string {
-  return `<div data-schema-version="9"><h1>${READING_NOTE_TITLE}</h1>\n${markdownToHtml(markdown.trim())}</div>`;
+export function noteHtml(markdown: string, title: string = READING_NOTE_TITLE): string {
+  return `<div data-schema-version="9"><h1>${title}</h1>\n${markdownToHtml(markdown.trim())}</div>`;
 }
 
 /** The text to have in Zotero for a note as the viewer stores it ("" for none). */
@@ -178,11 +199,29 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
       if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
     }
   }
-  const listed = await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reading_list'");
-  if (!listed.rows.length) return result;
+  const tables = new Set(
+    (await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('reading_list', 'learn_notes')")).rows.map((r) => String(r[0]))
+  );
+  if (!tables.size) return result;
 
-  const notes = await db.execute("SELECT item_id, note FROM reading_list");
-  const want = new Map<string, string>(notes.rows.map((r) => [String(r[0]), wantedNote(r[1] as string | null)]));
+  const want = new Map<string, string>();
+  if (tables.has("reading_list")) {
+    const notes = await db.execute("SELECT item_id, note FROM reading_list");
+    for (const r of notes.rows) want.set(String(r[0]), wantedNote(r[1] as string | null));
+  }
+  // The Learn view's notes: one note per lesson, under the Zotero item the viewer found for its paper.
+  const lessonKeys = new Map<string, string>();
+  if (tables.has("learn_notes")) {
+    const rows = await db.execute("SELECT lesson_id, position, heading, note, zotero_item_key FROM learn_notes");
+    const byLesson = new Map<string, Array<{ position: number; heading: string | null; note: string | null }>>();
+    for (const r of rows.rows) {
+      const id = LEARN_PREFIX + String(r[0]);
+      if (!byLesson.has(id)) byLesson.set(id, []);
+      byLesson.get(id)!.push({ position: Number(r[1]) || 0, heading: r[2] as string | null, note: r[3] as string | null });
+      if (/^[A-Z0-9]{8}$/.test(String(r[4] ?? ""))) lessonKeys.set(id, String(r[4]));
+    }
+    for (const [id, steps] of byLesson) want.set(id, compileLearnNote(steps));
+  }
   const prev = await db.execute(
     "SELECT item_id, zotero_key, zotero_version, parent_key, pushed_note, zotero_status, synced_at, attempted_at, refused_note FROM zotero_note_sync"
   );
@@ -193,6 +232,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
     })
   );
   const keys = itemKeys(readJsonl<Paper>(PATHS.papersJsonl), readJsonl<ScreeningDecision>(PATHS.screeningLogJsonl));
+  for (const [id, key] of lessonKeys) keys.set(id, key);
 
   // Notes on the list only: a note copied before whose paper has since left the list stays in Zotero.
   const todo = [...want]
@@ -241,8 +281,8 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
 
   /** Notes this command made before under an item: found again instead of made twice. */
   const claimed = new Set([...prior.values()].map((r) => r.zotero_key).filter(Boolean) as string[]);
-  const madeBefore = async (parent: string): Promise<{ key: string; version: number } | null> => {
-    const got = await zoteroGet(`${base}/items/${parent}/children?itemType=note&tag=${encodeURIComponent(LIT_NOTE_TAG)}&limit=100`);
+  const madeBefore = async (parent: string, tag: string): Promise<{ key: string; version: number } | null> => {
+    const got = await zoteroGet(`${base}/items/${parent}/children?itemType=note&tag=${encodeURIComponent(tag)}&limit=100`);
     if (!got || got.status !== 200 || !Array.isArray(got.json)) throw new Error(`could not list the item's notes (${got ? `HTTP ${got.status}` : "no answer"})`);
     const found = (got.json as Array<{ key: string; version: number }>).find((it) => !claimed.has(it.key));
     return found ? { key: found.key, version: found.version } : null;
@@ -260,7 +300,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
    * note is read again: if its words are still those last copied (Zotero changed only its markup or
    * other fields) or --force is set, the write is retried at the new version.
    */
-  const overwrite = async (key: string, version: number | null, html: string, lastCopied: string | null): Promise<{ status: number; version: number | null }> => {
+  const overwrite = async (key: string, version: number | null, html: string, lastCopied: string | null, title: string): Promise<{ status: number; version: number | null }> => {
     let v = version;
     if (v === null) {
       const cur = await current(key);
@@ -271,7 +311,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
     if (out.status === 412) {
       const cur = await current(key);
       if (!cur) return { status: 404, version: null };
-      const untouched = lastCopied !== null && noteText(cur.html) === noteText(noteHtml(lastCopied));
+      const untouched = lastCopied !== null && noteText(cur.html) === noteText(noteHtml(lastCopied, title));
       if (!untouched && !opts.force) return { status: 412, version: null };
       v = cur.version;
       out = await zoteroWrite("PATCH", `${base}/items/${key}`, { note: html }, v);
@@ -318,7 +358,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
       let out = await zoteroWrite("DELETE", `${base}/items/${key}`, undefined, was!.zotero_version);
       if (out.status === 412) {
         const cur = await current(key);
-        if (cur && !opts.force && noteText(cur.html) !== noteText(noteHtml(was!.pushed_note ?? ""))) {
+        if (cur && !opts.force && noteText(cur.html) !== noteText(noteHtml(was!.pushed_note ?? "", titleFor(id)))) {
           await refused("edited in Zotero since it was copied, so it was not deleted");
           return;
         }
@@ -346,7 +386,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
       return;
     }
 
-    const html = noteHtml(text);
+    const html = noteHtml(text, titleFor(id));
     const done = (key: string, version: number | null, outcome: "created" | "updated" | "found_again") => {
       claimed.add(key);
       if (outcome === "created") result.created++;
@@ -364,7 +404,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
     }
 
     if (key) {
-      const out = await overwrite(key, was!.zotero_version, html, was!.pushed_note);
+      const out = await overwrite(key, was!.zotero_version, html, was!.pushed_note, titleFor(id));
       if (out.status === 204) return done(key, out.version, "updated");
       if (out.status === 412) return refused("edited in Zotero since it was copied; left as it is there");
       if (out.status !== 404) {
@@ -378,9 +418,9 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
     }
 
     // Made by an earlier run whose answer was lost: take it over rather than make a second one.
-    const found = await madeBefore(parent);
+    const found = await madeBefore(parent, tagFor(id));
     if (found) {
-      const out = await overwrite(found.key, found.version, html, null);
+      const out = await overwrite(found.key, found.version, html, null, titleFor(id));
       if (out.status === 204) return done(found.key, out.version, "found_again");
       claimed.add(found.key);
       if (out.status === 412) return refused(`a reading note already under the item (${found.key}) was edited in Zotero; left as it is there`);
@@ -389,7 +429,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
       return;
     }
 
-    const out = await zoteroWrite("POST", `${base}/items`, [{ itemType: "note", parentItem: parent, note: html, tags: [{ tag: LIT_NOTE_TAG }] }]);
+    const out = await zoteroWrite("POST", `${base}/items`, [{ itemType: "note", parentItem: parent, note: html, tags: [{ tag: tagFor(id) }] }]);
     const made = out.json?.successful?.["0"];
     const madeKey = typeof made?.key === "string" ? made.key : typeof out.json?.success?.["0"] === "string" ? out.json.success["0"] : null;
     if (out.status !== 200 || !madeKey) {
