@@ -50,6 +50,9 @@ import { ZOTERO_PICK_RATIONALE, isZoteroPick } from "./zoteroScreening.ts";
 import { loadLitConfig, type LitConfig } from "./litConfig.ts";
 import * as corePreScreen from "@lit-workbench/core/preScreen";
 import { classifyPaperVerification } from "@lit-workbench/core/pipeline";
+import type { DbClient, SqlValue } from "./db.ts";
+import { backfillUnifiedWorks } from "./migrations.ts";
+import { describeGuardedWrite, writeGuarded, type GuardedWrite } from "./guardedWrite.ts";
 
 export { classifyPaperVerification } from "@lit-workbench/core/pipeline";
 import type { PreScreenVerdict, ScreenVerdict } from "@lit-workbench/core/preScreen";
@@ -60,17 +63,42 @@ function makeRunId(prefix: string): string {
   return `run-${d}-${prefix}-${suffix}`;
 }
 
-export function backfillPrismaProvenance(): {
+export interface LegacyRelatedWorkInput {
+  works: Array<{ key: string; ref: string }>;
+  screen: Record<string, { short?: string; studies?: string[]; priority?: string; why?: string } | null>;
+}
+
+export interface PrismaBackfillState {
+  papers: Paper[];
+  edges: Edge[];
+  runs: SearchRun[];
+  screening: ScreeningDecision[];
+  /** Override for `_related_work/{works,screening}.json` (by default read from disk when present). */
+  legacyRelatedWork?: LegacyRelatedWorkInput | null;
+}
+
+export interface PrismaBackfillResult {
   runsCreated: number;
   papersStamped: number;
   screeningImported: number;
-} {
-  const existingRuns = loadSearchRuns();
+}
+
+export interface PrismaBackfillInMemoryResult extends PrismaBackfillResult {
+  changedPapers: Paper[];
+  changedRuns: SearchRun[];
+  changedScreening: ScreeningDecision[];
+}
+
+export function backfillPrismaProvenanceInMemory(state: PrismaBackfillState): PrismaBackfillInMemoryResult {
+  const existingRuns = state.runs;
   const runIds = new Set(existingRuns.map((r) => r.id));
-  const papers = loadPapers();
-  const edges = loadEdges();
-  const screening = loadScreeningLog();
+  const papers = state.papers;
+  const edges = state.edges;
+  const screening = state.screening;
   const existingScreenIds = new Set(screening.map((s) => s.id));
+  const changedPapers: Paper[] = [];
+  const changedRuns: SearchRun[] = [];
+  const changedScreening: ScreeningDecision[] = [];
 
   // Build lookup of citing papers (for backward-snowballed provenance!)
   const citedByMap = new Map<string, string[]>();
@@ -87,31 +115,42 @@ export function backfillPrismaProvenance(): {
     if (!runIds.has(run.id)) {
       existingRuns.push(run);
       runIds.add(run.id);
+      changedRuns.push(run);
       runsCreated++;
     }
   };
 
-  const mdCount = papers.filter((p) => p.sources.includes("_markdown") || p.sources.includes("thesis/_markdown")).length;
-  const coreCount = papers.filter((p) => p.sources.includes("core_literature_map.csv")).length;
-  const disCount = papers.filter((p) => p.sources.includes("dis_citations.csv")).length;
-  const combCount = papers.filter((p) => p.sources.includes("combined_literature_map.xlsx")).length;
+  const sourcesOf = (p: Paper): string[] => (Array.isArray(p.sources) ? p.sources : []);
+  const mdCount = papers.filter((p) => {
+    const sources = sourcesOf(p);
+    return sources.includes("_markdown") || sources.includes("thesis/_markdown");
+  }).length;
+  const coreCount = papers.filter((p) => sourcesOf(p).includes("core_literature_map.csv")).length;
+  const disCount = papers.filter((p) => sourcesOf(p).includes("dis_citations.csv")).length;
+  const combCount = papers.filter((p) => sourcesOf(p).includes("combined_literature_map.xlsx")).length;
 
   // Read historical _related_work/ backward-citation screening audit if present
-  const rwWorksPath = path.join(PATHS.legacyRelatedWorkDir, "works.json");
-  const rwScreenPath = path.join(PATHS.legacyRelatedWorkDir, "screening.json");
+  let rwWorks: LegacyRelatedWorkInput["works"] | undefined;
+  let rwScreen: LegacyRelatedWorkInput["screen"] | undefined;
+  if (state.legacyRelatedWork !== undefined) {
+    if (state.legacyRelatedWork) {
+      rwWorks = state.legacyRelatedWork.works;
+      rwScreen = state.legacyRelatedWork.screen;
+    }
+  } else {
+    const rwWorksPath = path.join(PATHS.legacyRelatedWorkDir, "works.json");
+    const rwScreenPath = path.join(PATHS.legacyRelatedWorkDir, "screening.json");
+    if (fs.existsSync(rwWorksPath) && fs.existsSync(rwScreenPath)) {
+      rwWorks = JSON.parse(fs.readFileSync(rwWorksPath, "utf8")) as LegacyRelatedWorkInput["works"];
+      rwScreen = JSON.parse(fs.readFileSync(rwScreenPath, "utf8")) as LegacyRelatedWorkInput["screen"];
+    }
+  }
+
   let rwTotalWorks = 0;
   let rwKept = 0;
   let screeningImported = 0;
 
-  if (fs.existsSync(rwWorksPath) && fs.existsSync(rwScreenPath)) {
-    const rwWorks = JSON.parse(fs.readFileSync(rwWorksPath, "utf8")) as Array<{
-      key: string;
-      ref: string;
-    }>;
-    const rwScreen = JSON.parse(fs.readFileSync(rwScreenPath, "utf8")) as Record<
-      string,
-      { short?: string; studies?: string[]; priority?: string; why?: string } | null
-    >;
+  if (rwWorks && rwScreen) {
     rwTotalWorks = rwWorks.length;
 
     const seenKeys = new Set<string>();
@@ -127,7 +166,7 @@ export function backfillPrismaProvenance(): {
         w.ref.replace(/^[^(]+\(\d{4}\)\.\s*/, "").split(".")[0].trim().slice(0, 140);
       if (scr) {
         rwKept++;
-        screening.push({
+        const entry: ScreeningDecision = {
           id: decId,
           title,
           year: yearMatch ? Number(yearMatch[1]) : null,
@@ -140,9 +179,11 @@ export function backfillPrismaProvenance(): {
           lens_id: scr.studies?.[0]?.toLowerCase().includes("meta") || scr.studies?.[0]?.toLowerCase().includes("offload")
             ? "cogpsy-metacognition"
             : "hci-offloading-reliance",
-        });
+        };
+        screening.push(entry);
+        changedScreening.push(entry);
       } else if (w.key in rwScreen) {
-        screening.push({
+        const entry: ScreeningDecision = {
           id: decId,
           title,
           year: yearMatch ? Number(yearMatch[1]) : null,
@@ -153,7 +194,9 @@ export function backfillPrismaProvenance(): {
           rationale: "Screened out against 4-theme offloading/metacognition/reliance/interventions brief.",
           decided_by: "agent_draft",
           date: "2026-11-19",
-        });
+        };
+        screening.push(entry);
+        changedScreening.push(entry);
       }
       existingScreenIds.add(decId);
       screeningImported++;
@@ -232,9 +275,10 @@ export function backfillPrismaProvenance(): {
   let papersStamped = 0;
   for (const p of papers) {
     if (p.discovery_events && p.discovery_events.length > 0) continue;
+    const sources = sourcesOf(p);
     const events: DiscoveryEvent[] = [];
 
-    if (p.sources.includes("_markdown") || p.sources.includes("thesis/_markdown")) {
+    if (sources.includes("_markdown") || sources.includes("thesis/_markdown")) {
       events.push({
         run_id: "run-20261106-seed-library",
         date: "2026-11-06",
@@ -243,7 +287,7 @@ export function backfillPrismaProvenance(): {
         note: "Present in initial converted Markdown library.",
       });
     }
-    if (p.sources.includes("_related_work")) {
+    if (sources.includes("_related_work")) {
       const parents = citedByMap.get(p.id) || [];
       events.push({
         run_id: "run-20261119-snowball-relatedwork",
@@ -259,7 +303,7 @@ export function backfillPrismaProvenance(): {
               : "Discovered via backward citation extraction from seed PDFs.",
       });
     }
-    if (p.sources.includes("core_literature_map.csv")) {
+    if (sources.includes("core_literature_map.csv")) {
       events.push({
         run_id: "run-20261123-curated-nlp-core",
         date: "2026-11-23",
@@ -268,7 +312,7 @@ export function backfillPrismaProvenance(): {
         note: "Curated for Phase 2 NLP behavior / HCI+NLP bridge.",
       });
     }
-    if (p.sources.includes("dis_citations.csv")) {
+    if (sources.includes("dis_citations.csv")) {
       events.push({
         run_id: "run-20261123-curated-dis-chi",
         date: "2026-11-23",
@@ -277,7 +321,7 @@ export function backfillPrismaProvenance(): {
         note: "Targeted CHI/DIS proceedings addition.",
       });
     }
-    if (p.sources.includes("combined_literature_map.xlsx") && events.length === 0) {
+    if (sources.includes("combined_literature_map.xlsx") && events.length === 0) {
       events.push({
         run_id: "run-20261129-combined-teacher-offloading",
         date: "2026-11-29",
@@ -291,18 +335,198 @@ export function backfillPrismaProvenance(): {
         run_id: "run-20261129-combined-teacher-offloading",
         date: "2026-11-29",
         method: "curated_map",
-        source: p.sources[0] || "literature_map.md",
+        source: sources[0] || "literature_map.md",
       });
     }
 
     p.discovery_events = events;
+    changedPapers.push(p);
     papersStamped++;
   }
+
+  return { runsCreated, papersStamped, screeningImported, changedPapers, changedRuns, changedScreening };
+}
+
+export function backfillPrismaProvenance(): PrismaBackfillResult {
+  const existingRuns = loadSearchRuns();
+  const papers = loadPapers();
+  const edges = loadEdges();
+  const screening = loadScreeningLog();
+
+  const { runsCreated, papersStamped, screeningImported } = backfillPrismaProvenanceInMemory({
+    papers,
+    edges,
+    runs: existingRuns,
+    screening,
+  });
 
   saveSearchRuns(existingRuns);
   saveScreeningLog(screening);
   savePapers(papers);
   rebuildSqliteIndex();
+
+  return { runsCreated, papersStamped, screeningImported };
+}
+
+const dbStr = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+const dbInt = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : null);
+const dbHasAbstract = (v: unknown): number => (typeof v === "string" && hasUsableAbstract(v) ? 1 : 0);
+
+function parseDbDataRows<T>(table: string, rows: Array<Record<string, SqlValue>>): T[] {
+  return rows.map((r, index) => {
+    const rowLabel = r.id !== undefined && r.id !== null ? `id "${String(r.id)}"` : `row ${index}`;
+    if (typeof r.data !== "string") {
+      throw new Error(`${table} (${rowLabel}): expected data to be a JSON string.`);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(r.data);
+    } catch (err) {
+      throw new Error(
+        `${table} (${rowLabel}): invalid JSON in data column (${err instanceof Error ? err.message : String(err)}).`
+      );
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`${table} (${rowLabel}): expected data JSON to be an object.`);
+    }
+    return parsed as T;
+  });
+}
+
+async function refreshWorksForBackfill(db: DbClient, changedPapers: Paper[], changedScreening: ScreeningDecision[]): Promise<void> {
+  if (changedPapers.length === 0 && changedScreening.length === 0) return;
+  const worksTable = await db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'works'");
+  if (worksTable.rows.length === 0) return;
+  await backfillUnifiedWorks(db, {
+    paperIds: changedPapers.map((p) => p.id),
+    screeningIds: changedScreening.map((s) => s.id),
+  });
+}
+
+export async function backfillPrismaProvenanceDb(db: DbClient): Promise<PrismaBackfillResult> {
+  // Run counts come from the papers, so on a database that was never loaded they would all be zero,
+  // and later backfills never rewrite a run that exists. Refuse, as `lit db pull` does.
+  const loaded = await db.execute("SELECT value FROM meta WHERE key = 'last_push_at'");
+  if (loaded.rows.length === 0 || !loaded.rows[0][0]) {
+    throw new Error(`${db.url} has never been loaded (no last_push_at in meta). Run \`lit db push\` first, then backfill. Nothing was written.`);
+  }
+
+  const [paperRows, edgeRows, runRows, screeningRows] = await Promise.all([
+    db.selectAll("papers", ["id", "data"], 150),
+    db.selectAll("edges", ["data"], 2000),
+    db.selectAll("search_runs", ["id", "data"], 500),
+    db.selectAll("screening_log", ["id", "data"], 500),
+  ]);
+
+  const papers = parseDbDataRows<Paper>("papers", paperRows);
+  const edges = parseDbDataRows<Edge>("edges", edgeRows);
+  const runs = parseDbDataRows<SearchRun>("search_runs", runRows);
+  const screening = parseDbDataRows<ScreeningDecision>("screening_log", screeningRows);
+  // The raw `data` each row held when read: a paper is written back only while it still holds it.
+  const paperRaw = new Map(paperRows.map((r) => [String(r.id), String(r.data)]));
+  const screeningRaw = new Map(screeningRows.map((r) => [String(r.id), String(r.data)]));
+  const runRaw = new Map(runRows.map((r) => [String(r.id), String(r.data)]));
+
+  const { runsCreated, papersStamped, screeningImported, changedPapers, changedRuns, changedScreening } =
+    backfillPrismaProvenanceInMemory({ papers, edges, runs, screening });
+
+  const now = new Date().toISOString();
+  const writes: GuardedWrite[] = [];
+
+  // Order writes so search_runs lands after its papers and screening_log rows (matching dbSync.ts).
+  for (const p of changedPapers) {
+    writes.push({
+      table: "papers",
+      key: [["id", p.id]],
+      cols: [
+        ["title", typeof p.title === "string" ? p.title : ""],
+        ["year", dbInt(p.year)],
+        ["venue", dbStr(p.venue)],
+        ["doi", dbStr(p.doi)],
+        ["arxiv_id", dbStr(p.arxiv_id)],
+        ["work_type", dbStr(p.work_type)],
+        ["discipline", dbStr(p.discipline)],
+        ["reading_tier", dbStr(p.reading_tier)],
+        ["read_depth", dbStr(p.read_depth)],
+        ["zotero_status", dbStr(p.zotero_status)],
+        ["zotero_item_key", dbStr(p.zotero_item_key)],
+        ["zotero_pdf_key", dbStr(p.zotero_pdf_key)],
+        ["markdown_path", dbStr(p.markdown_path)],
+        ["citation_count", dbInt(p.citation_count)],
+        ["has_abstract", dbHasAbstract(p.abstract)],
+        ["updated_at", now],
+      ],
+      data: JSON.stringify(p),
+      prior: paperRaw.get(p.id) ?? null,
+    });
+  }
+
+  for (const s of changedScreening) {
+    writes.push({
+      table: "screening_log",
+      key: [["id", s.id]],
+      cols: [
+        ["paper_id", dbStr(s.paper_id)],
+        ["run_id", dbStr(s.run_id)],
+        ["stage", dbStr(s.stage)],
+        ["decision", dbStr(s.decision)],
+        ["reason", dbStr(s.reason)],
+        ["decided_by", dbStr(s.decided_by)],
+        ["date", dbStr(s.date)],
+        ["title", dbStr(s.title)],
+        ["doi", dbStr(s.doi)],
+        ["has_abstract", dbHasAbstract(s.abstract)],
+      ],
+      data: JSON.stringify(s),
+      prior: screeningRaw.get(s.id) ?? null,
+    });
+  }
+
+  for (const r of changedRuns) {
+    writes.push({
+      table: "search_runs",
+      key: [["id", r.id]],
+      cols: [
+        ["date", dbStr(r.date)],
+        ["channel", dbStr(r.channel)],
+        ["lens_id", dbStr(r.lens_id)],
+        ["source", dbStr(r.source)],
+        ["query", dbStr(r.query)],
+      ],
+      data: JSON.stringify(r),
+      prior: runRaw.get(r.id) ?? null,
+    });
+  }
+
+  let raced: GuardedWrite[] = [];
+  try {
+    raced = await writeGuarded(db, writes);
+  } catch (err) {
+    try {
+      await refreshWorksForBackfill(db, changedPapers, changedScreening);
+    } catch {
+      // Keep the original write error as the reported failure.
+    }
+    throw err;
+  }
+
+  try {
+    await refreshWorksForBackfill(db, changedPapers, changedScreening);
+  } catch (err) {
+    process.stderr.write(
+      `Warning: the backfill landed, but updating the works tables failed: ${err instanceof Error ? err.message : String(err)}. ` +
+        "Run `lit db migrate-works` to bring them up to date.\n"
+    );
+  }
+
+  if (raced.length > 0) {
+    // The backfill only adds what is missing, so a re-run on fresh rows finishes the job.
+    throw new Error(
+      `These rows changed in the database during the backfill, so they were not overwritten: ${raced
+        .map(describeGuardedWrite)
+        .join(", ")}. Everything else landed. Run \`lit prisma backfill --db\` again.`
+    );
+  }
 
   return { runsCreated, papersStamped, screeningImported };
 }

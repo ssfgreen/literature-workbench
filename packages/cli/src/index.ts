@@ -22,6 +22,7 @@ import { runAcquireOa } from "./acquire.ts";
 import { registerConvertedMarkdowns, runZoteroCheck, runZoteroPullPdfs, runZoteroSync } from "./zotero.ts";
 import {
   backfillPrismaProvenance,
+  backfillPrismaProvenanceDb,
   computePrismaSummary,
   exportPrismaReport,
   runCitationChainTrace,
@@ -51,6 +52,7 @@ import { checkGraph, syncGraph } from "./graphSync.ts";
 import { updateLeadAuthors } from "./leadAuthors.ts";
 import { loadAdmissionConfig, summariseAdmission } from "./admission.ts";
 import { hasUsableAbstract, isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
+import { openDb } from "./db.ts";
 import { runConfigPush, runDbCommand, runDbMarkApplied, runProjectsPush } from "./dbSync.ts";
 import { withDatabaseCorpus } from "./dbSession.ts";
 import { extractMarkdownCitations } from "./localRefs.ts";
@@ -354,8 +356,8 @@ async function main() {
   }
 
   // --db: run the command against the database instead of the corpus files (dbSession.ts). The
-  // commands listed here are safe to run again after a push that stopped partway; `candidates apply`
-  // and `zotero sync` handle --db themselves.
+  // commands listed here are safe to run again after a push that stopped partway; `candidates apply`,
+  // `zotero sync`, and `prisma backfill` handle --db themselves.
   const sessionKey = ["prisma", "candidates", "zotero"].includes(cmd) ? `${cmd} ${positional[0] ?? ""}`.trim() : cmd;
   if (flags.db && DATABASE_SESSION_COMMANDS.has(sessionKey)) {
     // The command's report is held back until the push has landed, so a failed push never leaves a
@@ -373,7 +375,7 @@ async function main() {
     for (const line of report) console.log(line);
     return;
   }
-  if (flags.db && !["candidates apply", "zotero sync"].includes(sessionKey)) {
+  if (flags.db && !["candidates apply", "zotero sync", "prisma backfill"].includes(sessionKey)) {
     throw new Error(`\`lit ${sessionKey}\` does not run against the database yet: leave out --db (or run \`lit db pull\`, the command, then \`lit db push\`).`);
   }
   return dispatch(cmd, positional, flags);
@@ -383,10 +385,10 @@ async function main() {
  * Commands that run unchanged inside a database session when given --db: each is safe to run again on
  * top of a push that stopped partway. search-job derives its run id from the job id, and a push writes a
  * run's row after its hits and screening records, so a recorded run is a complete one; candidates link
- * recomputes the links; PRISMA backfill only adds missing provenance. Commands that append or reset on
- * every run (prisma sweep, run-protocol, run-entries) are left to the file workflow for now.
+ * recomputes the links. Commands that append or reset on every run (prisma sweep, run-protocol,
+ * run-entries) are left to the file workflow for now.
  */
-const DATABASE_SESSION_COMMANDS = new Set(["search-job", "candidates link", "prisma backfill"]);
+const DATABASE_SESSION_COMMANDS = new Set(["search-job", "candidates link"]);
 
 async function dispatch(cmd: string, positional: string[], flags: Record<string, string | boolean>): Promise<void> {
   switch (cmd) {
@@ -561,6 +563,11 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
     case "prisma": {
       const sub = positional[0] || "summary";
       if (sub === "backfill") {
+        if (flags.db) {
+          if (typeof flags.db === "string") throw new Error("`--db` takes no value.");
+          console.log(JSON.stringify(await backfillPrismaProvenanceDb(openDb()), null, 2));
+          return;
+        }
         console.log(JSON.stringify(backfillPrismaProvenance(), null, 2));
         return;
       }
