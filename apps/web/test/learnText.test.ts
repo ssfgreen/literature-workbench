@@ -1,0 +1,68 @@
+// The Learn view's text mode (src/utils/learnText.ts): a PDF page's runs of text made into headings and
+// paragraphs with the passages marked, and the condensed form that keeps only the passages.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { findRange, type PdfTextItem } from "../src/utils/learnAnchors.ts";
+import { condense, pageBlocks, type TextBlock } from "../src/utils/learnText.ts";
+
+const H = 800;
+/** One line of text at (x, y); `size` is its type size and `font` its face. */
+const line = (str: string, y: number, o: { x?: number; size?: number; font?: string } = {}): PdfTextItem[] => [
+  { str, transform: [o.size ?? 10, 0, 0, o.size ?? 10, o.x ?? 50, y], width: str.length * 5, height: o.size ?? 10, fontName: o.font ?? "body" },
+  { str: "", transform: [1, 0, 0, 1, 50, y - 12], width: 0, height: 0, hasEOL: true, fontName: o.font ?? "body" },
+];
+const page: PdfTextItem[] = [
+  ...line("CHI '26, Barcelona, Spain", 760, { size: 7 }),
+  ...line("3 Methods", 700, { size: 12, font: "bold" }),
+  ...line("Our study was conducted in one large dis-", 680),
+  ...line("trict. We interviewed 22 teachers.", 668),
+  ...line("Recruitment went through the district office,", 656, { x: 60 }),
+  ...line("which sent an email to all teachers.", 644),
+  ...line("3.1 Semi-Structured Interviews and Their", 610, { font: "bold" }),
+  ...line("Analysis", 598, { font: "bold" }),
+  ...line("3.1.1 Participants. We recruited widely.", 580, { font: "italic" }),
+  ...line("4", 30),
+];
+const text = (b: TextBlock) => b.segments.map((s) => s.text).join("");
+
+test("lines become paragraphs and headings; running heads and page numbers are left out", () => {
+  const blocks = pageBlocks(page, 4, H);
+  assert.deepEqual(
+    blocks.map((b) => [b.kind, text(b)]),
+    [
+      ["heading", "3 Methods"],
+      ["paragraph", "Our study was conducted in one large district. We interviewed 22 teachers."],
+      ["paragraph", "Recruitment went through the district office, which sent an email to all teachers."],
+      ["heading", "3.1 Semi-Structured Interviews and Their Analysis"],
+      ["paragraph", "3.1.1 Participants. We recruited widely."],
+    ]
+  );
+  assert.equal(pageBlocks(page, 1, H)[0].segments[0].text, "CHI '26, Barcelona, Spain", "the top of page 1 is kept: it holds the title");
+});
+
+test("a passage is marked inside its paragraph, across the line break, and the block knows it starts there", () => {
+  const range = findRange(page, { from: "one large district", to: "22 teachers." })!;
+  const blocks = pageBlocks(page, 4, H, [{ id: "method-0", colour: "#f19837", range }]);
+  const para = blocks[1];
+  assert.deepEqual(para.segments, [
+    { text: "Our study was conducted in ", marks: [] },
+    { text: "one large district. We interviewed 22 teachers.", marks: ["method-0"] },
+  ]);
+  assert.deepEqual(para.starts, ["method-0"]);
+  assert.deepEqual(blocks[2].starts, []);
+});
+
+test("condensed, only the passages stay, with the headings when they are kept", () => {
+  const range = findRange(page, { from: "We interviewed", to: "22 teachers." })!;
+  const blocks = pageBlocks(page, 4, H, [{ id: "method-0", colour: "#f19837", range }]);
+  assert.deepEqual(
+    condense(blocks, true).map((b) => [b.kind, text(b)]),
+    [
+      ["heading", "3 Methods"],
+      ["paragraph", "… We interviewed 22 teachers."],
+      ["heading", "3.1 Semi-Structured Interviews and Their Analysis"],
+    ]
+  );
+  assert.deepEqual(condense(blocks, false).map(text), ["… We interviewed 22 teachers."]);
+  assert.deepEqual(condense(pageBlocks(page, 4, H), false), [], "nothing marked, nothing kept");
+});

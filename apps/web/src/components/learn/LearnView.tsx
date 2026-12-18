@@ -3,6 +3,7 @@ import { ZOTERO_HEX } from "@lit-workbench/core/highlights";
 import {
   MAX_LEARN_NOTE,
   findLessonPdf,
+  forgetLessonPdf,
   loadCourse,
   loadLessonProgress,
   localWrittenCount,
@@ -204,6 +205,7 @@ const LessonPlayer: React.FC<{ course: Course; lesson: Lesson; next?: Lesson; on
   const [review, setReview] = useState<ReviewState>({ busy: false });
   const [hasReviewer, setHasReviewer] = useState<boolean | null>(null);
   const pdfRef = useRef<PdfPaneHandle>(null);
+  const relooked = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -347,8 +349,15 @@ const LessonPlayer: React.FC<{ course: Course; lesson: Lesson; next?: Lesson; on
               marking={marking}
               focusKey={`${step?.id ?? "summary"}:${showPassages}`}
               title={lesson.title}
+              onError={() => {
+                // The remembered attachment may have been replaced in Zotero: look it up afresh, once.
+                if (relooked.current) return;
+                relooked.current = true;
+                forgetLessonPdf(lesson.doi);
+                void findLessonPdf(lesson).then(setPdf);
+              }}
               controls={
-                <span className="learn-pdf-controls">
+                <>
                   <span className="view-toggle" role="group" aria-label="How passages are marked">
                     <button type="button" className={marking === "focus" ? "active" : ""} aria-pressed={marking === "focus"} title="Key passages as plain text with a dot in the margin, the rest faded" onClick={() => setMarking("focus")}>
                       Focus
@@ -361,7 +370,7 @@ const LessonPlayer: React.FC<{ course: Course; lesson: Lesson; next?: Lesson; on
                     <input type="checkbox" checked={allMoves} disabled={solo && revealed.length === 0} onChange={(e) => setAllMoves(e.target.checked)} />
                     All moves
                   </label>
-                </span>
+                </>
               }
             />
           ) : (

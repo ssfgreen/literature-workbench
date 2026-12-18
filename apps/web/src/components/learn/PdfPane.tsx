@@ -2,6 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayo
 import { GlobalWorkerOptions, TextLayer, getDocument, type PDFDocumentProxy, type PDFPageProxy, type PageViewport } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { findRange, rangeRects, rangeText, type Anchor, type PdfTextItem } from "../../utils/learnAnchors";
+import { condense, pageBlocks, type MarkedRange, type TextBlock } from "../../utils/learnText";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -33,11 +34,35 @@ interface Props {
   /** Scroll to the first highlight whenever this changes (the step's id). */
   focusKey: string;
   title: string;
+  /** The PDF would not open. */
+  onError?: () => void;
 }
 
 interface PageSize {
   width: number;
   height: number;
+}
+
+/** The paper as the PDF's own pages, or as plain text set in the page. */
+type PaneView = "pdf" | "text";
+const VIEW_KEY = "lit_learn_view_v1";
+const FADE_KEY = "lit_learn_fade_v1";
+const CONDENSE_KEY = "lit_learn_condense_v1";
+const HEADINGS_KEY = "lit_learn_headings_v1";
+const DEFAULT_FADE = 66;
+function readPref(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writePref(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Private browsing: the choice lasts for this visit only.
+  }
 }
 
 const ZOOMS = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
@@ -48,16 +73,29 @@ const MAX_FIT_SCALE = 1.9;
  * The paper itself: every page of the PDF drawn with pdf.js, the passages of the current reading step
  * marked on it. Pages are drawn as they come near the viewport, so a long paper opens at once.
  */
-export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, marking, controls, focusKey, title }, ref) => {
+export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, marking, controls, focusKey, title, onError }, ref) => {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<PageSize[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [width, setWidth] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [view, setViewRaw] = useState<PaneView>(() => (readPref(VIEW_KEY) === "text" ? "text" : "pdf"));
+  const [fade, setFadeRaw] = useState(() => {
+    const v = Number(readPref(FADE_KEY) ?? DEFAULT_FADE);
+    return Number.isFinite(v) && v >= 0 && v <= 95 ? v : DEFAULT_FADE;
+  });
+  const [condensed, setCondensedRaw] = useState(() => readPref(CONDENSE_KEY) === "1");
+  const [keepHeadings, setKeepHeadingsRaw] = useState(() => readPref(HEADINGS_KEY) !== "0");
+  const setView = (v: PaneView) => (setViewRaw(v), writePref(VIEW_KEY, v));
+  const setFade = (v: number) => (setFadeRaw(v), writePref(FADE_KEY, String(v)));
+  const setCondensed = (on: boolean) => (setCondensedRaw(on), writePref(CONDENSE_KEY, on ? "1" : "0"));
+  const setKeepHeadings = (on: boolean) => (setKeepHeadingsRaw(on), writePref(HEADINGS_KEY, on ? "1" : "0"));
   const scroller = useRef<HTMLDivElement>(null);
   const textCache = useRef(new Map<number, Promise<PdfTextItem[]>>());
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
   useEffect(() => {
     let live = true;
     setDoc(null);
@@ -72,17 +110,17 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, mark
     };
     task.promise.then(
       async (d) => {
-        const all: PageSize[] = [];
-        for (let n = 1; n <= d.numPages; n++) {
-          const vp = (await d.getPage(n)).getViewport({ scale: 1 });
-          all.push({ width: vp.width, height: vp.height });
-        }
+        // Only the first page is read before anything is shown; the others are taken to be the same
+        // size until each is drawn (onSize below), so a long paper does not wait on its last page.
+        const vp = (await d.getPage(1)).getViewport({ scale: 1 });
         if (!live) return;
-        setSizes(all);
+        setSizes(Array.from({ length: d.numPages }, () => ({ width: vp.width, height: vp.height })));
         setDoc(d);
       },
       (err) => {
-        if (live) setError(err instanceof Error ? err.message : String(err));
+        if (!live) return;
+        setError(err instanceof Error ? err.message : String(err));
+        onErrorRef.current?.();
       }
     );
     return () => {
@@ -117,6 +155,16 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, mark
     [doc]
   );
 
+  const onSize = useCallback((n: number, size: PageSize) => {
+    setSizes((all) => {
+      const was = all[n - 1];
+      if (!was || (Math.abs(was.width - size.width) < 0.5 && Math.abs(was.height - size.height) < 0.5)) return all;
+      const next = [...all];
+      next[n - 1] = size;
+      return next;
+    });
+  }, []);
+
   const fit = sizes.length && width ? Math.min(MAX_FIT_SCALE, Math.max(0.3, (width - 24) / sizes[0].width)) : 1;
   const scale = fit * zoom;
 
@@ -145,12 +193,25 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, mark
     [doc, sizes, pageText, scale, tops]
   );
 
-  const latest = useRef({ highlights, scrollToAnchor });
-  latest.current = { highlights, scrollToAnchor };
-  // A new step: bring its first passage into view (once the document is there).
+  /** Bring a passage into view, in whichever form the paper is shown. */
+  const scrollTo = useCallback(
+    (h: PdfHighlight | undefined) => {
+      if (!h) return;
+      if (view === "pdf") return void scrollToAnchor(h);
+      const el = scroller.current;
+      const at = el?.querySelector<HTMLElement>(`[data-starts~="${CSS.escape(h.id)}"]`);
+      if (el && at) el.scrollTo({ top: Math.max(0, at.offsetTop - 60), behavior: "smooth" });
+    },
+    [view, scrollToAnchor]
+  );
+
+  const [textReady, setTextReady] = useState(0);
+  const latest = useRef({ highlights, scrollTo });
+  latest.current = { highlights, scrollTo };
+  // A new step: bring its first passage into view (once the document, or its text, is there).
   useEffect(() => {
-    if (doc) void latest.current.scrollToAnchor(latest.current.highlights[0]);
-  }, [focusKey, doc]);
+    if (doc) latest.current.scrollTo(latest.current.highlights[0]);
+  }, [focusKey, doc, view, textReady]);
 
   useImperativeHandle(
     ref,
@@ -164,7 +225,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, mark
         }
         return out;
       },
-      scrollToHighlight: (id) => void latest.current.scrollToAnchor(latest.current.highlights.find((h) => h.id === id)),
+      scrollToHighlight: (id) => latest.current.scrollTo(latest.current.highlights.find((h) => h.id === id)),
     }),
     [pageText]
   );
@@ -181,10 +242,40 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, mark
   };
 
   return (
-    <div className="learn-pdf">
+    <div className="learn-pdf" style={{ ["--learn-fade" as string]: fade / 100 }}>
       <div className="learn-pdf-bar">
         <span className="learn-pdf-count">{doc ? `${sizes.length} pages` : error ? "" : `Loading the PDF${progress ? ` ${Math.round(progress * 100)}%` : "..."}`}</span>
-        {controls}
+        <span className="learn-pdf-controls">
+          <span className="view-toggle" role="group" aria-label="Show the paper as">
+            <button type="button" className={view === "pdf" ? "active" : ""} aria-pressed={view === "pdf"} title="The paper's own pages" onClick={() => setView("pdf")}>
+              PDF
+            </button>
+            <button type="button" className={view === "text" ? "active" : ""} aria-pressed={view === "text"} title="The paper's text set in the page, which can be condensed to the key passages" onClick={() => setView("text")}>
+              Text
+            </button>
+          </span>
+          {controls}
+          {marking === "focus" && (
+            <label className="learn-pdf-fade" title="How far the text outside the key passages is faded">
+              Fade
+              <input type="range" min={0} max={95} step={5} value={fade} onChange={(e) => setFade(Number(e.target.value))} aria-valuetext={`${fade}%`} />
+            </label>
+          )}
+          {view === "text" && (
+            <>
+              <label className="learn-pdf-all" title="Show only the key passages">
+                <input type="checkbox" checked={condensed} onChange={(e) => setCondensed(e.target.checked)} />
+                Condense
+              </label>
+              {condensed && (
+                <label className="learn-pdf-all" title="Keep the paper's headings between the passages">
+                  <input type="checkbox" checked={keepHeadings} onChange={(e) => setKeepHeadings(e.target.checked)} />
+                  Headings
+                </label>
+              )}
+            </>
+          )}
+        </span>
         <span className="learn-pdf-zoom" role="group" aria-label="Zoom">
           <button type="button" onClick={() => zoomStep(-1)} disabled={zoom <= ZOOMS[0]} aria-label="Zoom out" title="Zoom out">
             −
@@ -204,6 +295,17 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, mark
           </p>
         ) : !doc ? (
           <p className="learn-pdf-msg">Fetching the PDF from Zotero...</p>
+        ) : view === "text" ? (
+          <TextView
+            doc={doc}
+            pageText={pageText}
+            highlights={highlights}
+            marking={marking}
+            condensed={condensed}
+            keepHeadings={keepHeadings}
+            fontScale={zoom}
+            onReady={setTextReady}
+          />
         ) : (
           <div className="learn-pdf-pages" style={{ height: (tops[tops.length - 1] ?? 0) + (sizes[sizes.length - 1]?.height ?? 0) * scale + PAGE_GAP }}>
             {sizes.map((size, i) => (
@@ -219,6 +321,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, mark
                 marking={marking}
                 dim={marking === "focus" && highlights.length > 0}
                 pageText={pageText}
+                onSize={onSize}
               />
             ))}
           </div>
@@ -243,6 +346,7 @@ interface PageProps {
   /** Fade everything on the page but its passages. */
   dim: boolean;
   pageText: (n: number) => Promise<PdfTextItem[]>;
+  onSize: (n: number, size: PageSize) => void;
 }
 
 /** Where a passage starts: a dot in the margin beside its first line. */
@@ -267,7 +371,7 @@ interface Box {
   height: number;
 }
 
-const PdfPage: React.FC<PageProps> = ({ doc, number, top, size, scale, root, highlights, marking, dim, pageText }) => {
+const PdfPage: React.FC<PageProps> = ({ doc, number, top, size, scale, root, highlights, marking, dim, pageText, onSize }) => {
   const maskId = `learn-dim-${React.useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [dots, setDots] = useState<Dot[]>([]);
   const host = useRef<HTMLDivElement>(null);
@@ -294,6 +398,8 @@ const PdfPage: React.FC<PageProps> = ({ doc, number, top, size, scale, root, hig
       const c = canvas.current;
       const layer = textLayer.current;
       if (!live || !c || !layer) return;
+      const own = page.getViewport({ scale: 1 });
+      onSize(number, { width: own.width, height: own.height });
       const viewport: PageViewport = page.getViewport({ scale });
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       c.width = Math.floor(viewport.width * dpr);
@@ -315,7 +421,7 @@ const PdfPage: React.FC<PageProps> = ({ doc, number, top, size, scale, root, hig
       live = false;
       cancel?.();
     };
-  }, [doc, number, scale, near]);
+  }, [doc, number, scale, near, onSize]);
 
   // Where this step's passages are on the page.
   useEffect(() => {
@@ -391,5 +497,112 @@ const PdfPage: React.FC<PageProps> = ({ doc, number, top, size, scale, root, hig
       {near && <div ref={textLayer} className="textLayer" />}
       <span className="learn-page-no">{number}</span>
     </div>
+  );
+};
+
+// ---------------------------------------------------------------------------------------------
+// The paper as text
+// ---------------------------------------------------------------------------------------------
+
+interface TextViewProps {
+  doc: PDFDocumentProxy;
+  pageText: (n: number) => Promise<PdfTextItem[]>;
+  highlights: PdfHighlight[];
+  marking: PdfMarking;
+  condensed: boolean;
+  keepHeadings: boolean;
+  fontScale: number;
+  /** Called with the number of pages read so far, so that the pane can scroll to a passage once it is there. */
+  onReady: (pages: number) => void;
+}
+
+interface PageItems {
+  items: PdfTextItem[];
+  height: number;
+}
+
+/**
+ * The paper's text set as headings and paragraphs (learnText.ts), with the same passages marked as on
+ * the PDF. Condensed, only the passages are left, under their headings when those are kept.
+ */
+const TextView: React.FC<TextViewProps> = ({ doc, pageText, highlights, marking, condensed, keepHeadings, fontScale, onReady }) => {
+  const [pages, setPages] = useState<PageItems[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    setPages([]);
+    (async () => {
+      const got: PageItems[] = [];
+      for (let n = 1; n <= doc.numPages; n++) {
+        const [items, page] = await Promise.all([pageText(n), doc.getPage(n)]);
+        if (!live) return;
+        got.push({ items, height: page.getViewport({ scale: 1 }).height });
+        // The first pages show at once; the rest arrive in a few steps, not one render per page.
+        if (n <= 2 || n % 6 === 0 || n === doc.numPages) {
+          setPages([...got]);
+          onReady(got.length);
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [doc, pageText, onReady]);
+
+  const colours = useMemo(() => new Map(highlights.map((h) => [h.id, h.colour])), [highlights]);
+  const labels = useMemo(() => new Map(highlights.map((h) => [h.id, h.label])), [highlights]);
+  const blocks = useMemo(() => {
+    const all: TextBlock[] = [];
+    pages.forEach((p, i) => {
+      const ranges: MarkedRange[] = [];
+      for (const h of highlights) {
+        if (h.page !== i + 1) continue;
+        const range = findRange(p.items, h);
+        if (range) ranges.push({ id: h.id, colour: h.colour, range });
+      }
+      all.push(...pageBlocks(p.items, i + 1, p.height, ranges));
+    });
+    return condensed ? condense(all, keepHeadings) : all;
+  }, [pages, highlights, condensed, keepHeadings]);
+
+  const dim = marking === "focus" && highlights.length > 0;
+  if (!pages.length) return <p className="learn-pdf-msg">Reading the paper's text...</p>;
+  return (
+    <article className={`learn-text ${dim ? "is-dim" : ""} ${marking === "highlight" ? "is-highlight" : ""}`} style={{ fontSize: `${Math.round(17 * fontScale)}px` }}>
+      {condensed && !blocks.some((b) => b.segments.some((s) => s.marks.length)) && (
+        <p className="learn-text-note">{highlights.length ? "Looking for the passages..." : "No passages are marked for this step, so there is nothing to condense to."}</p>
+      )}
+      {blocks.map((b, i) => {
+        const Tag = b.kind === "heading" ? "h3" : "p";
+        const newPage = i === 0 || blocks[i - 1].page !== b.page;
+        return (
+          <Tag key={i} className={b.kind === "heading" ? "learn-text-h" : "learn-text-p"} data-starts={b.starts.length ? b.starts.join(" ") : undefined}>
+            {newPage && (
+              <span className="learn-text-page" aria-label={`Page ${b.page}`}>
+                p. {b.page}
+              </span>
+            )}
+            {b.starts.length > 0 && (
+              <span className="learn-text-dots" aria-hidden="true">
+                {b.starts.map((id) => (
+                  <span key={id} className="learn-text-dot" title={labels.get(id)} style={{ background: colours.get(id) }} />
+                ))}
+              </span>
+            )}
+            {b.segments.map((s, j) =>
+              s.marks.length ? (
+                <span key={j} className="learn-key" style={{ ["--learn-hl" as string]: colours.get(s.marks[0]) }}>
+                  {s.text}
+                </span>
+              ) : (
+                <span key={j} className="learn-rest">
+                  {s.text}
+                </span>
+              )
+            )}
+          </Tag>
+        );
+      })}
+    </article>
   );
 };

@@ -14,6 +14,7 @@ export interface PdfTextItem {
   width: number;
   height: number;
   hasEOL?: boolean;
+  fontName?: string;
 }
 
 /** A passage: on one page, from the words in `from` to the words in `to` (or `from` alone). */

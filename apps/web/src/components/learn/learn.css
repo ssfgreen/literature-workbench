@@ -63,7 +63,7 @@
 
 /* ---- The PDF ---- */
 .learn-pdf { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.learn-pdf-bar { flex: none; display: flex; justify-content: space-between; align-items: center; padding: 4px 12px; font-size: 12px; color: var(--ink-faint); border-bottom: 1px solid var(--border); background: var(--panel-alt); }
+.learn-pdf-bar { flex: none; display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; align-items: center; padding: 4px 12px; font-size: 12px; color: var(--ink-faint); border-bottom: 1px solid var(--border); background: var(--panel-alt); }
 .learn-pdf-zoom button { font: inherit; background: var(--panel); border: 1px solid var(--border); padding: 1px 8px; cursor: pointer; min-width: 28px; }
 .learn-pdf-zoom button + button { border-left: none; }
 .learn-pdf-zoom button:disabled { opacity: 0.4; cursor: default; }
@@ -75,11 +75,23 @@
 .learn-page-no { position: absolute; right: -2px; top: 4px; transform: translateX(100%); font-size: 10px; color: var(--ink-faint); padding-left: 4px; }
 .learn-hl-layer { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; }
 .learn-hl { position: absolute; background: color-mix(in srgb, var(--learn-hl, #ffd400) 45%, transparent); border-radius: 2px; }
-.learn-dim { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: #fff; fill-opacity: 0.66; }
+.learn-dim { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: #fff; fill-opacity: var(--learn-fade, 0.66); }
 .learn-dots { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 .learn-margin-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; pointer-events: auto; box-shadow: 0 0 0 1.5px #fff; }
 .learn-pdf-controls { display: flex; align-items: center; gap: 10px; margin: 0 auto 0 14px; flex-wrap: wrap; }
 .learn-pdf-controls .view-toggle button { padding: 1px 9px; font-size: 12px; }
+.learn-pdf-fade { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-muted); }
+.learn-pdf-fade input { width: 84px; margin: 0; accent-color: var(--ink); }
+.learn-text { max-width: 44em; margin: 0 auto; padding: 28px 44px 80px 56px; background: #fff; min-height: 100%; font-family: var(--serif, Georgia, "Times New Roman", serif); line-height: 1.6; color: #1a1a1a; box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); }
+.learn-text-p, .learn-text-h { position: relative; margin: 0 0 0.85em; }
+.learn-text-h { font-size: 1.12em; font-weight: 700; margin-top: 1.5em; line-height: 1.3; }
+.learn-text.is-dim .learn-rest { opacity: calc(1 - var(--learn-fade, 0.66)); }
+.learn-text.is-highlight .learn-key { background: color-mix(in srgb, var(--learn-hl, #ffd400) 40%, transparent); border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.learn-text.is-dim .learn-text-h .learn-rest { opacity: max(0.6, calc(1 - var(--learn-fade, 0.66))); }
+.learn-text-dots { position: absolute; right: 100%; top: 0.55em; margin-right: 8px; display: inline-flex; gap: 3px; }
+.learn-text-dot { width: 8px; height: 8px; border-radius: 50%; }
+.learn-text-page { position: absolute; right: 100%; top: -1.3em; margin-right: 8px; font: 10px/1 var(--sans, system-ui, sans-serif); color: var(--ink-faint); white-space: nowrap; }
+.learn-text-note { color: var(--ink-muted); font-style: italic; }
 .learn-pdf-all { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--ink-muted); }
 .learn-pdf-all input { margin: 0; }
 .learn-pdf-all:has(input:disabled) { opacity: 0.5; cursor: default; }

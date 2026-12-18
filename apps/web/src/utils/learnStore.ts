@@ -139,6 +139,10 @@ export type PdfSource =
   | { state: "missing"; reason: string; zoteroItemKey: string | null };
 
 export async function findLessonPdf(lesson: Pick<Lesson, "doi" | "title">): Promise<PdfSource> {
+  // Where the PDF is does not change between visits, so the answer is remembered: a lesson opened
+  // before starts loading its PDF at once instead of searching the Zotero library again.
+  const remembered = readPdfPlace(lesson.doi);
+  if (remembered) return { state: "ready", url: `/api/zotero-pdf?key=${encodeURIComponent(remembered.pdf)}`, zoteroItemKey: remembered.item };
   try {
     const res = await fetch(`/api/zotero-pdf?doi=${encodeURIComponent(lesson.doi)}&title=${encodeURIComponent(lesson.title)}`);
     const data = await res.json().catch(() => null);
@@ -148,9 +152,36 @@ export async function findLessonPdf(lesson: Pick<Lesson, "doi" | "title">): Prom
     if (!data.found) return { state: "missing", reason: "This paper is not in your Zotero library yet. Add it there with its PDF and reload.", zoteroItemKey };
     if (!data.zoteroPdfKey) return { state: "missing", reason: "The paper is in your Zotero library but has no PDF attached.", zoteroItemKey };
     if (!data.pdfSyncedToCloud) return { state: "missing", reason: "The PDF is attached in Zotero but its file has not synced to Zotero's storage yet. Sync Zotero on your computer and reload.", zoteroItemKey };
+    writePdfPlace(lesson.doi, { pdf: data.zoteroPdfKey, item: zoteroItemKey });
     return { state: "ready", url: `/api/zotero-pdf?key=${encodeURIComponent(data.zoteroPdfKey)}`, zoteroItemKey };
   } catch (err) {
     return { state: "missing", reason: err instanceof Error ? err.message : String(err), zoteroItemKey: null };
+  }
+}
+
+const pdfPlaceKey = (doi: string) => `lit_learn_pdf_v1:${doi.toLowerCase()}`;
+const ZOTERO_KEY = /^[A-Z0-9]{8}$/;
+function readPdfPlace(doi: string): { pdf: string; item: string | null } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(pdfPlaceKey(doi)) || "null");
+    return v && ZOTERO_KEY.test(v.pdf) && (v.item === null || ZOTERO_KEY.test(v.item)) ? { pdf: v.pdf, item: v.item } : null;
+  } catch {
+    return null;
+  }
+}
+function writePdfPlace(doi: string, place: { pdf: string; item: string | null }): void {
+  try {
+    localStorage.setItem(pdfPlaceKey(doi), JSON.stringify(place));
+  } catch {
+    // Private browsing: looked up again next time.
+  }
+}
+/** Forget where a lesson's PDF was (it would not open: the attachment may have been replaced in Zotero). */
+export function forgetLessonPdf(doi: string): void {
+  try {
+    localStorage.removeItem(pdfPlaceKey(doi));
+  } catch {
+    // nothing kept
   }
 }
 
