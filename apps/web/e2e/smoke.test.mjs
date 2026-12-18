@@ -325,3 +325,54 @@ test("focus mode speed reads an abstract one word at a time, then shows it whole
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("on an iPad, focus mode keeps the notes beside or under the paper, with finger-sized buttons", async () => {
+  const items = [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }];
+  // Portrait, landscape, and a Split View half (which keeps the phone's one column).
+  const sizes = [
+    { name: "portrait", width: 820, height: 1180, layout: "stacked" },
+    { name: "landscape", width: 1180, height: 820, layout: "side by side" },
+    { name: "split view", width: 507, height: 820, layout: "phone" },
+  ];
+  for (const size of sizes) {
+    const { page, errors } = await openPage({ viewport: { width: size.width, height: size.height }, hasTouch: true, isMobile: true });
+    await page.route("**/api/reading-list", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, items }) })
+    );
+    await page.goto(`${BASE}/?tab=reading`);
+    const row = page.locator('[data-reading-row="smoke-paper-one"]');
+    await row.waitFor();
+    await row.locator("[data-reading-title]").click();
+    await page.getByRole("dialog", { name: /^Focus mode/ }).waitFor();
+    assert.equal(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), true, "touch emulated");
+    // Let the layout settle (the touch media queries and the fonts) before measuring.
+    await page
+      .waitForFunction(
+        (layout) => {
+          const p = document.querySelector(".proj-focus-paper")?.getBoundingClientRect();
+          const n = document.querySelector(".proj-focus-notes")?.getBoundingClientRect();
+          if (!p || !n) return false;
+          return layout === "side by side" ? n.left >= p.right : n.top >= p.bottom - 1;
+        },
+        size.layout,
+        { timeout: 5000 }
+      )
+      .catch(() => {});
+    const paper = await page.locator(".proj-focus-paper").boundingBox();
+    const notes = await page.locator(".proj-focus-notes").boundingBox();
+    if (size.layout === "side by side") {
+      assert.ok(notes.x >= paper.x + paper.width, `${size.name}: notes beside the paper`);
+    } else {
+      assert.ok(notes.y >= paper.y + paper.height - 1, `${size.name}: notes under the paper`);
+    }
+    if (size.layout === "stacked") {
+      // A writing pane, not the phone's four lines: about two fifths of the body.
+      assert.ok(notes.height > 250, `${size.name}: notes pane is ${notes.height}px tall`);
+    }
+    const exit = await page.getByRole("button", { name: "Leave focus mode" }).boundingBox();
+    assert.ok(exit.height >= 40 && exit.width >= 40, `${size.name}: exit button ${exit.width}x${exit.height}`);
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/focus-${size.name.replace(" ", "-")}.png` });
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});

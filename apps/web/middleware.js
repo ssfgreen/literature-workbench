@@ -17,6 +17,16 @@ const LOGIN_PATH = "/__login";
 const LOGOUT_PATH = "/__logout";
 const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
+// Fetched by the browser without the session cookie when the site is added to a Home Screen, so they
+// are served to anyone. They hold no data: the app's name, its colours and its icon.
+const PUBLIC_PATHS = new Set([
+  "/manifest.webmanifest",
+  "/icons/apple-touch-icon.png",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
+]);
+
 const enc = new TextEncoder();
 
 async function hmac(secret, message) {
@@ -208,6 +218,8 @@ export default async function middleware(request) {
     });
   }
 
+  if ((request.method === "GET" || request.method === "HEAD") && PUBLIC_PATHS.has(url.pathname)) return next();
+
   const cookie = readCookie(request, COOKIE);
   if (cookie && (await safeEqual(cookie, token))) return next();
 
@@ -215,8 +227,9 @@ export default async function middleware(request) {
   if (auth.startsWith("Bearer ") && (await safeEqual(auth.slice(7), password))) return next();
 
   if (wantsHtml(request, url)) return loginPage(url.pathname + url.search, false);
+  // x-lit-signed-out tells the viewer this 401 is the expired sign-in, not a missing sync passcode.
   return new Response(JSON.stringify({ error: "Sign in required" }), {
     status: 401,
-    headers: { "content-type": "application/json", "cache-control": "no-store" },
+    headers: { "content-type": "application/json", "cache-control": "no-store", "x-lit-signed-out": "1" },
   });
 }

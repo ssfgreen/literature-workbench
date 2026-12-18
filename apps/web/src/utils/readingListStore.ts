@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { timeoutSignal } from "./timeoutSignal";
 import { classifyGet, describeFailure } from "./storeStatus";
+import { isSignedOut } from "./signedOut";
 import { syncPasscodeHeaders } from "./syncAuth";
 import { useViewerConfig } from "./useViewerConfig";
 
@@ -294,6 +295,7 @@ export async function postReadingList(
       body: JSON.stringify(body),
     });
     const data = await readJson(res);
+    if (isSignedOut(res)) return { ok: false, error: "Signed out: sign in again to change the reading list." };
     if (res.status === 401) return { ok: false, passcodeRequired: true, error: "Passcode needed to change the reading list." };
     if (!res.ok || !data) return { ok: false, error: String(data?.error ?? `Save failed (HTTP ${res.status})`) };
     return { ok: true, items: cleanItems(data.items) };

@@ -125,6 +125,8 @@ function writePref(key: string, value: string): void {
 }
 
 const ZOOMS = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
+/** The most pixels one page's canvas gets (about 32 MB of memory). */
+const MAX_CANVAS_PIXELS = 8_000_000;
 const PAGE_GAP = 12;
 const MAX_FIT_SCALE = 1.9;
 
@@ -713,7 +715,10 @@ const PdfPage: React.FC<PageProps> = ({
       const own = page.getViewport({ scale: 1 });
       onSize(number, { width: own.width, height: own.height });
       const viewport: PageViewport = page.getViewport({ scale });
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      // Sharp on a retina screen, but within Safari's limits: a canvas past about 16 million pixels
+      // draws blank on an iPad, and a few pages near the viewport share its canvas memory. At high zoom
+      // the picture gets a little softer instead.
+      const dpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height)));
       c.width = Math.floor(viewport.width * dpr);
       c.height = Math.floor(viewport.height * dpr);
       const task = page.render({
@@ -737,9 +742,19 @@ const PdfPage: React.FC<PageProps> = ({
       cancel = () => text.cancel();
       await text.render().catch(() => undefined);
     })();
+    const c = canvas.current;
     return () => {
       live = false;
       cancel?.();
+      // Safari keeps a removed canvas's memory until it is collected; emptying it frees it now. Only
+      // once it has left the page: on a zoom the old picture stays up until the new one is drawn.
+      if (c)
+        setTimeout(() => {
+          if (!c.isConnected) {
+            c.width = 0;
+            c.height = 0;
+          }
+        }, 0);
     };
   }, [doc, number, scale, near, onSize]);
 

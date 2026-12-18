@@ -612,10 +612,30 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .proj-focus-next { padding: 0 14px; }
 }
 
-/* Phones and narrow windows: one column. The abstract takes the screen and scrolls; under it the
-   notes start as one line and grow to four before they scroll; the bar sits at the bottom. With the
-   keyboard up (is-typing) the same column is fitted to what the keyboard leaves visible. */
-@media (max-width: 900px) {
+/* Tablets held upright (an iPad in portrait, a wide Split View or Stage Manager window): the paper
+   on top and the notes under it as a real writing pane, two fifths of the height, rather than the
+   phone's four lines. With the on-screen keyboard up (is-kb) they share what it leaves visible. */
+@media (min-width: 701px) and (max-width: 1000px) {
+  .proj-focus-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 14px;
+    padding: 52px clamp(20px, 4vw, 40px) 8px;
+  }
+  .proj-focus-paper { padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .proj-focus.is-kb .proj-focus-body { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); padding-top: 12px; }
+  .proj-focus.is-kb .proj-focus-exit { display: none; }
+}
+
+/* The on-screen keyboard is up on a tablet (is-kb): the screen is fitted to what it leaves visible,
+   so the notes and the bar sit above it rather than under it. Phones do the same in is-typing. */
+.proj-focus.is-kb { top: var(--vvtop, 0px); bottom: auto; height: var(--vvh, 100%); }
+
+/* Phones and narrow windows (an iPad Split View half): one column. The abstract takes the screen and
+   scrolls; under it the notes start as one line and grow to four before they scroll; the bar sits at
+   the bottom. With the keyboard up (is-typing) the same column is fitted to what the keyboard leaves
+   visible. */
+@media (max-width: 700px) {
   .proj-focus { display: flex; flex-direction: column; overflow: hidden; }
   .proj-focus.is-typing { top: var(--vvtop, 0px); bottom: auto; height: var(--vvh, 100%); }
   .proj-focus-exit { top: 6px; right: 8px; }
@@ -650,7 +670,8 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .proj-focus.is-typing .proj-focus-open .link-row, .proj-focus.is-typing .proj-focus-open .proj-focus-faint { display: none; }
   .proj-focus-start { min-height: 40px; font-weight: 600; }
 }
-.proj-focus-hidekb { white-space: nowrap; }@media (max-width: 900px) {
+.proj-focus-hidekb { white-space: nowrap; }
+@media (max-width: 700px) {
   /* The save line takes a row only when something is wrong. */
   .proj-focus-notes .proj-notes-head:not(:has(.bad)) { display: none; }
   .proj-focus-notes .proj-fmt-menu { max-height: min(60dvh, calc(var(--vvh, 100dvh) * 0.45)); }
@@ -783,3 +804,17 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 /* Focus mode: the whole paper as text in place of the abstract (the Learn view's paper pane). */
 .proj-focus-fulltext { display: flex; flex-direction: column; height: calc(100vh - 250px); min-height: 320px; max-width: 74ch; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .proj-focus-open button.proj-focus-quiet { background: none; border: none; padding: 0; cursor: pointer; font: inherit; }
+
+/* Touch screens (a finger, or an Apple Pencil): tap areas of about 40px, without changing the look. */
+@media (pointer: coarse) {
+  .proj-rail-item { min-height: 40px; }
+  .proj-focus-quiet { display: inline-flex; align-items: center; min-height: 40px; }
+  .proj-focus-exit { min-width: 40px; justify-content: center; }
+  .proj-fmt-btn { position: relative; }
+  .proj-fmt-btn::after { content: ""; position: absolute; inset: -8px -6px; }
+  .proj-fmt-mark { height: 40px; }
+  .proj-fmt-block { min-height: 40px; }
+  .sr-segbtn, .sr-wpm { min-height: 36px; }
+  /* Safari zooms the page into a field whose text is under 16px when it is tapped. */
+  .proj-rich-wrap, .proj-focus-notes .proj-rich-wrap, .proj-focus.is-typing .proj-focus-notes .proj-rich-wrap { font-size: 16px; }
+}
