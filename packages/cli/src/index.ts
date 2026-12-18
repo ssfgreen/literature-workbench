@@ -304,12 +304,14 @@ Commands:
   db verify-candidate-links               Verify data/candidate_links.json matches Turso candidate_links and paper_keywords
   db job start <id> [--run-url URL] [--create [--type T] [--payload JSON]] | progress <id> "text" | finish <id> [--result-file F] | fail <id> [--error "text"] | show <id>
                                           Report a worker run on its row of the jobs table (the viewer shows it)
-  reading-list list [--project <tag>]     List the reading list in Turso (optionally filtered by project tag)
-  reading-list add <id...> [--project t1,t2] [--note "..."] [--status to_read|reading|done]
+  reading-list list [--project <tag>] [--depth <depth>]
+                                          List the reading list in Turso (optionally filtered by project tag or depth)
+  reading-list add <id...> [--project t1,t2] [--note "..."] [--status to_read|reading|done] [--depth <depth>]
                                           Add paper(s) to the Turso reading list (merges project tags if already present)
+  reading-list depth <depth|none> <id...> Set how deeply to read entries: full_read, structured_skim or abstract
   reading-list tag <id...> [--project t1,t2] [--remove t1,t2]
                                           Add or remove project tags on reading list entries
-  reading-list import <file.json> [--project tag] [--update-notes] [--reorder] [--sync-project tag] [--dry-run]
+  reading-list import <file.json> [--project tag] [--update-notes] [--update-depth] [--reorder] [--sync-project tag] [--dry-run]
                                           Batch-add/tag/prioritise reading list entries from a JSON manifest
   reading-list pending [--out file.json]  Reading list manifests under research/ that are new or changed since last applied
   reading-list mark-synced <file.json...> Record manifests as applied (research/.reading-list-sync.json)

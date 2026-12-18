@@ -12,6 +12,10 @@ import {
   type ReadingList,
   type ReadingListItem,
   type ReadingStatus,
+  READING_DEPTHS,
+  READING_DEPTH_HINTS,
+  READING_DEPTH_LABELS,
+  type ReadingDepth,
 } from "../utils/readingListStore";
 import { VenueCell } from "./VenueTier";
 import { FilterLayout, FilterSection, FilterToggle, SearchBox, useFilterSidebar } from "./FilterSidebar";
@@ -291,7 +295,7 @@ export const ReadingListNotice: React.FC<{ list: ReadingList }> = ({ list }) => 
   );
 };
 
-type SortKey = "manual" | "P" | "relevance" | "added" | "year" | "ancestors" | "descendants" | "global" | "venue" | "status" | "project";
+type SortKey = "manual" | "P" | "relevance" | "added" | "year" | "ancestors" | "descendants" | "global" | "venue" | "status" | "depth" | "project";
 
 const SORTS: Array<{ key: SortKey; label: string; title: string }> = [
   { key: "manual", label: "Manual order", title: "Your own order: use the arrows to rearrange" },
@@ -300,6 +304,14 @@ const SORTS: Array<{ key: SortKey; label: string; title: string }> = [
 ];
 
 const STATUS_RANK: Record<ReadingStatus, number> = { reading: 0, to_read: 1, done: 2 };
+/** Deepest first; entries with no depth set come last. */
+const DEPTH_RANK: Record<ReadingDepth | "none", number> = { full_read: 0, structured_skim: 1, abstract: 2, none: 3 };
+const DEPTH_COLOURS: Record<ReadingDepth | "none", { background: string; color: string; borderColor: string }> = {
+  full_read: { background: "#eef2ff", color: "#3730a3", borderColor: "#a5b4fc" },
+  structured_skim: { background: "#f0f9ff", color: "#075985", borderColor: "#7dd3fc" },
+  abstract: { background: "var(--panel)", color: "var(--ink-muted)", borderColor: "var(--border)" },
+  none: { background: "var(--panel)", color: "var(--ink-faint)", borderColor: "var(--border)" },
+};
 const STATUS_COLOURS: Record<ReadingStatus, { background: string; color: string; borderColor: string }> = {
   to_read: { background: "var(--panel)", color: "var(--ink-muted)", borderColor: "var(--border)" },
   reading: { background: "#fffbeb", color: "#92400e", borderColor: "#fcd34d" },
@@ -325,6 +337,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   const [sortBy, setSortBy] = useState<SortKey>("manual");
   const [filters, setFilters] = useUnifiedFilters();
   const [statuses, setStatuses] = useState<ReadingStatus[]>([]);
+  const [depths, setDepths] = useState<Array<ReadingDepth | "none">>([]);
   const [projectFilter, setProjectFilter] = useState<string>("__all__");
   const [query, setQuery] = useState("");
   const [editingNote, setEditingNote] = useState<string | null>(null);
@@ -344,13 +357,19 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     for (const it of list.items) c[it.status]++;
     return c;
   }, [list.items]);
+  const depthCounts = useMemo(() => {
+    const c: Record<ReadingDepth | "none", number> = { full_read: 0, structured_skim: 0, abstract: 0, none: 0 };
+    for (const it of list.items) c[it.depth ?? "none"]++;
+    return c;
+  }, [list.items]);
   const listNodes = useMemo(() => list.items.map((it) => nodes.get(it.item_id)).filter((n): n is PaperNode => !!n), [list.items, nodes]);
   const sidebar = useFilterSidebar();
   const unified = useUnifiedCount("reading", filters, setFilters);
-  const activeFilterCount = unified.count + statuses.length + (projectFilter !== "__all__" ? 1 : 0);
+  const activeFilterCount = unified.count + statuses.length + depths.length + (projectFilter !== "__all__" ? 1 : 0);
   const clearFilters = () => {
     unified.clear();
     setStatuses([]);
+    setDepths([]);
     setProjectFilter("__all__");
   };
 
@@ -373,6 +392,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     const q = query.trim().toLowerCase();
     const visible = list.items.filter((it) => {
       if (statuses.length > 0 && !statuses.includes(it.status)) return false;
+      if (depths.length > 0 && !depths.includes(it.depth ?? "none")) return false;
       const node = nodes.get(it.item_id);
       if (!matchesUnifiedFilters(node, filters, { view: "reading", readingListIds: list.ids })) return false;
       if (q && !(node ? searchTextOf(node) : it.item_id.toLowerCase()).includes(q) && !(it.note ?? "").toLowerCase().includes(q)) return false;
@@ -398,6 +418,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
       if (sortBy === "descendants") return (libLinks.get(b.item_id)?.descendants.length ?? 0) - (libLinks.get(a.item_id)?.descendants.length ?? 0);
       if (sortBy === "global") return num(pb?.citation_count) - num(pa?.citation_count);
       if (sortBy === "status") return STATUS_RANK[a.status] - STATUS_RANK[b.status];
+      if (sortBy === "depth") return DEPTH_RANK[a.depth ?? "none"] - DEPTH_RANK[b.depth ?? "none"];
       if (sortBy === "project") {
         const pja = [...a.projects].sort().join(", ").toLowerCase();
         const pjb = [...b.projects].sort().join(", ").toLowerCase();
@@ -411,7 +432,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     };
     // Ties keep the manual order (the list arrives in it, and the sort is stable).
     return [...visible].sort(compare);
-  }, [list.items, list.ids, nodes, libLinks, sortBy, statuses, projectFilter, filters, query]);
+  }, [list.items, list.ids, nodes, libLinks, sortBy, statuses, depths, projectFilter, filters, query]);
 
   // Catalogue search matches for the "+ Add paper" bar (stage >= 3)
   const catalogueMatches = useMemo(() => {
@@ -714,6 +735,21 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                     ))}
                   </div>
                 </FilterSection>
+                <FilterSection id="reading-depth" title="Depth" count={depths.length}>
+                  <div className="pill-group">
+                    {([...READING_DEPTHS, "none"] as Array<ReadingDepth | "none">).map((d) => (
+                      <button
+                        key={d}
+                        className={`pill ${depths.includes(d) ? "active" : ""}`}
+                        aria-pressed={depths.includes(d)}
+                        title={d === "none" ? "No depth set yet" : READING_DEPTH_HINTS[d]}
+                        onClick={() => setDepths(depths.includes(d) ? depths.filter((x) => x !== d) : [...depths, d])}
+                      >
+                        {d === "none" ? "Not set" : READING_DEPTH_LABELS[d]} {depthCounts[d]}
+                      </button>
+                    ))}
+                  </div>
+                </FilterSection>
               </>
             }
           />
@@ -783,6 +819,13 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                   onClick={() => setSortBy("status")}
                 >
                   Status {sortBy === "status" ? "▾" : ""}
+                </th>
+                <th
+                  style={{ cursor: "pointer", whiteSpace: "nowrap" }}
+                  title="How deeply to read it: full read, structured skim or abstract. Click to sort, deepest first."
+                  onClick={() => setSortBy("depth")}
+                >
+                  Depth {sortBy === "depth" ? "▾" : ""}
                 </th>
                 <th>Actions</th>
               </tr>
@@ -927,6 +970,23 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                         {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((s) => (
                           <option key={s} value={s}>
                             {READING_STATUS_LABELS[s]}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td data-row-static>
+                      <select
+                        className="reading-status"
+                        style={DEPTH_COLOURS[it.depth ?? "none"]}
+                        value={it.depth ?? ""}
+                        onChange={(e) => list.setDepth(it.item_id, (e.target.value || null) as ReadingDepth | null)}
+                        aria-label="Read depth"
+                        title={it.depth ? READING_DEPTH_HINTS[it.depth] : "How deeply to read it"}
+                      >
+                        <option value="">–</option>
+                        {READING_DEPTHS.map((d) => (
+                          <option key={d} value={d}>
+                            {READING_DEPTH_LABELS[d]}
                           </option>
                         ))}
                       </select>

@@ -80,7 +80,9 @@ CREATE TABLE IF NOT EXISTS reading_list (
   position REAL NOT NULL,        -- manual order; lower comes first
   status TEXT NOT NULL DEFAULT 'to_read' CHECK (status IN ('to_read','reading','done')),
   note TEXT,
-  projects TEXT NOT NULL DEFAULT '[]' -- JSON array of project tags, e.g. ["reading","core"]
+  projects TEXT NOT NULL DEFAULT '[]', -- JSON array of project tags, e.g. ["reading","core"]
+  -- How deeply the owner means to read it (the plan; papers.read_depth records what was read).
+  depth TEXT CHECK (depth IS NULL OR depth IN ('full_read','structured_skim','abstract'))
 );
 -- The owner's current thesis idea (Markdown), one row per saved version; the highest version is the
 -- current text. The viewer's Thesis idea tab writes it (/api/thesis-idea, which also seeds version 1),
