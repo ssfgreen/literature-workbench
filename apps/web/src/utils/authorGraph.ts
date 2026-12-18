@@ -12,6 +12,8 @@ export interface AuthorStat {
   papers: number;
   /** Paper pairs in which another author's paper cites a paper of this author (this author not on the citing paper). */
   cited: number;
+  /** Like cited, but each citation is shared out among the cited paper's authors (1/n each). */
+  citedSplit: number;
   /** Sum of the global (OpenAlex or Semantic Scholar) citation counts of this author's works in scope. */
   globalCited: number;
   /** Paper pairs in which a paper of this author cites a paper they are not on. */
@@ -124,6 +126,7 @@ export function authorStats(works: PaperNode[], edges: GraphEdge[], index: Autho
           ambiguous: ident?.ambiguous ?? false,
           papers: 0,
           cited: 0,
+          citedSplit: 0,
           globalCited: 0,
           citing: 0,
           selfCited: 0,
@@ -175,7 +178,10 @@ export function authorStats(works: PaperNode[], edges: GraphEdge[], index: Autho
       const s = stats.get(b);
       if (!s) continue;
       if (P.includes(b)) s.selfCited++;
-      else s.cited++;
+      else {
+        s.cited++;
+        s.citedSplit += 1 / Q.length;
+      }
     }
     for (const a of P) {
       if (Q.includes(a)) continue;
@@ -185,6 +191,28 @@ export function authorStats(works: PaperNode[], edges: GraphEdge[], index: Autho
   }
   return stats;
 }
+
+/** How a citation is credited to the cited paper's authors: one full citation each, or shared out among them. */
+export type AuthorCredit = "full" | "split";
+
+const creditCache = new WeakMap<Map<string, AuthorStat>, Map<string, AuthorStat>>();
+
+/**
+ * The stats with cited set by the credit choice. With split credit, cited becomes citedSplit, so the
+ * ranking, the table, node sizes and the finder all follow it. Cached per stats map.
+ */
+export function withCredit(stats: Map<string, AuthorStat>, credit: AuthorCredit): Map<string, AuthorStat> {
+  if (credit === "full") return stats;
+  const hit = creditCache.get(stats);
+  if (hit) return hit;
+  const out = new Map<string, AuthorStat>();
+  for (const [id, s] of stats) out.set(id, { ...s, cited: s.citedSplit });
+  creditCache.set(stats, out);
+  return out;
+}
+
+/** A citation count for display: whole numbers as they are, split credit to one decimal place. */
+export const fmtCited = (n: number): string => n.toLocaleString("en-GB", { maximumFractionDigits: 1 });
 
 const byCitedThenId = (a: AuthorStat, b: AuthorStat) => b.cited - a.cited || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 

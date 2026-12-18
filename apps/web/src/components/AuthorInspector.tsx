@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { DISCIPLINE_COLORS, stageOf, type GraphEdge, type PaperNode } from "../types";
 import type { AuthorIdentity, AuthorIndex } from "../utils/authorIdentity";
-import { CANDIDATE_AUTHOR_CUT, authorDetail, pairsBetween, type AuthorStat, type Ranked } from "../utils/authorGraph";
+import { CANDIDATE_AUTHOR_CUT, authorDetail, fmtCited, pairsBetween, type AuthorStat, type Ranked } from "../utils/authorGraph";
 import { graphIndexOf } from "../utils/graphIndex";
 
 interface Props {
@@ -139,7 +139,7 @@ const AuthorInspectorImpl: React.FC<Props> = ({
         ))}
       </ul>
     );
-  const times = (n: number) => `${fmt(n)} ${n === 1 ? "time" : "times"}`;
+  const times = (n: number) => `${fmtCited(n)} ${n === 1 ? "time" : "times"}`;
 
   return (
     <aside className="inspector" aria-label="Author">
