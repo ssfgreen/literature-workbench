@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ReadingListSyncButton } from "./ReadingListSync";
-import { FindItButtons, OpenInZoteroLink } from "./FindItLinks";
+import { FindItButtons, OpenInZoteroLink, sourceRank } from "./FindItLinks";
 import { ColumnLabel } from "./ColumnLabel";
 import { RelevanceBar } from "./RelevanceBadge";
 import { RelevanceAgentHeader, ScoreStrip } from "./AgentScore";
@@ -296,7 +296,7 @@ export const ReadingListNotice: React.FC<{ list: ReadingList }> = ({ list }) => 
   );
 };
 
-type SortKey = "manual" | "P" | "relevance" | "added" | "year" | "ancestors" | "descendants" | "global" | "venue" | "status" | "depth" | "project";
+type SortKey = "manual" | "P" | "relevance" | "added" | "year" | "ancestors" | "descendants" | "global" | "venue" | "status" | "depth" | "project" | "source";
 
 const SORTS: Array<{ key: SortKey; label: string; title: string }> = [
   { key: "manual", label: "Manual order", title: "Your own order: use the arrows to rearrange" },
@@ -417,6 +417,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
       if (sortBy === "global") return num(pb?.citation_count) - num(pa?.citation_count);
       if (sortBy === "status") return STATUS_RANK[a.status] - STATUS_RANK[b.status];
       if (sortBy === "depth") return DEPTH_RANK[a.depth ?? "none"] - DEPTH_RANK[b.depth ?? "none"];
+      if (sortBy === "source") return sourceRank(pa) - sourceRank(pb);
       if (sortBy === "project") {
         const pja = [...a.projects].sort().join(", ").toLowerCase();
         const pjb = [...b.projects].sort().join(", ").toLowerCase();
@@ -813,7 +814,13 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                 >
                   <ColumnLabel label="Lib-Descendants" /> {sortBy === "descendants" ? "▾" : ""}
                 </th>
-                <th title="Links to find this work when it is not in Zotero yet">Source</th>
+                <th
+                  style={{ cursor: "pointer", whiteSpace: "nowrap" }}
+                  title="Links to find this work when it is not in Zotero yet. Click to sort, missing links first."
+                  onClick={() => setSortBy("source")}
+                >
+                  Source {sortBy === "source" ? "▾" : ""}
+                </th>
                 <th className="col-kw">Keywords</th>
                 <th
                   style={{ cursor: "pointer", whiteSpace: "nowrap" }}

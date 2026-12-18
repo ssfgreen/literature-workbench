@@ -13,7 +13,7 @@ import {
 import type { ScreeningSync } from "../App";
 import { FilterLayout, FilterSection, FilterToggle, SearchBox, useFilterSidebar } from "./FilterSidebar";
 import { ColumnLabel, hasColumnIcon } from "./ColumnLabel";
-import { ZoteroOrFindIt } from "./FindItLinks";
+import { ZoteroOrFindIt, sourceRank } from "./FindItLinks";
 import { RELEVANCE_PART_COLORS, RELEVANCE_PART_ORDER, RelevanceBar, RelevanceLegend } from "./RelevanceBadge";
 import { RelevanceAgentHeader, ScoreCard, ScoreStrip, useScreeningScores } from "./AgentScore";
 import { UnifiedFilterSections, useUnifiedCount } from "./UnifiedFilters";
@@ -62,12 +62,12 @@ import { HighlightableAbstract } from "./HighlightableAbstract";
 import { addedOf, shortAddedLabel } from "../utils/addedDate";
 import { WorkBadges } from "./WorkBadges";
 
-type SortKey = "score" | "venue" | "citations" | "ancestors" | "descendants" | "year" | "added";
+type SortKey = "score" | "venue" | "citations" | "ancestors" | "descendants" | "year" | "added" | "source";
 type AnySortKey = SortKey | AgentKey;
 type Scope = "held" | "prescreen" | "you";
 
 const STORE_KEY = "lit.screening.agentFilters";
-const SORT_KEYS = new Set<string>(["score", "venue", "citations", "ancestors", "descendants", "year", "added"]);
+const SORT_KEYS = new Set<string>(["score", "venue", "citations", "ancestors", "descendants", "year", "added", "source"]);
 
 /** The sort is kept here; the filters moved to the shared filter store (which reads the old filters once). */
 function loadSort(): AnySortKey {
@@ -129,6 +129,8 @@ const SORT_VALUE: Record<Exclude<SortKey, "venue">, (n: PaperNode) => number> = 
   descendants: (n) => n.candidate?.cited_by_included.length ?? 0,
   year: (n) => n.year ?? 0,
   added: (n) => addedOf(n)?.time ?? -1,
+  // Missing links first: the sort is descending, so negate the rank.
+  source: (n) => -sourceRank(n),
 };
 
 export const ScreeningTable: React.FC<Props> = ({
@@ -218,7 +220,8 @@ export const ScreeningTable: React.FC<Props> = ({
         return true;
       })
       .sort((a, b) => {
-        if (zoteroFirst) {
+        // Sorting by Source asks for the missing links first, so the Zotero-first pill gives way to it.
+        if (zoteroFirst && sortKey !== "source") {
           const za = a.zotero_item_key ? 1 : 0;
           const zb = b.zotero_item_key ? 1 : 0;
           if (za !== zb) return zb - za;
@@ -497,7 +500,7 @@ export const ScreeningTable: React.FC<Props> = ({
             {header("citations", "Cites", "Global citation count (OpenAlex).")}
             {header("ancestors", "Lib-Ancestors", "Included library works this candidate cites.")}
             {header("descendants", "Lib-Descendants", "Included library works that cite this candidate.")}
-            <th title="Open this work in Zotero, or find it if it is not in your library yet">Source</th>
+            {header("source", "Source", "Open this work in Zotero, or find it if it is not in your library yet. Missing links first.", "left")}
             <th className="col-kw">Keywords</th>
             <th style={{ width: 150 }}>Actions</th>
           </tr>

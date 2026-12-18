@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { formatSearchableRef, googleSearchUrl, type MissingAbstractRecord } from "../types";
 import { buildLibraryDiscoveryUrl } from "../utils/viewerConfig";
 import { useViewerConfig } from "../utils/useViewerConfig";
-import { OpenInZoteroLink } from "./FindItLinks";
+import { OpenInZoteroLink, sourceRank } from "./FindItLinks";
 import { CheckIcon, CopyIcon, DiscoverEdIcon, DoiIcon, GoogleIcon } from "./ActionIcons";
 import { RelevanceBar } from "./RelevanceBadge";
 import { zoteroStateOfMissing, type ZoteroJob } from "../utils/zoteroJobs";
@@ -12,7 +12,7 @@ import { compareByAgentKey } from "../utils/agentScore";
 import { ColumnLabel, hasColumnIcon } from "./ColumnLabel";
 import { VenueCell } from "./VenueTier";
 
-type SortKey = "priority" | "venue" | "year" | "citations" | "ancestors" | "descendants" | "P";
+type SortKey = "priority" | "venue" | "year" | "citations" | "ancestors" | "descendants" | "source" | "P";
 
 interface Props {
   records: MissingAbstractRecord[];
@@ -55,6 +55,7 @@ export const MissingAbstractList: React.FC<Props> = ({ records, sortBy, onSortCh
       if (sortBy === "ancestors") return (b.cites_included ?? 0) - (a.cites_included ?? 0) || scoreOf(b) - scoreOf(a);
       if (sortBy === "descendants") return (b.cited_by_included ?? 0) - (a.cited_by_included ?? 0) || scoreOf(b) - scoreOf(a);
       if (sortBy === "year") return (b.year ?? 0) - (a.year ?? 0) || scoreOf(b) - scoreOf(a);
+      if (sortBy === "source") return sourceRank(a) - sourceRank(b) || scoreOf(b) - scoreOf(a);
       if (sortBy === "venue") {
         const va = (a.venue ?? "").trim().toLowerCase();
         const vb = (b.venue ?? "").trim().toLowerCase();
@@ -137,7 +138,7 @@ export const MissingAbstractList: React.FC<Props> = ({ records, sortBy, onSortCh
             {header("citations", "Cites", "Global citation count.")}
             {header("ancestors", "Lib-Ancestors", "Included library works this record cites.")}
             {header("descendants", "Lib-Descendants", "Included library works that cite this record.")}
-            <th title="Whether the record has been found in your Zotero library, or links to find it">Source</th>
+            {header("source", "Source", "Whether the record has been found in your Zotero library, or links to find it. Missing links first.", "left")}
             <th className="col-kw">Keywords</th>
             <th>Actions</th>
           </tr>

@@ -20,7 +20,7 @@ import type { ZoteroJobsState } from "../utils/zoteroJobs";
 import { triggerZoteroResync } from "../utils/zoteroResync";
 import { CheckIcon, CopyIcon, GraphIcon, PageIcon, RefreshIcon } from "./ActionIcons";
 import { ColumnLabel, hasColumnIcon } from "./ColumnLabel";
-import { ZoteroOrFindIt } from "./FindItLinks";
+import { ZoteroOrFindIt, sourceRank } from "./FindItLinks";
 import type { ZoteroSyncPatch } from "./PaperInspector";
 import { projectTagStyle, ReadingListButton } from "./ReadingListTable";
 import { RELEVANCE_PART_COLORS, RELEVANCE_PART_ORDER, RelevanceBar, RelevanceLegend } from "./RelevanceBadge";
@@ -48,7 +48,7 @@ interface Props {
   onResynced?: () => void;
 }
 
-type SortKey = "score" | "venue" | "year" | "citations" | "ancestors" | "descendants" | "P";
+type SortKey = "score" | "venue" | "year" | "citations" | "ancestors" | "descendants" | "source" | "P";
 
 export const LibraryTable: React.FC<Props> = ({
   nodes,
@@ -157,6 +157,7 @@ export const LibraryTable: React.FC<Props> = ({
         if (sortKey === "citations") return (b.citation_count ?? -1) - (a.citation_count ?? -1) || scoreOf(b) - scoreOf(a);
         if (sortKey === "ancestors") return ancOf(b) - ancOf(a) || scoreOf(b) - scoreOf(a);
         if (sortKey === "descendants") return descOf(b) - descOf(a) || scoreOf(b) - scoreOf(a);
+        if (sortKey === "source") return sourceRank(a) - sourceRank(b) || scoreOf(b) - scoreOf(a);
         return scoreOf(b) - scoreOf(a) || descOf(b) - descOf(a);
       });
   }, [nodes, libLinks, sortKey]);
@@ -244,7 +245,7 @@ export const LibraryTable: React.FC<Props> = ({
             {header("citations", "Cites", "Global citation count (OpenAlex).")}
             {header("ancestors", "Lib-Ancestors", "Included library works this work cites.")}
             {header("descendants", "Lib-Descendants", "Included library works that cite this work.")}
-            <th title="Open this work in Zotero, or find it if it is not in your library yet">Source</th>
+            {header("source", "Source", "Open this work in Zotero, or find it if it is not in your library yet. Missing links first.", "left")}
             <th className="col-kw">Keywords</th>
             <th>Actions</th>
           </tr>
