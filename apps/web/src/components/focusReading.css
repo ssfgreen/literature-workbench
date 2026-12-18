@@ -287,3 +287,24 @@
   .fr-dot:hover { transform: none; }
   .fr-hl.fr-flash { animation: none; outline: 2px solid var(--fr); outline-offset: 1px; }
 }
+
+/* The page being read: quiet, at the top right of the toolbar, which stays in view while the text scrolls. */
+.fr-pageno {
+  position: absolute;
+  top: 12px;
+  right: 0;
+  font-size: 11px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* The owner's highlighted abstract, read first; the full text carries on below it. */
+.fr-abstract {
+  margin: 0 0 8px var(--fr-gutter);
+  max-width: 68ch;
+}
+.fr-abstract-head {
+  font-size: 1.05em;
+  margin: 12px 0 6px;
+}

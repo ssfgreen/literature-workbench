@@ -9,17 +9,17 @@ import { createPortal } from "react-dom";
 import { FOCUS_COLOURS, type FocusColour } from "@lit-workbench/core/focusReading";
 import type { PaperNode } from "../types";
 import { COLOUR_BY_CLASS } from "../utils/highlights";
+import { paletteOf } from "../utils/abstractHighlights";
+import { HighlightHead, HighlightableAbstract } from "./HighlightableAbstract";
 import { cutRuns, parseReaderBlocksCached, type Block, type FocusHighlight, type Piece, type Run } from "../utils/readerBlocks";
 import { loadFocusPrefs, saveFocusPrefs, useFocusPaper, type FocusHighlightSet, type FocusIndexRow, type FocusPrefs, type FocusText } from "../utils/focusReadingStore";
 import "./focusReading.css";
 
 /** The four colours the agent may use, with the abstract palette's labels. */
-export const FOCUS_LABELS: Record<FocusColour, { label: string; meaning: string }> = {
-  purple: { label: "Heading", meaning: "Section heading" },
-  yellow: { label: "Claim", meaning: "Important claim by the authors" },
-  orange: { label: "Definition", meaning: "Definition of a term or measure" },
-  blue: { label: "Citation", meaning: "Citation to other work" },
-};
+/** Names and meanings come from the abstract palette, so a colour reads the same everywhere. */
+export const FOCUS_LABELS: Record<FocusColour, { label: string; meaning: string }> = Object.fromEntries(
+  (["purple", "yellow", "orange", "blue"] as FocusColour[]).map((c) => [c, { label: paletteOf(c).label, meaning: paletteOf(c).meaning }])
+) as Record<FocusColour, { label: string; meaning: string }>;
 
 const hexOf = (c: FocusColour): string => COLOUR_BY_CLASS.get(c)?.hex ?? "#aaaaaa";
 const colourVar = (c: FocusColour) => ({ ["--fr" as string]: hexOf(c) }) as React.CSSProperties;
@@ -118,7 +118,7 @@ const BlockView = React.memo(function BlockView({ block, hls, marker }: { block:
   switch (block.kind) {
     case "page":
       return (
-        <div className="fr-page" role="separator" aria-label={`Page ${block.page}`}>
+        <div className="fr-page" role="separator" aria-label={`Page ${block.page}`} data-page={block.page}>
           <span>p. {block.page}</span>
         </div>
       );
@@ -273,7 +273,7 @@ function FocusPopover({ h, anchor, sheet, model, onClose }: { h: FocusHighlight;
       window.removeEventListener("resize", follow);
     };
   }, [place, sheet]);
-  const { label, meaning } = FOCUS_LABELS[h.colour];
+  const { label } = FOCUS_LABELS[h.colour];
   return createPortal(
     <div
       ref={ref}
@@ -283,16 +283,14 @@ function FocusPopover({ h, anchor, sheet, model, onClose }: { h: FocusHighlight;
       aria-label={sheet ? `${label}: why this passage` : undefined}
       style={sheet ? undefined : pos ? { top: pos.top, left: pos.left } : { top: -9999, left: -9999 }}
     >
-      <div className="fr-pop-head">
-        <span className="fr-swatch" style={colourVar(h.colour)} aria-hidden="true" />
-        <strong title={meaning}>{label}</strong>
+      <HighlightHead p={paletteOf(h.colour)}>
         {h.page !== null && <span className="fr-pop-page">p. {h.page}</span>}
         {sheet && (
           <button type="button" className="proj-focus-quiet fr-pop-close" onClick={onClose}>
             Close
           </button>
         )}
-      </div>
+      </HighlightHead>
       {h.why && <p className="fr-pop-why">{h.why}</p>}
       <p className="fr-pop-prov">
         Picked by {model ?? "an AI model"}. Agent draft, not your highlight.
@@ -310,9 +308,26 @@ interface ReaderProps {
   text: FocusText;
   set: FocusHighlightSet | null;
   keysPaused?: boolean;
+  /** The owner's highlighted abstract, shown before the text as its opening. */
+  abstract?: React.ReactNode;
 }
 
-function Reader({ text, set, keysPaused }: ReaderProps) {
+/** The text of a heading line without Markdown marks or a section number, for matching "Abstract". */
+const headingWords = (line: string) => line.replace(/[#*_`]/g, "").replace(/^\s*\d+(\.\d+)*\.?\s*/, "").trim();
+
+/**
+ * With the abstract shown above the text, leave out the text's own Abstract section (from a heading
+ * that reads "Abstract" to the next heading) so it is not read twice. Page markers in it are kept.
+ */
+export function withoutAbstract(blocks: Block[], body: string): Block[] {
+  const from = blocks.findIndex((b) => b.kind === "heading" && /^abstract\b/i.test(headingWords(body.slice(b.start, b.end))));
+  if (from < 0) return blocks;
+  let to = from + 1;
+  while (to < blocks.length && blocks[to].kind !== "heading") to++;
+  return [...blocks.slice(0, from), ...blocks.slice(from + 1, to).filter((b) => b.kind === "page"), ...blocks.slice(to)];
+}
+
+function Reader({ text, set, keysPaused, abstract }: ReaderProps) {
   const [prefs, setPrefsState] = useState<FocusPrefs>(loadFocusPrefs);
   const setPrefs = useCallback((f: (p: FocusPrefs) => FocusPrefs) => {
     setPrefsState((p) => {
@@ -330,7 +345,11 @@ function Reader({ text, set, keysPaused }: ReaderProps) {
     for (const h of items) m.set(h.colour, (m.get(h.colour) ?? 0) + 1);
     return m;
   }, [items]);
-  const blocks = useMemo(() => parseReaderBlocksCached(text.sha256, text.body), [text.sha256, text.body]);
+  const hasAbstract = !!abstract;
+  const blocks = useMemo(() => {
+    const all = parseReaderBlocksCached(text.sha256, text.body);
+    return hasAbstract ? withoutAbstract(all, text.body) : all;
+  }, [text.sha256, text.body, hasAbstract]);
   // Each block gets the visible highlights that touch it; a block with none keeps one shared empty
   // array, so changing the filter re-renders only the blocks it affects.
   const perBlock = useMemo(() => {
@@ -351,6 +370,36 @@ function Reader({ text, set, keysPaused }: ReaderProps) {
 
   const coarse = useMedia(COARSE);
   const body = useRef<HTMLDivElement>(null);
+
+  // The page being read, shown quietly at the top right: the last page marker above the top of the view.
+  const lastPage = useMemo(() => blocks.reduce((n, b) => (b.kind === "page" ? Math.max(n, b.page) : n), 0), [blocks]);
+  const [page, setPage] = useState<number | null>(null);
+  useEffect(() => {
+    const root = body.current;
+    if (!root || !lastPage) return;
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const top = root.getBoundingClientRect().top;
+        const limit = Math.max(top, 0) + 80;
+        let current: number | null = null;
+        for (const el of root.querySelectorAll<HTMLElement>(".fr-page[data-page]")) {
+          if (el.getBoundingClientRect().top > limit) break;
+          current = Number(el.dataset.page);
+        }
+        setPage(current ?? Number(root.querySelector<HTMLElement>(".fr-page[data-page]")?.dataset.page ?? 1));
+      });
+    };
+    update();
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+    };
+  }, [lastPage, blocks]);
   const col = useRef<HTMLDivElement>(null);
   const [rows, setRows] = useState<DotRow[]>([]);
   const [pop, setPop] = useState<Pop | null>(null);
@@ -512,6 +561,11 @@ function Reader({ text, set, keysPaused }: ReaderProps) {
   return (
     <div className={`fr-reader ${dimmed ? "fr-dimmed" : ""}`} {...handlers}>
       <div className="fr-toolbar" role="toolbar" aria-label="Focus reading">
+        {lastPage > 0 && page !== null && (
+          <span className="fr-pageno" aria-live="off" title="The page you are reading">
+            p. {page} of {lastPage}
+          </span>
+        )}
         {has ? (
           <>
             <span
@@ -560,6 +614,12 @@ function Reader({ text, set, keysPaused }: ReaderProps) {
           <span className="fr-none">{set?.stale ? "No AI focus highlights for this version of the text yet" : "No AI focus highlights for this paper yet"}</span>
         )}
       </div>
+      {abstract && (
+        <section className="fr-abstract" aria-label="Abstract">
+          <h3 className="fr-abstract-head">Abstract</h3>
+          {abstract}
+        </section>
+      )}
       <div className="fr-body" ref={body}>
         <div className="fr-text" ref={col}>
           {blocks.map((b, i) => (
@@ -626,7 +686,7 @@ function nextBelow(visible: FocusHighlight[], col: HTMLElement | null): FocusHig
 // ---------------------------------------------------------------------------------------------
 
 /** The reader itself: toolbar, margin, text and pop-up, for one paper. */
-export const FocusReadingText: React.FC<{ paperId: string; keysPaused?: boolean }> = ({ paperId, keysPaused }) => {
+export const FocusReadingText: React.FC<{ paperId: string; keysPaused?: boolean; abstract?: React.ReactNode }> = ({ paperId, keysPaused, abstract }) => {
   const data = useFocusPaper(paperId);
   if (data.state === "error")
     return (
@@ -637,8 +697,14 @@ export const FocusReadingText: React.FC<{ paperId: string; keysPaused?: boolean 
         </button>
       </p>
     );
-  if (data.state !== "ok") return <p className="fr-status">{data.state === "loading" ? "Loading the full text…" : "No full text loaded for this work."}</p>;
-  return <Reader key={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} />;
+  if (data.state !== "ok")
+    return (
+      <>
+        {abstract}
+        <p className="fr-status">{data.state === "loading" ? "Loading the full text…" : "No full text loaded for this work."}</p>
+      </>
+    );
+  return <Reader key={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} abstract={abstract} />;
 };
 
 /** The four-dot glyph that marks agent highlights. */
@@ -691,7 +757,10 @@ export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | n
         )}
       </header>
       <main className="fr-page-main">
-        <FocusReadingText paperId={paperId} />
+        <FocusReadingText
+          paperId={paperId}
+          abstract={paper?.abstract ? <HighlightableAbstract paperId={paperId} text={paper.abstract} className="fr-abstract-text" /> : undefined}
+        />
       </main>
     </div>
   );

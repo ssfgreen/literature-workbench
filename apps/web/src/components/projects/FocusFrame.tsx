@@ -271,7 +271,11 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
             </button>
           )}
           {full && hasText && work.paperId ? (
-            <FocusReadingText paperId={work.paperId} keysPaused={keysPaused} />
+            <FocusReadingText
+              paperId={work.paperId}
+              keysPaused={keysPaused}
+              abstract={work.abstract ? <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" /> : undefined}
+            />
           ) : speed && work.abstract ? (
             <SpeedReader key={work.id} text={work.abstract} onExit={() => setSpeed(false)} keysPaused={keysPaused} />
           ) : (
