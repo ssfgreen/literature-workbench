@@ -5,6 +5,7 @@ import {
   WPM_PRESETS,
   WPM_STEP,
   clampWpm,
+  isAround,
   loadSpeedSettings,
   peripheryRange,
   saveSpeedSettings,
@@ -31,9 +32,18 @@ const LEAD_IN_MS = 400;
 
 const PERIPHERY: { value: Periphery; label: string; title: string }[] = [
   { value: "off", label: "Word only", title: "Show only the word" },
-  { value: "line", label: "Line", title: "Show the current line faintly" },
-  { value: "paragraph", label: "Paragraph", title: "Show the current paragraph faintly" },
+  { value: "line", label: "Line", title: "Show the current line faintly, below the word" },
+  { value: "paragraph", label: "Paragraph", title: "Show the current paragraph faintly, below the word" },
+  { value: "sentence-around", label: "Sentence around", title: "Show the sentence faintly round the word, moving so the word stays put" },
+  { value: "paragraph-around", label: "Paragraph around", title: "Show the paragraph faintly round the word, moving so the word stays put" },
 ];
+
+/** Words [a, b) as running text, hyphenated parts joined; `render` gives the current word its own markup. */
+function runningText(words: { text: string; joined?: boolean }[], a: number, b: number, render: (i: number) => React.ReactNode) {
+  const out: React.ReactNode[] = [];
+  for (let i = a; i < b; i++) out.push(<React.Fragment key={i}>{i > a && !words[i].joined ? " " : ""}{render(i)}</React.Fragment>);
+  return out;
+}
 
 function clock(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -132,6 +142,24 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
       box.scrollTop = Math.max(0, top - box.clientHeight / 3);
   }, [index, settings.periphery]);
 
+  // Around the word: move the text so the focus letter sits on the fixed point, whatever its place in the text.
+  const stage = useRef<HTMLDivElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
+  const focusEl = useRef<HTMLSpanElement>(null);
+  const around = isAround(settings.periphery);
+  useLayoutEffect(() => {
+    const st = stage.current;
+    const fl = flow.current;
+    const f = focusEl.current;
+    if (!around || !st || !fl || !f) return;
+    const s = st.getBoundingClientRect();
+    const box = fl.getBoundingClientRect();
+    const r = f.getBoundingClientRect();
+    const x = s.width / 2 - (r.left - box.left + r.width / 2);
+    const y = s.height / 2 - (r.top - box.top + r.height / 2);
+    fl.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }, [around, index, settings.periphery, words]);
+
   if (!words.length) return null;
   const w = words[Math.min(index, words.length - 1)];
   const [pre, focus, post] = splitAtFocus(w.text);
@@ -144,34 +172,47 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
   return (
     <section className="sr" aria-label="Speed reading">
       <div
-        className="sr-stage"
+        className={`sr-stage ${around ? `is-around is-${settings.periphery}` : ""}`}
+        ref={stage}
         onClick={toggle}
         title={playing ? "Pause (Space)" : "Play (Space)"}
       >
-        <div className="sr-word" aria-live="off">
-          <span className="sr-pre">{pre}</span>
-          <span className="sr-focus">{focus}</span>
-          <span className="sr-post">{post}</span>
-        </div>
+        {around ? (
+          <div className="sr-flow" ref={flow} aria-hidden="true">
+            {runningText(words, pa, pb, (i) =>
+              i === index ? (
+                <span className="sr-cur">
+                  {pre}
+                  <span className="sr-focus" ref={focusEl}>
+                    {focus}
+                  </span>
+                  {post}
+                </span>
+              ) : (
+                <span className={i < index ? "sr-read" : undefined}>{words[i].text}</span>
+              )
+            )}
+          </div>
+        ) : (
+          <div className="sr-word" aria-live="off">
+            <span className="sr-pre">{pre}</span>
+            <span className="sr-focus">{focus}</span>
+            <span className="sr-post">{post}</span>
+          </div>
+        )}
         {!playing && <span className="sr-paused">Paused</span>}
       </div>
-      <div className="sr-periph" ref={periph} aria-hidden="true" hidden={settings.periphery === "off"}>
-        {settings.periphery !== "off" &&
-          words.slice(pa, pb).map((o, k) => {
-            const at = pa + k;
-            return (
-              <React.Fragment key={at}>
-                {k > 0 ? " " : ""}
-                <span
-                  ref={at === index ? current : undefined}
-                  className={at === index ? "sr-here" : at < index ? "sr-read" : undefined}
-                  onClick={() => step(at)}
-                >
-                  {o.text}
-                </span>
-              </React.Fragment>
-            );
-          })}
+      <div className="sr-periph" ref={periph} aria-hidden="true" hidden={settings.periphery !== "line" && settings.periphery !== "paragraph"}>
+        {(settings.periphery === "line" || settings.periphery === "paragraph") &&
+          runningText(words, pa, pb, (at) => (
+            <span
+              ref={at === index ? current : undefined}
+              className={at === index ? "sr-here" : at < index ? "sr-read" : undefined}
+              onClick={() => step(at)}
+            >
+              {words[at].text}
+            </span>
+          ))}
       </div>
       <div
         className="sr-progress"
@@ -238,6 +279,7 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
         </div>
         <span className="sr-count">
           {index + 1} of {words.length} · {clock(timeLeft(words, index, settings.wpm))} left
+          {around && !playing ? " · Paused" : ""}
         </span>
         <button className="proj-focus-quiet sr-exit" onClick={onExit} title="Back to the abstract (s)">
           Show abstract

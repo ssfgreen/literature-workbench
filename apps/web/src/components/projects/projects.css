@@ -755,3 +755,23 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .sr-periph { max-height: 6.6em; }
   .proj-focus-speed { margin-top: -6px; margin-bottom: 12px; }
 }
+/* Around the word: the sentence or paragraph runs through the stage, moved so the focus letter stays on the marks. */
+.sr-stage.is-around { overflow: hidden; display: block; }
+.sr-stage.is-paragraph-around { height: clamp(220px, 40vh, 360px); }
+.sr-stage.is-around::before, .sr-stage.is-around::after { z-index: 1; }
+.sr-flow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  font-size: clamp(22px, 2.2vw, 28px);
+  line-height: 1.6;
+  color: var(--ink);
+  will-change: transform;
+}
+.is-sentence-around .sr-flow { width: max-content; white-space: nowrap; }
+.sr-flow > span:not(.sr-cur) { opacity: 0.28; }
+.sr-flow > span.sr-read { opacity: 0.2; }
+.sr-stage.is-around { -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+.sr-stage.is-around .sr-paused { display: none; }
+.sr-seg { flex-wrap: wrap; }

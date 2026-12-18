@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clampWpm, focusIndex, peripheryRange, sentenceBack, speedWords, splitAtFocus, timeLeft, wordDelay } from "../src/utils/speedRead.ts";
+import { clampWpm, splitHyphens, focusIndex, peripheryRange, sentenceBack, speedWords, splitAtFocus, timeLeft, wordDelay } from "../src/utils/speedRead.ts";
 
 test("the focus letter sits a little left of the middle, leading punctuation not counted", () => {
   assert.deepEqual(splitAtFocus("a"), ["", "a", ""]);
@@ -44,4 +44,29 @@ test("back a sentence goes to the start of this one, or the one before when alre
   assert.equal(sentenceBack(w, 6), 2);
   assert.equal(sentenceBack(w, 2), 0);
   assert.equal(sentenceBack(w, 5), 2);
+});
+
+test("hyphenated words split after the hyphen and keep their sentence", () => {
+  assert.deepEqual(splitHyphens("peer-reviewed"), ["peer-", "reviewed"]);
+  assert.deepEqual(splitHyphens("state-of-the-art"), ["state-", "of-", "the-", "art"]);
+  assert.deepEqual(splitHyphens("-5"), ["-5"]);
+  assert.deepEqual(splitHyphens("well-"), ["well-"]);
+  const w = speedWords("A peer-reviewed study. Next one.\nNew para");
+  assert.deepEqual(
+    w.map((x) => [x.text, x.sentence, !!x.joined]),
+    [
+      ["A", 0, false],
+      ["peer-", 0, false],
+      ["reviewed", 0, true],
+      ["study.", 0, false],
+      ["Next", 1, false],
+      ["one.", 1, false],
+      ["New", 2, false],
+      ["para", 2, false],
+    ]
+  );
+  // A hyphen part is not a clause end, so it does not wait longer.
+  assert.equal(wordDelay("peer-", 300), 200);
+  assert.deepEqual(peripheryRange(w, 5, "sentence-around"), [4, 6]);
+  assert.deepEqual(peripheryRange(w, 1, "paragraph-around"), [0, 6]);
 });

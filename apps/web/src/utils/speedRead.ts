@@ -7,9 +7,19 @@ export interface SpeedWord {
   para: number;
   /** Which line of its paragraph, from 0, for the "current line" periphery. */
   line: number;
+  /** Which sentence of the abstract, from 0. */
+  sentence: number;
+  /** The second part of a hyphenated word: no space before it when shown in a line. */
+  joined?: boolean;
 }
 
-export type Periphery = "off" | "line" | "paragraph";
+/**
+ * What shows round the word: nothing, the current line or paragraph faintly below it, or the sentence
+ * or paragraph in place round it (the text moves so the word stays put).
+ */
+export type Periphery = "off" | "line" | "paragraph" | "sentence-around" | "paragraph-around";
+export const PERIPHERIES: readonly Periphery[] = ["off", "line", "paragraph", "sentence-around", "paragraph-around"];
+export const isAround = (p: Periphery) => p === "sentence-around" || p === "paragraph-around";
 
 export interface SpeedSettings {
   wpm: number;
@@ -30,6 +40,13 @@ export function clampWpm(n: number): number {
   return Math.min(MAX_WPM, Math.max(MIN_WPM, Math.round(n)));
 }
 
+/** Splits a hyphenated word after each hyphen between letters: "peer-reviewed" is "peer-", "reviewed". */
+export function splitHyphens(word: string): string[] {
+  return word.split(/(?<=[\p{L}\p{N}]-)(?=[\p{L}\p{N}])/u);
+}
+
+const ENDS_SENTENCE = /[.!?]["'”’)\]]*$/;
+
 /** The abstract's words, by paragraph (a blank line, or a line break, starts a new one), and broken into lines. */
 export function speedWords(text: string, lineChars = LINE_CHARS): SpeedWord[] {
   const out: SpeedWord[] = [];
@@ -37,17 +54,24 @@ export function speedWords(text: string, lineChars = LINE_CHARS): SpeedWord[] {
     .split(/\n+/)
     .map((p) => p.trim())
     .filter(Boolean);
+  let sentence = 0;
   paras.forEach((p, para) => {
     let line = 0;
     let used = 0;
-    for (const w of p.split(/\s+/).filter(Boolean)) {
-      if (used > 0 && used + 1 + w.length > lineChars) {
-        line++;
-        used = 0;
-      }
-      used += (used > 0 ? 1 : 0) + w.length;
-      out.push({ text: w, para, line });
+    for (const whole of p.split(/\s+/).filter(Boolean)) {
+      splitHyphens(whole).forEach((w, k) => {
+        const gap = used > 0 && k === 0 ? 1 : 0;
+        if (used > 0 && used + gap + w.length > lineChars) {
+          line++;
+          used = 0;
+        }
+        used += (used > 0 ? gap : 0) + w.length;
+        out.push({ text: w, para, line, sentence, ...(k > 0 ? { joined: true } : {}) });
+      });
+      if (ENDS_SENTENCE.test(whole)) sentence++;
     }
+    // A paragraph always ends a sentence.
+    if (out.length && out[out.length - 1].sentence === sentence) sentence++;
   });
   return out;
 }
@@ -83,7 +107,7 @@ export function wordDelay(word: string, wpm: number): number {
   let f = 1;
   if (/[.!?]["'”’)\]]*$/.test(word)) f = 2.2;
   else if (/[;:]["'”’)\]]*$/.test(word)) f = 1.8;
-  else if (/[,)\u2014-]["'”’)\]]*$/.test(word)) f = 1.4;
+  else if (/[,)\u2013\u2014]["'”’)\]]*$/.test(word)) f = 1.4;
   const letters = word.replace(/[^\p{L}\p{N}]/gu, "").length;
   if (letters > 8) f += Math.min(0.6, (letters - 8) * 0.08);
   return Math.round(base * f);
@@ -100,7 +124,9 @@ export function timeLeft(words: SpeedWord[], from: number, wpm: number): number 
 export function peripheryRange(words: SpeedWord[], i: number, mode: Periphery): [number, number] {
   const w = words[i];
   if (!w || mode === "off") return [i, i];
-  const same = (o: SpeedWord) => o.para === w.para && (mode === "paragraph" || o.line === w.line);
+  const same = (o: SpeedWord) =>
+    o.para === w.para &&
+    (mode === "paragraph" || mode === "paragraph-around" || (mode === "sentence-around" ? o.sentence === w.sentence : o.line === w.line));
   let a = i;
   while (a > 0 && same(words[a - 1])) a--;
   let b = i + 1;
@@ -128,7 +154,7 @@ export function loadSpeedSettings(): SpeedSettings {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null;
     if (!raw) return { ...DEFAULT_SPEED };
     const v = JSON.parse(raw) as Partial<SpeedSettings>;
-    const periphery: Periphery = v.periphery === "line" || v.periphery === "paragraph" ? v.periphery : "off";
+    const periphery: Periphery = PERIPHERIES.includes(v.periphery as Periphery) ? (v.periphery as Periphery) : "off";
     return { wpm: clampWpm(Number(v.wpm)), periphery };
   } catch {
     return { ...DEFAULT_SPEED };
