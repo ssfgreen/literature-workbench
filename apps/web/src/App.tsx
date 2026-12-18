@@ -16,6 +16,8 @@ import {
   type UnifiedFilters,
 } from "./utils/unifiedFilters";
 import { AncestryGraph } from "./components/AncestryGraph";
+import { GraphFind } from "./components/GraphFind";
+import { findSuggestions, matchingAuthorIds, matchingWorkIds, worksOfAuthor, type FindSuggestion } from "./utils/graphFind";
 import { AuthorGraph } from "./components/AuthorGraph";
 import { AuthorInspector } from "./components/AuthorInspector";
 import { AuthorLegend, AuthorsBlock } from "./components/AuthorControls";
@@ -199,6 +201,13 @@ export const App: React.FC = () => {
   const [search, setSearch] = useState(initial.q);
   // The input updates at once; filtering and the graph follow the deferred value.
   const deferredSearch = useDeferredValue(search);
+  // On the graph the search finds rather than filters: every work stays in place and the matches light up.
+  const graphFind = tab === "graph";
+  // An author picked from the graph search's list: lights up exactly their works while the box shows their name.
+  const [findAuthor, setFindAuthor] = useState<{ id: string; name: string } | null>(null);
+  const findAuthorId = findAuthor && findAuthor.name === search ? findAuthor.id : null;
+  // A work or author picked from that list, to bring into view.
+  const [centreOn, setCentreOn] = useState<{ id: string; seq: number } | null>(null);
   // The shared filters: one set for every view.
   const [uf, setUf] = useUnifiedFilters();
   const ingestionFilter: IngestionFilter = uf.fullText;
@@ -844,7 +853,7 @@ export const App: React.FC = () => {
         if (prismaFilter === "unverified" && st !== "unverified_curated") return false;
       }
       if (!matchesUnifiedFilters(n, uf, { view: "graph", readingListIds: readingList.ids, skip })) return false;
-      if (q && !searchTextOf(n).includes(q)) return false;
+      if (q && !graphFind && !searchTextOf(n).includes(q)) return false;
       return true;
     });
   };
@@ -852,7 +861,7 @@ export const App: React.FC = () => {
   const preProxNodes = useMemo(
     () => applyFilters(stageNodes, ["proximity"]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [stageNodes, uf, readingList.ids, activeRunId, deferredSearch, selectedDepths, selectedVenues, prismaFilter, admittedOnly]
+    [stageNodes, uf, readingList.ids, activeRunId, deferredSearch, graphFind, selectedDepths, selectedVenues, prismaFilter, admittedOnly]
   );
   const minProx = uf.agent.minProximity;
   const filteredNodes = useMemo(
@@ -864,7 +873,11 @@ export const App: React.FC = () => {
   const authorsMode = graphView === "authors";
   // Authors mode shares the papers graph's size choice; proximity has no author meaning, so it sizes by in-library citations.
   const authorSizeBy: "local" | "global" = sizeBy === "global" ? "global" : "local";
-  const authorIndex = useMemo(() => (data && authorsMode ? authorIndexOf(data.nodes) : null), [data, authorsMode]);
+  // Built for the authors view, or once the graph search has something to look up; then kept.
+  const authorIndexWantedRef = useRef(false);
+  if (authorsMode || (graphFind && deferredSearch.trim().length >= 2)) authorIndexWantedRef.current = true;
+  const authorIndexWanted = authorIndexWantedRef.current;
+  const authorIndex = useMemo(() => (data && authorIndexWanted ? authorIndexOf(data.nodes) : null), [data, authorIndexWanted]);
   // A URL author id that no longer exists is resolved by name once, or dropped.
   useEffect(() => {
     if (!authorIndex) return;
@@ -878,8 +891,8 @@ export const App: React.FC = () => {
   }, [authorIndex]);
   const aTopEffective = aTop ?? defaultTop(isPhone);
   const authorStatsMap = useMemo(
-    () => (authorIndex && data ? authorStats(filteredNodes, data.edges, authorIndex) : null),
-    [authorIndex, filteredNodes, data]
+    () => (authorsMode && authorIndex && data ? authorStats(filteredNodes, data.edges, authorIndex) : null),
+    [authorsMode, authorIndex, filteredNodes, data]
   );
   const authorExtra = useMemo(() => [selectedAuthor, withAuthor].filter((x): x is string => !!x), [selectedAuthor, withAuthor]);
   const authorGraph = useMemo(
@@ -905,6 +918,49 @@ export const App: React.FC = () => {
       .slice(0, aTopEffective);
     return new Set(top.map((s) => s.id));
   }, [authorStatsMap, aPapers, aTopEffective]);
+  // Graph search: the works (papers view) or authors (authors view) it lights up, and the list under the box.
+  const paperHighlight = useMemo(() => {
+    if (!graphFind || authorsMode) return null;
+    if (findAuthorId && authorIndex) return worksOfAuthor(filteredNodes, authorIndex, findAuthorId);
+    return matchingWorkIds(filteredNodes, deferredSearch);
+  }, [graphFind, authorsMode, findAuthorId, authorIndex, filteredNodes, deferredSearch]);
+  const authorHighlight = useMemo(() => {
+    if (!graphFind || !authorsMode || !authorIndex) return null;
+    if (findAuthorId) return new Set([findAuthorId]);
+    return matchingAuthorIds(authorIndex, deferredSearch);
+  }, [graphFind, authorsMode, authorIndex, findAuthorId, deferredSearch]);
+  const findCount = useMemo(() => {
+    if (authorsMode) {
+      if (!authorHighlight || !authorGraph) return null;
+      let c = 0;
+      for (const a of authorGraph.shown) if (authorHighlight.has(a.id)) c++;
+      return c;
+    }
+    return paperHighlight ? paperHighlight.size : null;
+  }, [authorsMode, authorHighlight, authorGraph, paperHighlight]);
+  const findList = useMemo(
+    () => (graphFind ? findSuggestions(filteredNodes, authorIndex, deferredSearch) : []),
+    [graphFind, filteredNodes, authorIndex, deferredSearch]
+  );
+  const onFindChange = useCallback((v: string) => {
+    setSearch(v);
+    setFindAuthor(null);
+  }, []);
+  const onFindPick = (pick: FindSuggestion) => {
+    const seq = Date.now();
+    if (pick.kind === "author") {
+      setSearch(pick.name);
+      setFindAuthor({ id: pick.id, name: pick.name });
+      if (authorsMode) {
+        selectAuthor(pick.id);
+        setCentreOn({ id: pick.id, seq });
+      }
+      return;
+    }
+    if (authorsMode) setGraphView("papers");
+    showInGraph(pick.id);
+    setCentreOn({ id: pick.id, seq });
+  };
   const authorWMax = useMemo(() => {
     let m = 2;
     for (const l of authorGraph?.links ?? []) m = Math.max(m, l.weight);
@@ -1565,7 +1621,20 @@ export const App: React.FC = () => {
           <main className="canvas-area">
             <div className="canvas-toolbar">
               <FilterToggle state={graphSidebar} activeCount={graphFilterCount} />
-              <SearchBox className="graph-search" value={search} onChange={setSearch} placeholder={SEARCH_PLACEHOLDER} label="Search the library" />
+              {isTable ? (
+                <SearchBox className="graph-search" value={search} onChange={setSearch} placeholder={SEARCH_PLACEHOLDER} label="Search the library" />
+              ) : (
+                <GraphFind
+                  className="graph-search"
+                  value={search}
+                  onChange={onFindChange}
+                  placeholder={authorsMode ? "Find an author or work…" : "Find a work, author, venue, keyword…"}
+                  suggestions={findList}
+                  matchCount={findCount}
+                  matchNoun={authorsMode ? "author" : "work"}
+                  onPick={onFindPick}
+                />
+              )}
               <div className="view-toggle" role="group" aria-label="Show as">
                 <button type="button" className={!isTable ? "active" : ""} aria-pressed={!isTable} onClick={() => setTab(tabOfDisplay("graph"))}>
                   Graph
@@ -1711,6 +1780,8 @@ export const App: React.FC = () => {
                   onSelectAuthor={selectAuthor}
                   onSelectPair={selectAuthor}
                   onClear={clearAuthor}
+                  highlight={authorHighlight}
+                  centreOn={centreOn}
                 />
               ) : (
                 <div className="graph-wrap" />
@@ -1722,6 +1793,8 @@ export const App: React.FC = () => {
                 selectedId={selectedId}
                 sizeBy={sizeBy}
                 onSelect={setSelectedId}
+                highlight={paperHighlight}
+                centreOn={centreOn}
               />
             )}
           </main>

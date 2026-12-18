@@ -28,6 +28,8 @@ export interface DrawState {
   selectedId: string | null;
   focus: FocusSets;
   focusEdges: FocusEdge[];
+  /** works the graph search matches, lit up while the rest dim; null for no search */
+  highlight: Set<string> | null;
   hoverId: string | null;
   hoverEdges: VisibleEdge[];
   labelCandidates: LaidOutNode[];
@@ -153,7 +155,7 @@ export function drawBase(ctx: CanvasRenderingContext2D, s: DrawState, t: Transfo
     ctx.strokeStyle = "#a8a29e";
     ctx.fillStyle = "#a8a29e";
     ctx.lineWidth = 1;
-    ctx.globalAlpha = s.selectedId ? 0.06 : 0.35;
+    ctx.globalAlpha = s.selectedId || s.highlight ? 0.06 : 0.35;
     for (const e of s.edges) if (strokeEdge(ctx, e, t, s.width, s.height, curve, withArrow)) edgesDrawn++;
     ctx.globalAlpha = 1;
   }
@@ -295,18 +297,34 @@ function drawNode(
 /** Nodes eligible for a label, top 300 on screen in priority order. Recomputed when settled. */
 export function computeLabelCandidates(s: Omit<DrawState, "labelCandidates">, t: Transform): LaidOutNode[] {
   const inFocus = (id: string) => s.focus.ancestors.has(id) || s.focus.descendants.has(id);
+  const hl = s.highlight;
   const out: LaidOutNode[] = [];
   for (const n of s.layout.nodes) {
     const focused = inFocus(n.id);
-    if (s.selectedId && !focused) continue;
-    if (!focused && screenR(n.r, t.k) < 5) continue;
+    const matched = !!hl && hl.has(n.id);
+    // With a selection or a search, only the works lit up are labelled; a match is labelled at any size.
+    if ((s.selectedId || hl) && !focused && !matched) continue;
+    if (!focused && !matched && screenR(n.r, t.k) < 5) continue;
     const sx = n.x * t.k + t.x;
     const sy = n.y * t.k + t.y;
     if (sx < -40 || sy < -20 || sx > s.width + 20 || sy > s.height + 20) continue;
     out.push(n);
   }
-  out.sort((a, b) => b.priority - a.priority);
+  const isMatch = (n: LaidOutNode) => (hl && hl.has(n.id) ? 1 : 0);
+  out.sort((a, b) => isMatch(b) - isMatch(a) || b.priority - a.priority);
   return out.slice(0, 300);
+}
+
+/** The search halo: a soft yellow disc and ring behind a matching work. */
+function drawMatchHalo(ctx: CanvasRenderingContext2D, x: number, y: number, sr: number) {
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
+  circle(ctx, x, y, sr + 4.5);
+  ctx.fillStyle = "rgba(250,204,21,0.38)";
+  ctx.fill();
+  ctx.strokeStyle = "#ca8a04";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
 }
 
 export function drawTop(
@@ -338,17 +356,23 @@ export function drawTop(
 
   // Nodes, in layers.
   const sel = s.selectedId;
+  const hl = s.highlight;
   const inFocus = (id: string) => s.focus.ancestors.has(id) || s.focus.descendants.has(id);
+  const isMatch = (id: string) => !!hl && hl.has(id);
+  // Dim everything the selection or the search does not light up.
+  const dimming = !!sel || !!hl;
+  const lit = (id: string) => id === sel || isMatch(id) || (!!sel && inFocus(id));
   const k = t.k;
   const visible = (n: LaidOutNode, sx: number, sy: number, sr: number) =>
     sx + sr + 20 >= 0 && sy + sr + 20 >= 0 && sx - sr - 20 <= W && sy - sr - 20 <= H;
 
   let nodesDrawn = 0;
   const later: LaidOutNode[] = [];
+  const matched: LaidOutNode[] = [];
   const layers: LaidOutNode[][] = [[], [], [], [], [], [], []];
   for (const n of layout.nodes) {
-    if (n.id === sel || n.id === s.hoverId || (sel && inFocus(n.id))) {
-      if (n.id !== sel && n.id !== s.hoverId) later.push(n);
+    if (n.id === sel || n.id === s.hoverId || (sel && inFocus(n.id)) || isMatch(n.id)) {
+      if (n.id !== sel && n.id !== s.hoverId) (isMatch(n.id) ? matched : later).push(n);
       continue;
     }
     layers[Math.min(6, Math.max(0, n.stage - 2))].push(n);
@@ -367,7 +391,7 @@ export function drawTop(
       rest.push(n);
       continue;
     }
-    const a = sel ? 0.16 * n.relAlpha : n.relAlpha;
+    const a = dimming ? 0.16 * n.relAlpha : n.relAlpha;
     const key = n.color + "|" + a;
     let p = batches.get(key);
     if (!p) batches.set(key, (p = new Path2D()));
@@ -390,11 +414,23 @@ export function drawTop(
       drawNode(ctx, n, sx, sy, sr, dim, n.id === sel, n.id === s.hoverId);
     }
   };
-  drawList(rest, !!sel, false);
-  for (let i = 1; i < layers.length; i++) drawList(layers[i], !!sel, true);
+  drawList(rest, dimming, false);
+  for (let i = 1; i < layers.length; i++) drawList(layers[i], dimming, true);
   drawList(later, false, true);
+  // Search matches above the rest, each on a halo, so a small dot is still easy to spot.
+  for (const n of matched) {
+    const sr = screenR(n.r, k);
+    const sx = n.x * k + t.x;
+    const sy = n.y * k + t.y;
+    if (!visible(n, sx, sy, sr)) continue;
+    drawMatchHalo(ctx, sx, sy, Math.max(sr, 2.5));
+  }
+  drawList(matched, false, true);
   const hov = s.hoverId ? layout.byId.get(s.hoverId) : undefined;
-  if (hov && hov.id !== sel) drawList([hov], !!sel && !inFocus(hov.id), true);
+  if (hov && hov.id !== sel) {
+    if (isMatch(hov.id)) drawMatchHalo(ctx, hov.x * k + t.x, hov.y * k + t.y, Math.max(screenR(hov.r, k), 2.5));
+    drawList([hov], dimming && !lit(hov.id), true);
+  }
   const selNode = sel ? layout.byId.get(sel) : undefined;
   if (selNode) drawList([selNode], false, true);
 
