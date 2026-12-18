@@ -708,7 +708,7 @@ export const FocusReadingText: React.FC<{ paperId: string; keysPaused?: boolean;
 };
 
 /** The four-dot glyph that marks agent highlights. */
-const FourDots = () => (
+export const FourDots = () => (
   <span className="fr-prov-glyph" aria-hidden="true">
     {FOCUS_COLOURS.map((c) => (
       <i key={c} style={colourVar(c)} />
