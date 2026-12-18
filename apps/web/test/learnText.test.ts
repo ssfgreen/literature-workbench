@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findRange, type PdfTextItem } from "../src/utils/learnAnchors.ts";
-import { condense, condenseWithContext, pageBlocks, type TextBlock } from "../src/utils/learnText.ts";
+import { condense, condenseWithContext, joinAcrossPages, pageBlocks, type TextBlock } from "../src/utils/learnText.ts";
 
 const H = 800;
 /** One line of text at (x, y); `size` is its type size and `font` its face. */
@@ -37,7 +37,8 @@ test("lines become paragraphs and headings; running heads and page numbers are l
       ["paragraph", "3.1.1 Participants. We recruited widely."],
     ]
   );
-  assert.equal(pageBlocks(page, 1, H)[0].segments[0].text, "CHI '26, Barcelona, Spain", "the top of page 1 is kept: it holds the title");
+  const first = pageBlocks([...line("A Title Set High on the Page", 770, { size: 18 }), ...page], 1, H);
+  assert.deepEqual([first[0].kind, text(first[0])], ["heading", "A Title Set High on the Page"], "the top of page 1 is kept: it holds the title");
 });
 
 test("a passage is marked inside its paragraph, across the line break, and the block knows it starts there", () => {
@@ -109,4 +110,42 @@ test("a figure's caption becomes a figure block with the part of the page above 
 test("a mention of a figure inside a paragraph is not a caption", () => {
   const blocks = pageBlocks([...line("as the scores rose over the weeks, which", 700), ...line("Figure 2 shows for both of the groups.", 688)], 2, H);
   assert.deepEqual(blocks.map((b) => b.kind), ["paragraph"]);
+});
+
+test("a journal's running head, bold headings in the text's size, and a reference list with hanging indents", () => {
+  const full = "is a line of running text that is a full column wide, yes";
+  const items: PdfTextItem[] = [
+    ...line("76 European Journal of Education", 760),
+    ...line("The Learnification of Education", 730, { font: "bold" }),
+    ...line(`This ${full}`, 715),
+    ...line(`and ${full}.`, 703),
+    ...line("REFERENCES", 670),
+    ...line("BALL, S. J. (2003) The teacher's soul and the terrors of performativity, Journal of", 655),
+    ...line("Education Policy, 18, pp. 215-228.", 643, { x: 60 }),
+    ...line("FREIRE, P. (1970) Pedagogy of the Oppressed (New York, Continuum).", 631),
+    ...line("OECD (2005) Teachers Matter: attracting, developing and retaining effective teachers", 619),
+    ...line("(Paris, OECD).", 607, { x: 60 }),
+  ];
+  assert.deepEqual(
+    pageBlocks(items, 2, H).map((b) => [b.kind, text(b).slice(0, 12)]),
+    [
+      ["heading", "The Learnifi"],
+      ["paragraph", "This is a li"],
+      ["heading", "REFERENCES"],
+      ["paragraph", "BALL, S. J. "],
+      ["paragraph", "FREIRE, P. ("],
+      ["paragraph", "OECD (2005) "],
+    ]
+  );
+});
+
+test("a paragraph cut by the end of a page is put back together", () => {
+  const p = (page: number, t: string): TextBlock => ({ kind: "paragraph", page, segments: [{ text: t, marks: [] }], starts: [] });
+  const joined = joinAcrossPages([p(2, "theories of learning are"), p(3, "insufficient to capture it."), p(3, "A new paragraph."), p(4, "Another one.")]);
+  assert.deepEqual(joined.map((b) => [b.page, text(b)]), [
+    [2, "theories of learning are insufficient to capture it."],
+    [3, "A new paragraph."],
+    [4, "Another one."],
+  ]);
+  assert.equal(text(joinAcrossPages([p(1, "meta-"), p(2, "cognition matters.")])[0]), "metacognition matters.");
 });

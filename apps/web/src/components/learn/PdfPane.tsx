@@ -17,6 +17,13 @@ import {
   type PageViewport,
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { ABSTRACT_PALETTE, paletteOf } from "../../utils/abstractHighlights";
+import {
+  markRanges,
+  splitByMarks,
+  type PaperMark,
+  type PaperMarks,
+} from "../../utils/paperMarks";
 import {
   findRange,
   rangeRects,
@@ -26,6 +33,7 @@ import {
 } from "../../utils/learnAnchors";
 import {
   condenseWithContext,
+  joinAcrossPages,
   pageBlocks,
   type CondensedBlock,
   type Context,
@@ -71,6 +79,10 @@ interface Props {
   plain?: boolean;
   /** Show the paper this way only, without the switch between PDF, text and figures. */
   fixedView?: "pdf" | "text" | "figures";
+  /** Set into another page (focus mode): no bar, and the text sits on that page's own background. */
+  embedded?: boolean;
+  /** The reader's own highlights and comments on the text, when they can be made here. */
+  marks?: PaperMarks;
 }
 
 interface PageSize {
@@ -119,6 +131,8 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       title,
       onError,
       plain,
+      embedded,
+      marks,
       fixedView,
     },
     ref,
@@ -393,7 +407,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
 
     return (
       <div
-        className="learn-pdf"
+        className={`learn-pdf ${embedded ? "is-embedded" : ""}`}
         style={{ ["--learn-fade" as string]: fade / 100 }}
       >
         <div className="learn-pdf-bar">
@@ -537,6 +551,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
               condensed={condensed && view === "text"}
               keepHeadings={keepHeadings}
               fontScale={zoom}
+              marks={view === "text" ? marks : undefined}
               onReady={setTextReady}
             />
           ) : (
@@ -844,9 +859,78 @@ interface TextViewProps {
   /** Show the figures and tables alone. */
   figuresOnly?: boolean;
   fontScale: number;
+  marks?: PaperMarks;
   /** Called with the number of pages read so far, so that the pane can scroll to a passage once it is there. */
   onReady: (pages: number) => void;
 }
+
+/** A mark's colour and comment, opened by clicking the mark. */
+const MarkEditor: React.FC<{
+  mark: PaperMark;
+  x: number;
+  y: number;
+  marks: PaperMarks;
+  onClose: () => void;
+}> = ({ mark, x, y, marks, onClose }) => {
+  const [comment, setComment] = useState(mark.comment);
+  const save = () => {
+    if (comment !== mark.comment) marks.update(mark.id, { comment });
+  };
+  return (
+    <div
+      className="learn-mark-editor"
+      style={{ left: x, top: y }}
+      onMouseUp={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="learn-mark-colours" role="group" aria-label="Colour">
+        {ABSTRACT_PALETTE.map((c) => (
+          <button
+            key={c.cls}
+            type="button"
+            className={`learn-mark-colour ${c.cls === mark.color ? "is-on" : ""}`}
+            style={{ background: c.hex }}
+            title={`${c.label}: ${c.meaning}`}
+            aria-label={c.label}
+            aria-pressed={c.cls === mark.color}
+            onClick={() => marks.update(mark.id, { color: c.cls })}
+          />
+        ))}
+        <span className="learn-mark-label">{paletteOf(mark.color).label}</span>
+      </div>
+      <textarea
+        value={comment}
+        maxLength={4000}
+        rows={3}
+        placeholder="Add a comment..."
+        aria-label="Comment"
+        autoFocus
+        onChange={(e) => setComment(e.target.value)}
+        onBlur={save}
+      />
+      <div className="learn-mark-actions">
+        <button
+          type="button"
+          onClick={() => {
+            marks.remove(mark.id);
+            onClose();
+          }}
+        >
+          Remove
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            save();
+            onClose();
+          }}
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  );
+};
 
 interface PageItems {
   items: PdfTextItem[];
@@ -866,8 +950,58 @@ const TextView: React.FC<TextViewProps> = ({
   keepHeadings,
   figuresOnly,
   fontScale,
+  marks,
   onReady,
 }) => {
+  const root = useRef<HTMLElement>(null);
+  // The words just selected (offered for highlighting) and the mark whose comment is open.
+  const [picked, setPicked] = useState<{
+    page: number;
+    quote: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [openMark, setOpenMark] = useState<{
+    id: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const place = (r: DOMRect) => {
+    const box = root.current!.getBoundingClientRect();
+    return {
+      x: Math.max(8, Math.min(r.left - box.left, box.width - 300)),
+      y: r.bottom - box.top + 6,
+    };
+  };
+  const onSelect = () => {
+    if (!marks || !root.current) return;
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return setPicked(null);
+    const range = sel.getRangeAt(0);
+    const blockOf = (n: Node | null) =>
+      (n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>(
+        "[data-block]",
+      ) ?? null;
+    const block = blockOf(range.startContainer);
+    if (!block || !root.current.contains(block)) return setPicked(null);
+    // A mark stays inside one paragraph: a longer selection is cut at the paragraph's end.
+    if (blockOf(range.endContainer) !== block)
+      range.setEnd(block, block.childNodes.length);
+    const quote = range.toString().replace(/\s+/g, " ").trim();
+    const text = (block.dataset.text ?? "").replace(/\s+/g, " ");
+    if (quote.length < 2 || !text.includes(quote)) return setPicked(null);
+    setOpenMark(null);
+    setPicked({
+      page: Number(block.dataset.page),
+      quote,
+      ...place(range.getBoundingClientRect()),
+    });
+  };
+  const markById = useMemo(
+    () => new Map((marks?.marks ?? []).map((m) => [m.id, m])),
+    [marks?.marks],
+  );
+
   const [pages, setPages] = useState<PageItems[]>([]);
   // Context opened around passages in the condensed text, by the passage block's place in the full text.
   const [context, setContext] = useState<ReadonlyMap<number, Context>>(
@@ -924,17 +1058,99 @@ const TextView: React.FC<TextViewProps> = ({
       all.push(...pageBlocks(p.items, i + 1, p.height, ranges));
     });
     if (figuresOnly) return all.filter((b) => b.kind === "figure");
-    return condensed ? condenseWithContext(all, keepHeadings, context) : all;
+    const whole = joinAcrossPages(all);
+    return condensed
+      ? condenseWithContext(whole, keepHeadings, context)
+      : whole;
   }, [pages, highlights, condensed, keepHeadings, context, figuresOnly]);
 
+  // Each block's text cut at the reader's own marks; a mark belongs to the first block that holds it.
+  const claimed = new Set<string>();
+  const owned = (b: TextBlock) =>
+    marks?.marks.length
+      ? splitByMarks(
+          b.segments,
+          markRanges(
+            b.segments.map((s) => s.text).join(""),
+            b.page,
+            marks.marks,
+            claimed,
+          ),
+        )
+      : b.segments.map((s) => ({ ...s, own: [] as string[] }));
   const dim = marking === "focus" && highlights.length > 0;
   if (!pages.length)
     return <p className="learn-pdf-msg">Reading the paper's text...</p>;
   return (
     <article
+      ref={root}
       className={`learn-text ${dim ? "is-dim" : ""} ${marking === "highlight" ? "is-highlight" : ""}`}
       style={{ fontSize: `${Math.round(17 * fontScale)}px` }}
+      onMouseUp={marks ? onSelect : undefined}
+      onKeyUp={marks ? onSelect : undefined}
+      onClick={
+        marks
+          ? (e) => {
+              const el = (e.target as HTMLElement).closest<HTMLElement>(
+                "[data-mark]",
+              );
+              if (!el || !window.getSelection()?.isCollapsed) return;
+              setPicked(null);
+              setOpenMark({
+                id: el.dataset.mark!,
+                ...place(el.getBoundingClientRect()),
+              });
+            }
+          : undefined
+      }
     >
+      {marks && picked && (
+        <div
+          className="learn-mark-bar"
+          style={{ left: picked.x, top: picked.y }}
+          onMouseUp={(e) => e.stopPropagation()}
+          role="toolbar"
+          aria-label="Highlight the selected words"
+        >
+          {ABSTRACT_PALETTE.map((c) => (
+            <button
+              key={c.cls}
+              type="button"
+              className="learn-mark-colour"
+              style={{ background: c.hex }}
+              title={`${c.label}: ${c.meaning}`}
+              aria-label={`Highlight as ${c.label}`}
+              onClick={() => {
+                marks.add(picked.page, picked.quote, c.cls);
+                window.getSelection()?.removeAllRanges();
+                setPicked(null);
+              }}
+            />
+          ))}
+          <button
+            type="button"
+            className="learn-mark-comment"
+            onClick={() => {
+              const id = marks.add(picked.page, picked.quote, "yellow");
+              window.getSelection()?.removeAllRanges();
+              setOpenMark({ id, x: picked.x, y: picked.y });
+              setPicked(null);
+            }}
+          >
+            Comment
+          </button>
+        </div>
+      )}
+      {marks && openMark && markById.get(openMark.id) && (
+        <MarkEditor
+          key={openMark.id}
+          mark={markById.get(openMark.id)!}
+          x={openMark.x}
+          y={openMark.y}
+          marks={marks}
+          onClose={() => setOpenMark(null)}
+        />
+      )}
       {condensed &&
         !blocks.some((b) => b.segments.some((s) => s.marks.length)) && (
           <p className="learn-text-note">
@@ -1009,6 +1225,10 @@ const TextView: React.FC<TextViewProps> = ({
             key={i}
             className={`${b.kind === "heading" ? "learn-text-h" : "learn-text-p"} ${condensed && (b as CondensedBlock).role === "context" ? "is-context" : ""}`}
             data-page={b.page}
+            data-block=""
+            data-text={
+              marks ? b.segments.map((s) => s.text).join("") : undefined
+            }
             data-starts={b.starts.length ? b.starts.join(" ") : undefined}
           >
             {newPage && (
@@ -1028,21 +1248,36 @@ const TextView: React.FC<TextViewProps> = ({
                 ))}
               </span>
             )}
-            {b.segments.map((s, j) =>
-              s.marks.length ? (
+            {owned(b).map((s, j) => {
+              const mine = s.own.length
+                ? markById.get(s.own[s.own.length - 1])
+                : undefined;
+              const body = mine ? (
+                <mark
+                  className={`learn-own ${mine.comment ? "has-comment" : ""}`}
+                  data-mark={mine.id}
+                  title={mine.comment || paletteOf(mine.color).label}
+                  style={{ ["--own" as string]: paletteOf(mine.color).hex }}
+                >
+                  {s.text}
+                </mark>
+              ) : (
+                s.text
+              );
+              return s.marks.length ? (
                 <span
                   key={j}
                   className="learn-key"
                   style={{ ["--learn-hl" as string]: colours.get(s.marks[0]) }}
                 >
-                  {s.text}
+                  {body}
                 </span>
               ) : (
                 <span key={j} className="learn-rest">
-                  {s.text}
+                  {body}
                 </span>
-              ),
-            )}
+              );
+            })}
             {passage && open && (
               <>
                 <span className="learn-more is-before">

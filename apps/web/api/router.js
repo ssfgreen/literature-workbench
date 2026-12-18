@@ -11,6 +11,7 @@ import extractions from "./_routes/extractions.js";
 import graph from "./_routes/graph.js";
 import jobs from "./_routes/jobs.js";
 import learnNotes from "./_routes/learn-notes.js";
+import paperMarks from "./_routes/paper-marks.js";
 import noteReview from "./_routes/note-review.js";
 import projects from "./_routes/projects.js";
 import readingList from "./_routes/reading-list.js";
@@ -32,6 +33,7 @@ export const ROUTES = {
   graph,
   jobs,
   "learn-notes": learnNotes,
+  "paper-marks": paperMarks,
   "note-review": noteReview,
   projects,
   "reading-list": readingList,

@@ -199,3 +199,28 @@
 
 /* A paper read on its own (no lesson). */
 .learn-reader-body { flex: 1; min-height: 0; display: flex; background: #efede8; }
+
+/* The reader's own highlights and comments on the text. */
+.learn-text { position: relative; }
+.learn-text-page, .learn-text-dots, .learn-more { user-select: none; -webkit-user-select: none; }
+.learn-own { background: color-mix(in srgb, var(--own, #ffd400) 38%, transparent); color: inherit; border-radius: 2px; cursor: pointer; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.learn-own.has-comment { border-bottom: 2px dotted color-mix(in srgb, var(--own, #ffd400) 80%, #000); }
+.learn-mark-bar, .learn-mark-editor { position: absolute; z-index: 8; display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: var(--panel, #fff); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); font: 12px/1.3 var(--sans, system-ui, sans-serif); color: var(--ink); user-select: none; -webkit-user-select: none; }
+.learn-mark-editor { flex-direction: column; align-items: stretch; width: 290px; }
+.learn-mark-colours { display: flex; align-items: center; gap: 6px; }
+.learn-mark-colour { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid rgb(0 0 0 / 0.25); cursor: pointer; }
+.learn-mark-colour.is-on { outline: 2px solid var(--ink); outline-offset: 1px; }
+.learn-mark-label { margin-left: auto; color: var(--ink-muted); }
+.learn-mark-comment, .learn-mark-actions button { font: inherit; padding: 2px 9px; background: var(--panel, #fff); border: 1px solid var(--border); border-radius: 5px; cursor: pointer; color: inherit; }
+.learn-mark-editor textarea { font: 13px/1.4 var(--sans, system-ui, sans-serif); padding: 6px; border: 1px solid var(--border); border-radius: 5px; resize: vertical; background: var(--bg, #fff); color: inherit; user-select: text; -webkit-user-select: text; }
+.learn-mark-actions { display: flex; justify-content: space-between; }
+.learn-marks-passcode { flex: none; margin: 0; padding: 6px 12px; font-size: 12px; color: var(--ink-muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.learn-marks-passcode input { font: inherit; width: 12em; }
+
+/* Set into another page (focus mode): the text on that page's own background, in its type, in a scroll view. */
+.learn-pdf.is-embedded { min-height: 0; }
+.learn-pdf.is-embedded .learn-pdf-bar, .learn-pdf.is-embedded .learn-pdf-page { display: none; }
+.learn-pdf.is-embedded .learn-pdf-scroll { scrollbar-width: thin; }
+.learn-pdf.is-embedded .learn-text { max-width: none; margin: 0; padding: 18px 18px 60px 0; background: transparent; box-shadow: none; min-height: 0; color: inherit; font-family: var(--focus-font, var(--serif, Georgia, serif)); font-size: clamp(16px, 1.4vw, 18.5px) !important; line-height: 1.7; }
+.learn-pdf.is-embedded .learn-text-page { position: static; display: block; margin: 0 0 0.3em; }
+.learn-pdf.is-embedded .learn-figure { background: #fff; }

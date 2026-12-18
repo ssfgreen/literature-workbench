@@ -65,7 +65,7 @@ const LearnView: React.FC<Props> = ({ lessonId, onOpenLesson, findPaper }) => {
             <span className="learn-bar-title">{paper ? `${paper.authors?.[0] ? `${paper.authors[0].split(",")[0]}${paper.authors.length > 1 ? " et al." : ""}${paper.year ? `, ${paper.year}` : ""}: ` : ""}${paper.title}` : "Paper"}</span>
           </span>
         </header>
-        <div className="learn-reader-body">{paper ? <PaperReader paper={paper} /> : <div className="learn-pdf-missing">This work is not in the catalogue (or it is still loading).</div>}</div>
+        <div className="learn-reader-body">{paper ? <PaperReader paper={paper} workId={lessonId.slice(READER_PREFIX.length)} /> : <div className="learn-pdf-missing">This work is not in the catalogue (or it is still loading).</div>}</div>
       </div>
     );
   }

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { PdfPane } from "./PdfPane";
 import { findLessonPdf, forgetLessonPdf, type PdfSource } from "../../utils/learnStore";
+import { usePaperMarks } from "../../utils/paperMarks";
 import "./learn.css";
 
 /** What is needed to find a paper's PDF in Zotero: the attachment's key when known, else its DOI or title. */
@@ -16,6 +17,8 @@ interface Props {
   paper: ReaderPaper;
   /** Show the paper as text only, without the switch to the PDF (focus mode). */
   textOnly?: boolean;
+  /** The work's id: the reader's own highlights and comments on the text are kept under it. */
+  workId?: string;
 }
 
 const NONE: never[] = [];
@@ -24,7 +27,9 @@ const NONE: never[] = [];
  * Any paper read from its PDF in Zotero, as the PDF's pages or as text with its figures and tables: the
  * Learn view's paper pane on its own, without a lesson's passages.
  */
-const PaperReader: React.FC<Props> = ({ paper, textOnly }) => {
+const PaperReader: React.FC<Props> = ({ paper, textOnly, workId }) => {
+  const marks = usePaperMarks(workId ?? null);
+  const [passcode, setPasscode] = useState("");
   const [pdf, setPdf] = useState<PdfSource>({ state: "loading" });
   const relooked = useRef(false);
   const { title, doi, zoteroPdfKey, zoteroPdfSynced } = paper;
@@ -69,7 +74,27 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly }) => {
       </div>
     );
   return (
+    <>
+      {workId && marks.saved === "passcode" && (
+        <form
+          className="learn-marks-passcode"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (passcode) marks.submitPasscode(passcode);
+            setPasscode("");
+          }}
+        >
+          <label>
+            Your highlights are kept in this browser. Enter the sync passcode to save them to the database:{" "}
+            <input type="password" value={passcode} onChange={(e) => setPasscode(e.target.value)} autoComplete="current-password" />
+          </label>
+          <button type="submit">Save</button>
+        </form>
+      )}
+      {workId && marks.saved === "error" && <p className="learn-marks-passcode">Your highlights are kept in this browser: the database could not be reached.</p>}
     <PdfPane
+      marks={workId ? marks : undefined}
+      embedded={textOnly}
       url={pdf.url}
       highlights={NONE}
       marking="focus"
@@ -85,6 +110,7 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly }) => {
         void findLessonPdf({ doi, title }).then(setPdf);
       }}
     />
+    </>
   );
 };
 

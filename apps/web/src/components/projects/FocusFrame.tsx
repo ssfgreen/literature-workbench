@@ -280,7 +280,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
           {full ? (
             <div className="proj-focus-fulltext">
               <Suspense fallback={<p className="proj-focus-none">Loading the paper...</p>}>
-                <PaperReader key={work.id} textOnly paper={{ title: work.title, doi: source?.doi, zoteroPdfKey: source?.zotero_pdf_key, zoteroPdfSynced: source?.zotero_pdf_synced }} />
+                <PaperReader key={work.id} textOnly workId={work.id} paper={{ title: work.title, doi: source?.doi, zoteroPdfKey: source?.zotero_pdf_key, zoteroPdfSynced: source?.zotero_pdf_synced }} />
               </Suspense>
             </div>
           ) : speed && work.abstract ? (

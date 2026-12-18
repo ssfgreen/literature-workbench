@@ -106,7 +106,7 @@ function median(values: number[]): number {
   return s[Math.floor(s.length / 2)];
 }
 
-const CAPTION = /^(Figure|Fig\.|Table)\s+(\d{1,3})\s*[.:|]?(\s|$)/;
+const CAPTION = /^(Figure|FIGURE|Fig\.|Table|TABLE)\s+(\d{1,3})\s*[.:|]?(\s|$)/;
 const NUMBERED_HEADING =
   /^(\d{1,2}(\.\d{1,2}){0,3}\.?|[A-Z]\.\d{1,2})\s+\p{Lu}/u;
 const NAMED_HEADING =
@@ -143,7 +143,8 @@ function pageBlocksAndFigures(
     const [a, b, , d, e, f] = it.transform;
     const sideways = Math.abs(b) > Math.abs(a);
     const size = it.height || Math.abs(d) || 10;
-    if (!sideways && it.str) {
+    // (Type too small to read is a marker the publisher left in the file, not text.)
+    if (!sideways && it.str && size >= 4) {
       if (cur && it.str.trim() && Math.abs(f - cur.y) > cur.size * 0.6) close();
       if (!cur)
         cur = {
@@ -184,9 +185,55 @@ function pageBlocksAndFigures(
     page > 1 &&
     (l.y > pageHeight * 0.94 ||
       (l.y > pageHeight * 0.9 && l.size < body * 0.95));
-  const kept = lines.filter((l) => !inTopMargin(l) && l.y > pageHeight * 0.06);
-  if (!kept.length) return [];
   const bodyFace = [...faces].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  // The usual distance from one line of the text to the next.
+  const steps: number[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const step = lines[i - 1].y - lines[i].y;
+    if (lines[i].font === bodyFace && step > body * 0.8 && step < body * 2)
+      steps.push(step);
+  }
+  const leading = median(steps) || body * 1.2;
+  // A running head in the text's own size: one or two short lines at the very top, set well apart
+  // from what follows (a journal's name and the page number, or the article's details on page 1).
+  const head = new Set<Line>();
+  {
+    const top = lines
+      .filter((l) => l.y > pageHeight * 0.9 && l.size <= body * 1.05)
+      .sort((a, b) => b.y - a.y);
+    const lowest = top[top.length - 1];
+    const under = lowest
+      ? Math.max(-1, ...lines.filter((l) => l.y < lowest.y - 2).map((l) => l.y))
+      : -1;
+    const rows = new Set(top.map((l) => Math.round(l.y / 3)));
+    if (
+      lowest &&
+      under > 0 &&
+      lowest.y - under > leading * 1.9 &&
+      rows.size <= 2 &&
+      top.reduce((n, l) => n + l.text.trim().length, 0) < 120 &&
+      !top.some((l) => {
+        const t = l.text.trim();
+        // ("76 European Journal of Education" is a page number and a running head, not section 76.)
+        return (
+          (NUMBERED_HEADING.test(t) && !/^\d{2,4}\s/.test(t)) ||
+          NAMED_HEADING.test(t)
+        );
+      })
+    )
+      for (const l of top) head.add(l);
+  }
+  const kept = lines.filter(
+    (l) => !inTopMargin(l) && !head.has(l) && l.y > pageHeight * 0.06,
+  );
+  if (!kept.length) return [];
+  const largest = Math.max(...kept.map((l) => l.size));
+  // Lines that stand apart from the line above them (or start a column).
+  const apart = new Set<Line>();
+  kept.forEach((l, i) => {
+    const gap = i ? kept[i - 1].y - l.y : Infinity;
+    if (gap <= 0 || gap > leading * 1.2) apart.add(l);
+  });
 
   const isHeading = (l: Line): boolean => {
     const t = l.text.trim();
@@ -195,6 +242,33 @@ function pageBlocksAndFigures(
     // A title is much larger than the text; a section heading is a little larger or in another face,
     // and numbered or one of the usual names. (Authors' names are larger too, and are not headings.)
     if (l.size >= body * 1.5) return true;
+    // The article's title on its first page: the largest type there.
+    if (page === 1 && l.size >= body * 1.25 && l.size === largest) return true;
+    // A heading set in the text's size but in another face (bold, italic) or in capitals, on a line
+    // of its own, apart from the line above and with the text under it.
+    const i = kept.indexOf(l);
+    const next = kept[i + 1];
+    const alone =
+      apart.has(l) &&
+      !!next &&
+      next.font === bodyFace &&
+      l.y - next.y > 0 &&
+      l.y - next.y < leading * 2.2 &&
+      !/^\s*\p{Ll}/u.test(next.text) &&
+      l.right - l.x < columnWidth * 0.9 &&
+      /[A-Za-z]{4}/.test(t) &&
+      !/^(Figure|Fig\.|Table)\b/i.test(t);
+    if (
+      alone &&
+      t.length < 70 &&
+      l.size >= body * 0.97 &&
+      /^[\p{Lu}‘“"']/u.test(t) &&
+      !/[.]\s+\S/.test(t)
+    ) {
+      if (l.font !== bodyFace && !/[?!]\s+\p{Lu}.*[?!]\s+\p{Lu}/u.test(t))
+        return true;
+      if (/^[\p{Lu}\s&-]{4,40}$/u.test(t)) return true;
+    }
     // "3.1.1 Participants. We recruited..." is a paragraph that opens with a run-in heading.
     if (/[.:]\s+\S/.test(t.replace(/^[\dA-Z.]+\s+/, ""))) return false;
     return (
@@ -226,13 +300,15 @@ function pageBlocksAndFigures(
     for (let i = 0; i < kept.length; i++) {
       const l = kept[i];
       const m = CAPTION.exec(l.text.trim());
-      if (m && (m[1] === "Table") !== tables) continue;
+      if (m && /^table$/i.test(m[1]) !== tables) continue;
       // A caption is set apart from the text: "Figure 2 shows..." inside a paragraph is not one.
       if (
         !m ||
         (l.font === bodyFace &&
           Math.abs(l.size - body) < body * 0.04 &&
-          /^(Figure|Fig\.|Table)\s+\d+\s+[a-z]/.test(l.text.trim()))
+          /^(Figure|FIGURE|Fig\.|Table|TABLE)\s+\d+\s+[a-z]/.test(
+            l.text.trim(),
+          ))
       )
         continue;
       // In the text's own type, a caption has "Table 1:" or "Fig. 1." with its mark; a bare "Table 2" at
@@ -241,7 +317,7 @@ function pageBlocksAndFigures(
         l.font === bodyFace && Math.abs(l.size - body) < body * 0.04;
       if (
         bodyLike &&
-        !/^(Figure|Fig\.|Table)\s+\d+\s*[.:|]/.test(l.text.trim())
+        !/^(Figure|FIGURE|Fig\.|Table|TABLE)\s+\d+\s*[.:|]/.test(l.text.trim())
       )
         continue;
       // Nor is a line that carries on the sentence of the line just above it ("...as shown in" / "Fig. 6. Then").
@@ -255,7 +331,7 @@ function pageBlocksAndFigures(
         !/[.!?:]\s*$/.test(above.text)
       )
         continue;
-      const table = m[1] === "Table";
+      const table = /^table$/i.test(m[1]);
       l.caption = { label: `${table ? "Table" : "Figure"} ${m[2]}`, table };
       // The caption's own lines: those that follow it closely in the same type.
       const own = [l];
@@ -381,11 +457,16 @@ function pageBlocksAndFigures(
     starts: string[];
     last: Line;
     left: number;
+    count: number;
+    /** A list entry or reference: its first line starts further left than the rest. */
+    hanging?: boolean;
     label?: string;
     region?: FigureRegion | null;
   };
   // (The cast keeps TypeScript from narrowing this to null, since it is set inside flush().)
   let open = null as Open | null;
+  // Where the first lines of hanging entries start, once one has been seen under the current heading.
+  let hangingAt = null as number | null;
   const flush = () => {
     if (!open) return;
     const segments: TextSegment[] = [];
@@ -394,7 +475,12 @@ function pageBlocksAndFigures(
       if (prev && sameMarks(prev.marks, p.marks)) prev.text += p.text;
       else segments.push({ text: p.text, marks: p.marks });
     }
-    for (const s of segments) s.text = s.text.replace(/\s+/g, " ");
+    // (Some files leave out the space after a full stop, and carry control characters for ligatures.)
+    for (const s of segments)
+      s.text = s.text
+        .replace(/[\u0000-\u0008\u000b-\u001f]/g, "")
+        .replace(/\s+/g, " ")
+        .replace(/([\p{Ll})])\.(\p{Lu}\p{Ll})/gu, "$1. $2");
     if (segments.length) {
       segments[0].text = segments[0].text.replace(/^\s+/, "");
       segments[segments.length - 1].text = segments[
@@ -428,6 +514,7 @@ function pageBlocksAndFigures(
         starts: [...l.starts],
         last: l,
         left: l.x,
+        count: 1,
         label: l.caption.label,
         region: regions.get(l) ?? null,
       };
@@ -493,15 +580,52 @@ function pageBlocksAndFigures(
         nextColumn &&
         !/[.!?:”"']\s*$/.test(open.last.text) &&
         /^\s*\p{Ll}/u.test(l.text);
-      fresh =
-        (nextColumn && !midSentence) ||
-        farApart ||
-        otherSize ||
-        (kind === "paragraph" && indented);
+      let breaks = kind === "paragraph" && indented;
+      if (kind === "paragraph" && !nextColumn && !farApart) {
+        const i = kept.indexOf(l);
+        const next = kept.slice(i + 1).find((o) => !o.inFigure && !o.caption);
+        const staysIn =
+          !!next &&
+          Math.abs(next.x - l.x) < l.size * 0.6 &&
+          l.y - next.y > 0 &&
+          l.y - next.y < l.size * 1.75;
+        const ended = /[.!?:”"’')]\s*$/.test(open.last.text);
+        const fullLine = open.last.right - open.last.x > columnWidth * 0.8;
+        // The lines after the first are the indented ones: an entry in a list of notes or references.
+        // (A quotation set in from the margin follows a line that ends its sentence.)
+        const stopped = /[.!?:]\s*$/.test(open.last.text);
+        if (
+          indented &&
+          ((staysIn &&
+            !stopped &&
+            // (Its first line was full, and the rest reach as far: a quotation is set in on both sides.)
+            fullLine &&
+            gap < leading * 1.12 &&
+            Math.max(l.right, next?.right ?? 0) >
+              open.last.right - l.size * 0.8) ||
+            (open.count === 1 && (hangingAt !== null || (fullLine && !ended))))
+        ) {
+          open.hanging = true;
+          hangingAt = open.left;
+          breaks = false;
+        } else if (open.hanging && l.x < open.last.x - l.size * 0.6)
+          breaks = true;
+        // Among such entries, one that fits on a single line is still its own entry.
+        else if (
+          hangingAt !== null &&
+          open.count === 1 &&
+          ended &&
+          Math.abs(l.x - hangingAt) < l.size * 0.6 &&
+          Math.abs(open.last.x - hangingAt) < l.size * 0.6
+        )
+          breaks = true;
+      }
+      fresh = (nextColumn && !midSentence) || farApart || otherSize || breaks;
     }
+    if (kind === "heading") hangingAt = null;
     if (fresh) {
       flush();
-      open = { kind, pieces: [], starts: [], last: l, left: l.x };
+      open = { kind, pieces: [], starts: [], last: l, left: l.x, count: 0 };
     } else if (open) {
       // Join to the line before: a word broken by a hyphen is put back together, otherwise a space.
       const tail = open.pieces[open.pieces.length - 1];
@@ -521,6 +645,7 @@ function pageBlocksAndFigures(
     open!.pieces.push(...l.pieces.map((p) => ({ ...p })));
     open!.starts.push(...l.starts);
     open!.last = l;
+    open!.count++;
   }
   flush();
   return blocks;
@@ -618,5 +743,52 @@ export function condenseWithContext(
     else if (b.kind === "heading" && keepHeadings)
       out.push({ ...b, source: i, role: "heading" });
   });
+  return out;
+}
+
+/**
+ * The pages' blocks as one text: a paragraph cut by the end of a page (it stops mid-sentence, and the
+ * next page's text starts in lower case) is put back together, under the page it began on.
+ */
+export function joinAcrossPages(blocks: TextBlock[]): TextBlock[] {
+  const out: TextBlock[] = [];
+  for (const b of blocks) {
+    // (A figure at the foot of the page does not come between the two halves.)
+    let at = out.length - 1;
+    while (at >= 0 && out[at].kind === "figure") at--;
+    const prev = out[at];
+    const before = prev?.segments[prev.segments.length - 1];
+    const first = b.segments[0];
+    if (
+      prev &&
+      before &&
+      first &&
+      prev.kind === "paragraph" &&
+      b.kind === "paragraph" &&
+      b.page === prev.page + 1 &&
+      !/[.!?:”"’')\]]$/.test(before.text) &&
+      /^\p{Ll}/u.test(first.text)
+    ) {
+      const hyphen = /\p{L}-$/u.test(before.text);
+      const joined: TextSegment[] = [
+        ...prev.segments.slice(0, -1),
+        { ...before, text: hyphen ? before.text.slice(0, -1) : before.text },
+        ...(hyphen
+          ? []
+          : [
+              {
+                text: " ",
+                marks: before.marks.filter((m) => first.marks.includes(m)),
+              },
+            ]),
+        ...b.segments,
+      ];
+      out[at] = {
+        ...prev,
+        segments: joined,
+        starts: [...prev.starts, ...b.starts],
+      };
+    } else out.push(b);
+  }
   return out;
 }
