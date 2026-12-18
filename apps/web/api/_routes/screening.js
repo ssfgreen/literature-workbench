@@ -82,8 +82,10 @@ export function statementsFor(rows, resolvedWorkIds = new Map()) {
   return rows.map((row) => {
     const workId = row.work_id ?? resolvedWorkIds.get(row.id) ?? null;
     if (row.decision === "clear") {
-      return workId
-        ? { sql: "DELETE FROM screening_decisions WHERE id = ? OR work_id = ?", args: [row.id, workId] }
+      // Clearing by a legacy id removes that decision only. Clearing by a work's own id also removes the
+      // work's other open decisions; applied ones stay, so a stale browser copy cannot queue them again.
+      return resolvedWorkIds.get(row.id) === row.id
+        ? { sql: "DELETE FROM screening_decisions WHERE id = ? OR (work_id = ? AND applied_at IS NULL)", args: [row.id, row.id] }
         : { sql: "DELETE FROM screening_decisions WHERE id = ?", args: [row.id] };
     }
     return {
@@ -178,8 +180,10 @@ export function createScreeningHandler(deps = {}) {
       const rows = cleanIncoming(body.decisions);
       if (rows.length === 0) return res.status(400).json({ ok: false, error: "No valid decisions in the request." });
       await ensureWorkIdColumn(queryFn);
-      const idsToResolve = rows.filter((r) => !r.work_id).map((r) => r.id);
+      const idsToResolve = rows.flatMap((r) => [r.id, r.work_id]).filter(Boolean);
       const resolvedWorkIds = await resolveWorkIds(queryFn, idsToResolve, { preferScreening: true });
+      // A work_id from the client is kept only when it names a live work; otherwise the decision's id decides.
+      for (const r of rows) if (r.work_id && resolvedWorkIds.get(r.work_id) !== r.work_id) delete r.work_id;
       await writeBatchFn(statementsFor(rows, resolvedWorkIds));
       return res.status(200).json({ ok: true, saved: rows.length, decisions: await openDecisions(queryFn) });
     } catch (err) {

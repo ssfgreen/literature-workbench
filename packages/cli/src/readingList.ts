@@ -142,6 +142,45 @@ export async function fetchReadingList(db: DbClient): Promise<ReadingListRow[]> 
 }
 
 /**
+ * Resolve reading-list ids (work ids, catalogue paper ids, citekeys, screening ids) to their live
+ * `works.work_id`, in the same order of preference as the site and the 0006 backfill. Empty until the
+ * database has `works` with `retired_at`.
+ */
+export async function resolveReadingListWorkIds(db: DbClient, ids: Iterable<string>): Promise<Map<string, string>> {
+  const unique = [...new Set([...ids].filter((id) => typeof id === "string" && id.length > 0))];
+  const out = new Map<string, string>();
+  if (unique.length === 0) return out;
+  const ready = await db.execute("SELECT 1 FROM pragma_table_info('works') WHERE name = 'retired_at'");
+  if (ready.rows.length === 0) return out;
+  const byWork = new Map<string, string>();
+  const byPaper = new Map<string, string>();
+  const byCitekey = new Map<string, string>();
+  const byScreening = new Map<string, string>();
+  for (let i = 0; i < unique.length; i += 100) {
+    const chunk = unique.slice(i, i + 100);
+    const ph = chunk.map(() => "?").join(", ");
+    const res = await db.execute(
+      `SELECT work_id, legacy_paper_id, citekey, legacy_screening_id FROM works
+        WHERE retired_at IS NULL AND (work_id IN (${ph}) OR legacy_paper_id IN (${ph}) OR citekey IN (${ph}) OR legacy_screening_id IN (${ph}))
+        ORDER BY work_id`,
+      [...chunk, ...chunk, ...chunk, ...chunk]
+    );
+    for (const r of res.rows) {
+      const wid = String(r[0]);
+      byWork.set(wid, wid);
+      if (r[1] && !byPaper.has(String(r[1]))) byPaper.set(String(r[1]), wid);
+      if (r[2] && !byCitekey.has(String(r[2]))) byCitekey.set(String(r[2]), wid);
+      if (r[3] && !byScreening.has(String(r[3]))) byScreening.set(String(r[3]), wid);
+    }
+  }
+  for (const id of unique) {
+    const wid = byWork.get(id) ?? byPaper.get(id) ?? byCitekey.get(id) ?? byScreening.get(id);
+    if (wid) out.set(id, wid);
+  }
+  return out;
+}
+
+/**
  * Move reading list rows from a screening candidate's id to the id its record got in the catalogue.
  * The viewer lets a candidate go on the reading list from its paper page (which also records an
  * Include decision); `lit candidates apply` then gives the work a new citekey id, so without this the
@@ -160,6 +199,8 @@ export async function renameReadingListItems(
   const rank: Record<ReadingStatus, number> = { to_read: 0, reading: 1, done: 2 };
   const statements: Statement[] = [];
   const moved: Array<{ from: string; to: string; merged: boolean }> = [];
+  // A moved row belongs to the catalogue paper's work, not the candidate's: link it to what `to` names.
+  const toWork = await resolveReadingListWorkIds(db, rows.map((r) => renames.get(r.item_id) ?? "").filter(Boolean));
   for (const row of rows) {
     const to = renames.get(row.item_id);
     if (!to || to === row.item_id || !ID_PATTERN.test(to)) continue;
@@ -175,16 +216,18 @@ export async function renameReadingListItems(
     if (!target) {
       statements.push({
         sql: "INSERT INTO reading_list (item_id, work_id, added_at, position, status, note, projects, depth) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(item_id) DO NOTHING",
-        args: [to, row.work_id ?? null, row.added_at, row.position, row.status, row.note ?? null, JSON.stringify(row.projects), row.depth ?? null],
+        args: [to, toWork.get(to) ?? null, row.added_at, row.position, row.status, row.note ?? null, JSON.stringify(row.projects), row.depth ?? null],
       });
       statements.push({ sql: "DELETE FROM reading_list WHERE item_id = ?", args: [row.item_id] });
-      byId.set(to, { ...row, item_id: to });
+      const movedWork = toWork.get(to);
+      const { work_id: _candidateWork, ...rest } = row;
+      byId.set(to, { ...rest, item_id: to, ...(movedWork ? { work_id: movedWork } : {}) });
       moved.push({ from: row.item_id, to, merged: false });
       continue;
     }
     const first = row.position < target.position ? row : target;
     const note = [target.note, row.note].filter((n): n is string => Boolean(n && n.trim()));
-    const workId = target.work_id ?? row.work_id;
+    const workId = target.work_id ?? toWork.get(to);
     const merged: ReadingListRow = {
       item_id: to,
       ...(workId ? { work_id: workId } : {}),
@@ -236,6 +279,12 @@ export async function upsertReadingListItems(
     deduped.push({ ...entry, item_id: id });
   }
 
+  // Link each row to its work as it is written, as the site does, rather than waiting for a push to relink it.
+  const workIds = await resolveReadingListWorkIds(
+    db,
+    deduped.filter((e) => !byId.get(e.item_id!)?.work_id).map((e) => e.item_id!)
+  );
+
   const statements: Statement[] = [];
   let inserted = 0;
   let updated = 0;
@@ -257,10 +306,10 @@ export async function upsertReadingListItems(
     if (!current) {
       maxPos += 1;
       statements.push({
-        sql: "INSERT INTO reading_list (item_id, added_at, position, status, note, projects, depth) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        args: [id, now, maxPos, status, note, JSON.stringify(projects), depth],
+        sql: "INSERT INTO reading_list (item_id, work_id, added_at, position, status, note, projects, depth) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        args: [id, workIds.get(id) ?? null, now, maxPos, status, note, JSON.stringify(projects), depth],
       });
-      byId.set(id, { item_id: id, added_at: now, position: maxPos, status, ...(note ? { note } : {}), ...(depth ? { depth } : {}), projects });
+      byId.set(id, { item_id: id, ...(workIds.get(id) ? { work_id: workIds.get(id)! } : {}), added_at: now, position: maxPos, status, ...(note ? { note } : {}), ...(depth ? { depth } : {}), projects });
       inserted += 1;
       continue;
     }
@@ -269,12 +318,22 @@ export async function upsertReadingListItems(
     const projectsChanged = JSON.stringify(merged) !== JSON.stringify(current.projects);
     const shouldWriteNote = note !== null && (opts.updateNotes ? note !== (current.note ?? null) : !current.note);
     const shouldWriteDepth = depth !== null && depth !== (current.depth ?? null) && (opts.updateDepth || !current.depth);
+    const linkWork = !current.work_id ? workIds.get(id) : undefined;
     if (!projectsChanged && !shouldWriteNote && !shouldWriteDepth) {
+      if (linkWork) {
+        statements.push({ sql: "UPDATE reading_list SET work_id = COALESCE(work_id, ?) WHERE item_id = ?", args: [linkWork, id] });
+        current.work_id = linkWork;
+      }
       unchanged += 1;
       continue;
     }
     const sets: string[] = [];
     const args: Array<string | number | null> = [];
+    if (linkWork) {
+      sets.push("work_id = COALESCE(work_id, ?)");
+      args.push(linkWork);
+      current.work_id = linkWork;
+    }
     if (projectsChanged) {
       sets.push("projects = ?");
       args.push(JSON.stringify(merged));
