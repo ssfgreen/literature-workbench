@@ -202,7 +202,11 @@ const LOADING: FocusPaper = { state: "loading", text: null, highlights: null };
 /** One paper's reader text and highlights, kept in memory per paper. `retry` asks again after an error. */
 export function useFocusPaper(paperId: string | null | undefined): FocusPaper & { retry: () => void } {
   const [tick, setTick] = useState(0);
-  const [state, setState] = useState<FocusPaper>(() => (paperId ? (papers.get(paperId) ?? LOADING) : { state: "none", text: null, highlights: null }));
+  const initial = (id: string | null | undefined): FocusPaper => (id ? (papers.get(id) ?? LOADING) : { state: "none", text: null, highlights: null });
+  // The state names the paper it is for, so the render after a switch never shows the last paper's text.
+  const [held, setHeld] = useState<{ id: string | null | undefined; value: FocusPaper }>(() => ({ id: paperId, value: initial(paperId) }));
+  const state = held.id === paperId ? held.value : initial(paperId);
+  const setState = (value: FocusPaper) => setHeld({ id: paperId, value });
   useEffect(() => {
     if (!paperId) {
       setState({ state: "none", text: null, highlights: null });

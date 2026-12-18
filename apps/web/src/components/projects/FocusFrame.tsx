@@ -188,8 +188,10 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // A highlight's pop-up has Esc and the arrows of its own; a passcode prompt takes the keys.
-      if (keysPaused || document.querySelector(".ah-pop, .fr-pop")) return;
+      // A highlight's pop-up has Esc and the arrows of its own; a passcode prompt takes the keys. A focus
+      // reading pop-up has only Esc (the reader closes it), so the other keys still work under it.
+      if (keysPaused || document.querySelector(".ah-pop")) return;
+      if (e.key === "Escape" && document.querySelector(".fr-pop")) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyJ" || e.code === "KeyK")) {
         e.preventDefault();
         go(e.code === "KeyJ" ? nextId : prevId);

@@ -343,7 +343,9 @@ function Reader({ text, set, keysPaused }: ReaderProps) {
     });
   }, [blocks, visible]);
   const markers = useMemo(
-    () => blocks.map((b) => (b.kind === "list_item" ? (text.body.slice(b.start, b.runs[0]?.start ?? b.end).trim().replace(/^[-*+]$/, "•") || "•") : undefined)),
+    // The item's own number ("1." or "2)"), else a bullet; read from the line, not up to the first run,
+    // which may start after emphasis or a link bracket.
+    () => blocks.map((b) => (b.kind === "list_item" ? (/^\s*(\d{1,3}[.)])\s/.exec(text.body.slice(b.start, b.end))?.[1] ?? "•") : undefined)),
     [blocks, text.body]
   );
 
@@ -437,9 +439,10 @@ function Reader({ text, set, keysPaused }: ReaderProps) {
         let target: FocusHighlight | undefined;
         if (cur) target = e.key === "]" ? visible.find((h) => h.start > cur.start) : [...visible].reverse().find((h) => h.start < cur.start);
         else {
+          // Nothing below the top of the view: ] has nowhere to go and [ takes the last passage.
           const below = nextBelow(visible, col.current);
-          const at = below ? visible.indexOf(below) : 0;
-          target = e.key === "]" ? below : visible[Math.max(0, at - 1)];
+          const at = below ? visible.indexOf(below) : visible.length;
+          target = e.key === "]" ? below : at > 0 ? visible[at - 1] : undefined;
         }
         if (target) goTo(target, true);
       }
@@ -615,7 +618,7 @@ function nextBelow(visible: FocusHighlight[], col: HTMLElement | null): FocusHig
     const r = marks.get(h.seq)?.getBoundingClientRect();
     if (r && r.top >= 60) return h;
   }
-  return visible[0];
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------------------------

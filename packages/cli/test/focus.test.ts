@@ -199,6 +199,15 @@ test("push skips unchanged rows, re-anchors after the Markdown changes, and --te
   const [[textSha]] = (await db.execute("SELECT sha256 FROM paper_fulltext WHERE paper_id = 'gadgets2024'")).rows;
   assert.equal(setSha, textSha);
 
+  // A hand-edited file whose offsets no longer slice back to the quote is re-anchored, not pushed as it is.
+  const edited = JSON.parse(fs.readFileSync(path.join(dir, "library/focus/gadgets2024.json"), "utf8"));
+  edited.passages[0].start += 1;
+  fs.writeFileSync(path.join(dir, "library/focus/gadgets2024.json"), JSON.stringify(edited));
+  const fixed = await focus.focusPush(["gadgets2024"]);
+  assert.equal(fixed.reanchored.length, 1);
+  const rows = (await db.execute(`SELECT start, "end", quote FROM agent_highlights WHERE paper_id = 'gadgets2024'`)).rows;
+  for (const [s0, e0, q] of rows) assert.equal(text.slice(Number(s0), Number(e0)), q);
+
   // A second paper with Markdown and no focus file.
   fs.writeFileSync(path.join(dir, "_markdown/plain.md"), "<!-- page 1 -->\n\nJust some invented text for a plain paper.\n");
   writePapers(dir, [paper("gadgets2024", { markdown_path: "_markdown/gadgets.md" }), paper("nomd2024"), paper("plain2024", { markdown_path: "_markdown/plain.md" })]);
@@ -208,6 +217,12 @@ test("push skips unchanged rows, re-anchors after the Markdown changes, and --te
   const textOnly = await focus.focusPush(["plain2024"], { textOnly: true });
   assert.equal(textOnly.text_written, 1);
   assert.equal(textOnly.sets_written, 0);
+  // push --text-only with no selection takes every paper with Markdown, not only those with a focus file.
+  await db.execute("DELETE FROM paper_fulltext WHERE paper_id = 'plain2024'");
+  const all = await capture(() => focus.runFocusCommand(["push"], { "text-only": true }));
+  const allReport = JSON.parse(all.out);
+  assert.equal(allReport.text_written, 1);
+  assert.equal(allReport.text_unchanged, 1);
   writePapers(dir, [paper("gadgets2024", { markdown_path: "_markdown/gadgets.md" }), paper("nomd2024")]);
 });
 

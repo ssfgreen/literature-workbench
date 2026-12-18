@@ -507,9 +507,13 @@ export async function focusPush(ids: string[], opts: { textOnly?: boolean; dryRu
     } else report.text_unchanged++;
 
     if (focus) {
-      if (focus.text_sha256 !== t.sha256 || focus.reader_text_version !== READER_TEXT_VERSION) {
+      // A passage that no longer slices back to its quote, or has another colour (a hand-edited file), is
+      // re-anchored like a reconverted paper's, so nothing unverified reaches the database.
+      const passages = Array.isArray(focus.passages) ? focus.passages : [];
+      const verified = passages.every((p) => isFocusColour(p.colour) && typeof p.quote === "string" && t.reader.text.slice(p.start, p.end) === p.quote);
+      if (!verified || focus.text_sha256 !== t.sha256 || focus.reader_text_version !== READER_TEXT_VERSION) {
         // The paper was reconverted (or the reader text format changed): move the passages to the new text.
-        const r = reanchorPassages(t.reader.text, Array.isArray(focus.passages) ? focus.passages : []);
+        const r = reanchorPassages(t.reader.text, passages.filter((p) => typeof p.quote === "string"));
         focus = { ...focus, reader_text_version: READER_TEXT_VERSION, text_sha256: t.sha256, coverage: round3(r.coverage), passages: r.anchored };
         report.reanchored.push({ paper_id: id, kept: r.anchored.length, dropped: r.dropped });
         if (!opts.dryRun) writeFocusFile(focus);
@@ -616,8 +620,11 @@ export async function runFocusCommand(positional: string[], flags: Record<string
   }
 
   if (sub === "push") {
-    const ids = await selectIds(args, flags, loadPapers(), focusFileIds);
-    console.log(JSON.stringify(await focusPush(ids, { textOnly: Boolean(flags["text-only"]), dryRun: Boolean(flags["dry-run"]) }), null, 2));
+    const papers = loadPapers();
+    const textOnly = Boolean(flags["text-only"]);
+    // With --text-only and no selection, every paper with Markdown: the papers without a focus file are the point of it.
+    const ids = await selectIds(args, flags, papers, textOnly ? () => papers.filter((p) => p.markdown_path).map((p) => p.id) : focusFileIds);
+    console.log(JSON.stringify(await focusPush(ids, { textOnly, dryRun: Boolean(flags["dry-run"]) }), null, 2));
     return;
   }
 

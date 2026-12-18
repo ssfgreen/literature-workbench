@@ -181,7 +181,9 @@ export interface NormalisedText {
   ends: Uint32Array;
 }
 
-const TAG_AT = /<\/?[a-z][^>]*>/iy;
+// A tag is a name and, on the same line, at most 200 characters of attributes, so a stray "<" in the
+// text (the "n<k" of a formula) does not swallow everything up to the next ">", pages later.
+const TAG_AT = /<\/?[a-z][a-z0-9-]*(?:\s[^<>\n]{0,200})?\/?>/iy;
 const MARK = /\p{M}/u;
 const TAG_HOLDER = "\u0000"; // a tag during the hyphen pass: neither a word character nor white space
 const LINE_HYPHEN = /(\w)-\s*\n\s*(\w)/g;
@@ -375,7 +377,7 @@ interface Span {
 }
 
 const TRIM_CHAR = /[\s*_`]/;
-const MARKUP = /<!--[\s\S]*?-->|<\/?[a-z][^>]*>/gi;
+const MARKUP = /<!--[\s\S]*?-->|<\/?[a-z][a-z0-9-]*(?:\s[^<>\n]{0,200})?\/?>/gi;
 
 const intersects = (a: Span, b: Span) => a.start < b.end && b.start < a.end;
 const cut80 = (s: string) => (s.length > 80 ? s.slice(0, 80) : s);
@@ -434,7 +436,8 @@ function anchorItems(text: string, items: AnchorItem[]): AnchorResult {
     const lineStart = text.lastIndexOf("\n", span.start - 1) + 1;
     let lineEnd = text.indexOf("\n", span.end);
     if (lineEnd === -1) lineEnd = text.length;
-    return /^[\s#*_]*$/.test(text.slice(lineStart, span.start)) && /^[\s*_]*$/.test(text.slice(span.end, lineEnd));
+    // Leading #s, emphasis and white space, and a section number ("2 ", "3.1. ") before the span.
+    return /^[\s#*_]*(?:\d+(?:\.\d+)*\.?\s+[\s*_]*)?$/.test(text.slice(lineStart, span.start)) && /^[\s*_]*$/.test(text.slice(span.end, lineEnd));
   };
 
   const accepted: Array<AnchoredPassage> = [];
@@ -469,6 +472,9 @@ function anchorItems(text: string, items: AnchorItem[]): AnchorResult {
     if (shortHeading) {
       candidates = candidates.filter(isHeadingLine);
       if (!candidates.length) return drop("too_short");
+    } else if (item.colour === "purple") {
+      // A heading quote prefers a heading line to the same words in the prose.
+      candidates = [...candidates.filter(isHeadingLine), ...candidates.filter((c) => !isHeadingLine(c))];
     }
     if (!candidates.length) return drop("not_found");
 

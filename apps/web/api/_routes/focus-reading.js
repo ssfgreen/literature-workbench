@@ -79,7 +79,8 @@ export function createFocusReadingHandler(deps = { dbConfigured, query }) {
         created_at: hasSet ? strOrNull(r.created_at) : null,
       };
     });
-    if (notModified(req, res, computeEtag(JSON.stringify(rows.map((r) => [r.paper_id, r.sha256, r.created_at, r.kept]))))) return;
+    // Over what the answer holds, so a change of coverage or model alone is not answered 304.
+    if (notModified(req, res, computeEtag(JSON.stringify(papers)))) return;
     return res.status(200).json({ ok: true, configured: true, migrated: true, papers });
   }
 
@@ -91,7 +92,7 @@ export function createFocusReadingHandler(deps = { dbConfigured, query }) {
       [text] = await deps.query("SELECT format_version, sha256, chars, pages, body FROM paper_fulltext WHERE paper_id = ?", [paperId]);
       if (!text) return res.status(404).json({ ok: false, error: `No full text for ${paperId}.` });
       [set] = await deps.query(
-        "SELECT provenance, model, prompt_version, created_at, coverage, text_sha256 FROM agent_highlight_sets WHERE paper_id = ?",
+        "SELECT provenance, model, prompt_version, created_at, coverage, text_sha256, pushed_at FROM agent_highlight_sets WHERE paper_id = ?",
         [paperId]
       );
       items = set
@@ -103,7 +104,9 @@ export function createFocusReadingHandler(deps = { dbConfigured, query }) {
     }
     const body = String(text.body);
     const sha = String(text.sha256);
-    const etag = computeEtag(`${sha}:${set ? String(set.created_at) : ""}`);
+    // The text hash and the set's created_at, plus what a push changes without them (a stale set brought
+    // back in step keeps its created_at), so a re-pushed set is never answered 304.
+    const etag = computeEtag(`${sha}:${set ? `${String(set.created_at)}:${String(set.text_sha256)}:${String(set.pushed_at)}` : ""}`);
     if (notModified(req, res, etag)) return;
     const stale = Boolean(set) && String(set.text_sha256) !== sha;
     return res.status(200).json({

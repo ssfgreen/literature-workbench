@@ -200,14 +200,34 @@ test("each drop reason", () => {
 });
 
 test("a short purple quote is accepted only on a heading line", () => {
-  const r = anchorPassages(T, [P("2 Method", "purple"), P("Method", "purple")]);
+  const r = anchorPassages(T, [P("2 Method", "purple")]);
   assert.equal(r.anchored.length, 1);
   assert.equal(r.anchored[0].quote, "2 Method");
-  assert.deepEqual(r.dropped.map((d) => d.reason), ["too_short"]);
+  // The heading text without its section number is a heading line too.
+  const bare = anchorPassages("Prose first.\n\n## **3.1 Results**\n\nMore prose.\n", [P("Results", "purple")]);
+  assert.equal(bare.anchored.length, 1);
+  assert.equal(bare.anchored[0].quote, "Results");
   const body = anchorPassages("Some text about a Method here.\n", [P("Method", "purple")]);
   assert.deepEqual(body.dropped.map((d) => d.reason), ["too_short"]);
   const yellow = anchorPassages(T, [P("2 Method", "yellow")]);
   assert.deepEqual(yellow.dropped.map((d) => d.reason), ["too_short"]);
+});
+
+test("a purple quote prefers the heading line to the same words earlier in the prose", () => {
+  const text = "<!-- page 1 -->\n\nIn this introduction we set out the problem.\n\n## Introduction\n\nBody text.\n";
+  const r = anchorPassages(text, [P("Introduction", "purple", { page: 1 })]);
+  assert.equal(r.anchored.length, 1);
+  assert.equal(r.anchored[0].start, text.indexOf("## Introduction") + 3);
+});
+
+test("a stray < in the text does not swallow the text up to the next >", () => {
+  const text = "We keep trials where n<k holds.\n\nParticipants completed twelve sessions over four weeks.\n\nThe effect held (p > .05 was not seen).\n";
+  assert.ok(normaliseForQuote(text).includes("participants completed twelve sessions"));
+  const r = anchorPassages(text, [P("Participants completed twelve sessions over four weeks.", "yellow")]);
+  assert.equal(r.anchored.length, 1);
+  assert.equal(r.anchored[0].quote, "Participants completed twelve sessions over four weeks.");
+  // Real tags still count as markup.
+  assert.equal(normaliseForQuote("x<sup>2</sup> and <a href=\"https://example.org\">a link</a>"), "x 2 and a link");
 });
 
 test("why is cut and blank why becomes null; coverage counts only non-purple passages", () => {
