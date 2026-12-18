@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { PdfPane } from "./PdfPane";
+import { PdfPane, type PdfHighlight } from "./PdfPane";
+import type { PdfTextItem } from "../../utils/learnAnchors";
 import { findLessonPdf, forgetLessonPdf, type PdfSource } from "../../utils/learnStore";
 import { usePaperMarks } from "../../utils/paperMarks";
 import "./learn.css";
@@ -19,6 +20,17 @@ interface Props {
   textOnly?: boolean;
   /** The work's id: the reader's own highlights and comments on the text are kept under it. */
   workId?: string;
+  /** Passages to show at full strength, the rest faded (focus reading's agent passages). Read only. */
+  highlights?: PdfHighlight[];
+  /** What a click on one of `highlights` shows. */
+  describePassage?: (id: string) => React.ReactNode;
+  /** Shown before the text, in the same scroll (the owner's abstract), and its text to leave out below. */
+  lead?: React.ReactNode;
+  abstractText?: string;
+  /** Each page's text as it is read: for placing passages by their words. */
+  onPageTexts?: (pages: Array<PdfTextItem[] | undefined>, done: boolean) => void;
+  /** No PDF can be read here (none in Zotero, or it would not open): the host may show something else. */
+  onUnavailable?: () => void;
 }
 
 const NONE: never[] = [];
@@ -27,16 +39,18 @@ const NONE: never[] = [];
  * Any paper read from its PDF in Zotero, as the PDF's pages or as text with its figures and tables: the
  * Learn view's paper pane on its own, without a lesson's passages.
  */
-const PaperReader: React.FC<Props> = ({ paper, textOnly, workId }) => {
+const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, highlights, describePassage, lead, abstractText, onPageTexts, onUnavailable }) => {
   const marks = usePaperMarks(workId ?? null);
   const [passcode, setPasscode] = useState("");
   const [pdf, setPdf] = useState<PdfSource>({ state: "loading" });
   const relooked = useRef(false);
+  const [failed, setFailed] = useState(false);
   const { title, doi, zoteroPdfKey, zoteroPdfSynced } = paper;
 
   useEffect(() => {
     let live = true;
     relooked.current = false;
+    setFailed(false);
     if (zoteroPdfKey && /^[A-Z0-9]{8}$/.test(zoteroPdfKey)) {
       setPdf(
         zoteroPdfSynced === false
@@ -54,9 +68,17 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, workId }) => {
     };
   }, [title, doi, zoteroPdfKey, zoteroPdfSynced]);
 
+  const unavailable = failed || pdf.state === "missing";
+  const tellHost = useRef(onUnavailable);
+  tellHost.current = onUnavailable;
+  useEffect(() => {
+    if (unavailable) tellHost.current?.();
+  }, [unavailable]);
+
   if (pdf.state !== "ready")
     return (
       <div className="learn-pdf-missing">
+        {lead}
         {pdf.state === "loading" ? (
           <p>Looking for the PDF in your Zotero library...</p>
         ) : (
@@ -96,15 +118,20 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, workId }) => {
       marks={workId ? marks : undefined}
       embedded={textOnly}
       url={pdf.url}
-      highlights={NONE}
+      highlights={highlights ?? NONE}
       marking="focus"
-      plain
+      plain={!highlights?.length}
+      autoScroll={false}
+      lead={lead}
+      abstractText={abstractText}
+      onPageTexts={onPageTexts}
+      describePassage={describePassage}
       fixedView={textOnly ? "text" : undefined}
       focusKey="reader"
       title={title}
       onError={() => {
         // A remembered attachment may have been replaced in Zotero: look it up afresh, once.
-        if (relooked.current || zoteroPdfKey || !doi) return;
+        if (relooked.current || zoteroPdfKey || !doi) return setFailed(true);
         relooked.current = true;
         forgetLessonPdf(doi);
         void findLessonPdf({ doi, title }).then(setPdf);

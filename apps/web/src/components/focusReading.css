@@ -308,3 +308,10 @@
   font-size: 1.05em;
   margin: 12px 0 6px;
 }
+
+/* Focus reading on the PDF (FocusPdfReader.tsx): the same toolbar above PaperReader's text. */
+.fpr-toolbar { position: static; flex: none; margin: 0; padding: 6px 0; }
+.fpr-note { margin: 8px 0; font-size: 13px; }
+.fpr-undimmed .learn-text.is-dim .learn-rest,
+.fpr-undimmed .learn-text.is-dim .learn-text-h .learn-rest { opacity: 1; }
+.learn-text .learn-rest { transition: opacity 150ms ease; }
