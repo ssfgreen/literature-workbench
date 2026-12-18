@@ -5,6 +5,7 @@ import { HighlightableAbstract } from "../HighlightableAbstract";
 import { VenueTierBadge } from "../VenueTier";
 import type { PaperNode } from "../../types";
 import type { RichNotesHandle } from "./RichNotes";
+import { SpeedReader } from "./SpeedReader";
 
 // The screen of focus mode, shared by a project's reading list and the plain Reading list: one
 // abstract, the notes on it, Open in Zotero and Next. What the works are, their order and where the
@@ -104,8 +105,11 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const keepEditor = useRef(false);
   const exit = useRef(onExit);
   exit.current = onExit;
+  // Speed reading: the abstract one word at a time, in place of the abstract.
+  const [speed, setSpeed] = useState(false);
 
   const id = work?.id;
+  const canSpeed = !!work?.abstract?.trim();
 
   // The app under the overlay takes no focus or clicks (Tab stays in focus mode); and leaving the
   // browser's full screen (Esc, which the page never sees) leaves focus mode too.
@@ -170,6 +174,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
     if (root.current) root.current.scrollTop = 0;
     if (keepEditor.current) editor.current?.focus();
     keepEditor.current = false;
+    setSpeed(false);
     // The notes were swapped for the next work's: if the focus did not come back to them (it was in a
     // removed formula box, say), writing is over, whether or not a blur event said so.
     const t = window.setTimeout(() => {
@@ -197,10 +202,11 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
         e.preventDefault();
         editor.current?.focus();
       } else if (k === "o") zotero.current?.click();
+      else if (k === "s" && canSpeed) setSpeed(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, nextId, prevId, keysPaused]);
+  }, [go, nextId, prevId, keysPaused, canSpeed]);
 
   if (!work)
     return createPortal(
@@ -239,7 +245,14 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
               </>
             ) : null}
           </p>
-          {work.abstract && work.paperId ? (
+          {canSpeed && !speed && (
+            <button className="proj-focus-speed" onClick={() => setSpeed(true)} title="Read the abstract one word at a time (s)">
+              Speed read
+            </button>
+          )}
+          {speed && work.abstract ? (
+            <SpeedReader key={work.id} text={work.abstract} onExit={() => setSpeed(false)} />
+          ) : work.abstract && work.paperId ? (
             <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" />
           ) : (
             <p className="proj-focus-none">{work.noAbstract}</p>

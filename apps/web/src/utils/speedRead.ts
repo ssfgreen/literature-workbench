@@ -1,0 +1,144 @@
+// Speed reading (one word at a time, in the same place): splitting an abstract into words, the letter
+// the eye rests on, how long each word stays up, and the line or paragraph around it.
+
+export interface SpeedWord {
+  text: string;
+  /** Which paragraph of the abstract the word is in, from 0. */
+  para: number;
+  /** Which line of its paragraph, from 0, for the "current line" periphery. */
+  line: number;
+}
+
+export type Periphery = "off" | "line" | "paragraph";
+
+export interface SpeedSettings {
+  wpm: number;
+  periphery: Periphery;
+}
+
+export const WPM_PRESETS = [200, 250, 300, 350, 400, 450, 500, 600, 700, 800] as const;
+export const MIN_WPM = 100;
+export const MAX_WPM = 1200;
+export const WPM_STEP = 25;
+export const DEFAULT_SPEED: SpeedSettings = { wpm: 300, periphery: "off" };
+
+/** Roughly how many characters make up a line of the periphery. */
+export const LINE_CHARS = 64;
+
+export function clampWpm(n: number): number {
+  if (!Number.isFinite(n)) return DEFAULT_SPEED.wpm;
+  return Math.min(MAX_WPM, Math.max(MIN_WPM, Math.round(n)));
+}
+
+/** The abstract's words, by paragraph (a blank line, or a line break, starts a new one), and broken into lines. */
+export function speedWords(text: string, lineChars = LINE_CHARS): SpeedWord[] {
+  const out: SpeedWord[] = [];
+  const paras = text
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  paras.forEach((p, para) => {
+    let line = 0;
+    let used = 0;
+    for (const w of p.split(/\s+/).filter(Boolean)) {
+      if (used > 0 && used + 1 + w.length > lineChars) {
+        line++;
+        used = 0;
+      }
+      used += (used > 0 ? 1 : 0) + w.length;
+      out.push({ text: w, para, line });
+    }
+  });
+  return out;
+}
+
+const LETTER = /[\p{L}\p{N}]/u;
+
+/**
+ * The letter the eye rests on (its optimal recognition point): a little left of the middle of the word,
+ * leading punctuation not counted. Returns an index into the word as written.
+ */
+export function focusIndex(word: string): number {
+  const chars = Array.from(word);
+  let start = chars.findIndex((c) => LETTER.test(c));
+  if (start < 0) return Math.floor((chars.length - 1) / 2);
+  let end = chars.length - 1;
+  while (end > start && !LETTER.test(chars[end])) end--;
+  const len = end - start + 1;
+  const at = len <= 1 ? 0 : len <= 5 ? 1 : len <= 9 ? 2 : len <= 13 ? 3 : 4;
+  // Index in UTF-16 code units, for slicing the string.
+  return chars.slice(0, start + at).join("").length;
+}
+
+/** Splits a word round its focus letter: before, the letter, after. */
+export function splitAtFocus(word: string): [string, string, string] {
+  const i = focusIndex(word);
+  const ch = Array.from(word.slice(i))[0] ?? "";
+  return [word.slice(0, i), ch, word.slice(i + ch.length)];
+}
+
+/** How long a word stays up, in ms: longer at the end of a sentence or clause, and for long words. */
+export function wordDelay(word: string, wpm: number): number {
+  const base = 60000 / clampWpm(wpm);
+  let f = 1;
+  if (/[.!?]["'”’)\]]*$/.test(word)) f = 2.2;
+  else if (/[;:]["'”’)\]]*$/.test(word)) f = 1.8;
+  else if (/[,)\u2014-]["'”’)\]]*$/.test(word)) f = 1.4;
+  const letters = word.replace(/[^\p{L}\p{N}]/gu, "").length;
+  if (letters > 8) f += Math.min(0.6, (letters - 8) * 0.08);
+  return Math.round(base * f);
+}
+
+/** The time left from word `from` (included) to the end, in ms. */
+export function timeLeft(words: SpeedWord[], from: number, wpm: number): number {
+  let t = 0;
+  for (let i = Math.max(0, from); i < words.length; i++) t += wordDelay(words[i].text, wpm);
+  return t;
+}
+
+/** The indices of the words shown faintly round the current one, [start, end). */
+export function peripheryRange(words: SpeedWord[], i: number, mode: Periphery): [number, number] {
+  const w = words[i];
+  if (!w || mode === "off") return [i, i];
+  const same = (o: SpeedWord) => o.para === w.para && (mode === "paragraph" || o.line === w.line);
+  let a = i;
+  while (a > 0 && same(words[a - 1])) a--;
+  let b = i + 1;
+  while (b < words.length && same(words[b])) b++;
+  return [a, b];
+}
+
+/** The start of the sentence before the one word `i` is in (or of its own, if `i` is well into it). */
+export function sentenceBack(words: SpeedWord[], i: number): number {
+  const ends = (k: number) => k >= 0 && /[.!?]["'”’)\]]*$/.test(words[k].text);
+  let s = Math.min(i, words.length - 1);
+  // The start of the current sentence.
+  while (s > 0 && !ends(s - 1)) s--;
+  if (i - s > 2 || s === 0) return s;
+  // Already at its start: go to the start of the one before.
+  let p = s - 1;
+  while (p > 0 && !ends(p - 1)) p--;
+  return Math.max(0, p);
+}
+
+const KEY = "lw.speedRead";
+
+export function loadSpeedSettings(): SpeedSettings {
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null;
+    if (!raw) return { ...DEFAULT_SPEED };
+    const v = JSON.parse(raw) as Partial<SpeedSettings>;
+    const periphery: Periphery = v.periphery === "line" || v.periphery === "paragraph" ? v.periphery : "off";
+    return { wpm: clampWpm(Number(v.wpm)), periphery };
+  } catch {
+    return { ...DEFAULT_SPEED };
+  }
+}
+
+export function saveSpeedSettings(s: SpeedSettings): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    // Private mode or full: the settings last for this visit only.
+  }
+}
