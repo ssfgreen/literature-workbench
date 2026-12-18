@@ -3,7 +3,10 @@ import {
   MAX_WPM,
   MIN_WPM,
   WPM_PRESETS,
+  MAX_DIM,
+  MIN_DIM,
   WPM_STEP,
+  clampDim,
   clampWpm,
   isAround,
   loadSpeedSettings,
@@ -70,7 +73,7 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
 
   const update = useCallback((s: Partial<SpeedSettings>) => {
     setSettings((old) => {
-      const next = { ...old, ...s, wpm: clampWpm(s.wpm ?? old.wpm) };
+      const next = { ...old, ...s, wpm: clampWpm(s.wpm ?? old.wpm), dim: clampDim(s.dim ?? old.dim) };
       saveSpeedSettings(next);
       return next;
     });
@@ -170,7 +173,7 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
     : [...WPM_PRESETS, settings.wpm].sort((a, b) => a - b);
 
   return (
-    <section className="sr" aria-label="Speed reading">
+    <section className="sr" aria-label="Speed reading" style={{ "--sr-dim": settings.dim } as React.CSSProperties}>
       <div
         className={`sr-stage ${around ? `is-around is-${settings.periphery}` : ""}`}
         ref={stage}
@@ -277,6 +280,21 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
             </button>
           ))}
         </div>
+        {settings.periphery !== "off" && (
+          <label className="sr-group sr-dim" title="How strongly the text round the word shows">
+            Opacity
+            <input
+              type="range"
+              min={MIN_DIM}
+              max={MAX_DIM}
+              step={0.05}
+              value={settings.dim}
+              onChange={(e) => update({ dim: Number(e.target.value) })}
+              aria-label="Opacity of the text round the word"
+            />
+            <span className="sr-dim-val">{Math.round(settings.dim * 100)}%</span>
+          </label>
+        )}
         <span className="sr-count">
           {index + 1} of {words.length} · {clock(timeLeft(words, index, settings.wpm))} left
           {around && !playing ? " · Paused" : ""}

@@ -24,13 +24,22 @@ export const isAround = (p: Periphery) => p === "sentence-around" || p === "para
 export interface SpeedSettings {
   wpm: number;
   periphery: Periphery;
+  /** How strongly the text round the word shows, from MIN_DIM to MAX_DIM. */
+  dim: number;
 }
 
 export const WPM_PRESETS = [200, 250, 300, 350, 400, 450, 500, 600, 700, 800] as const;
 export const MIN_WPM = 100;
 export const MAX_WPM = 1200;
 export const WPM_STEP = 25;
-export const DEFAULT_SPEED: SpeedSettings = { wpm: 300, periphery: "off" };
+export const MIN_DIM = 0.1;
+export const MAX_DIM = 0.7;
+export const DEFAULT_SPEED: SpeedSettings = { wpm: 300, periphery: "off", dim: 0.3 };
+
+export function clampDim(n: number): number {
+  if (!Number.isFinite(n)) return DEFAULT_SPEED.dim;
+  return Math.min(MAX_DIM, Math.max(MIN_DIM, Math.round(n * 100) / 100));
+}
 
 /** Roughly how many characters make up a line of the periphery. */
 export const LINE_CHARS = 64;
@@ -155,7 +164,7 @@ export function loadSpeedSettings(): SpeedSettings {
     if (!raw) return { ...DEFAULT_SPEED };
     const v = JSON.parse(raw) as Partial<SpeedSettings>;
     const periphery: Periphery = PERIPHERIES.includes(v.periphery as Periphery) ? (v.periphery as Periphery) : "off";
-    return { wpm: clampWpm(Number(v.wpm)), periphery };
+    return { wpm: clampWpm(Number(v.wpm)), periphery, dim: v.dim == null ? DEFAULT_SPEED.dim : clampDim(Number(v.dim)) };
   } catch {
     return { ...DEFAULT_SPEED };
   }

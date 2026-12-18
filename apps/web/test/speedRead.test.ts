@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clampWpm, splitHyphens, focusIndex, peripheryRange, sentenceBack, speedWords, splitAtFocus, timeLeft, wordDelay } from "../src/utils/speedRead.ts";
+import { clampDim, clampWpm, splitHyphens, focusIndex, peripheryRange, sentenceBack, speedWords, splitAtFocus, timeLeft, wordDelay } from "../src/utils/speedRead.ts";
 
 test("the focus letter sits a little left of the middle, leading punctuation not counted", () => {
   assert.deepEqual(splitAtFocus("a"), ["", "a", ""]);
@@ -69,4 +69,11 @@ test("hyphenated words split after the hyphen and keep their sentence", () => {
   assert.equal(wordDelay("peer-", 300), 200);
   assert.deepEqual(peripheryRange(w, 5, "sentence-around"), [4, 6]);
   assert.deepEqual(peripheryRange(w, 1, "paragraph-around"), [0, 6]);
+});
+
+test("the opacity of the text round the word stays within its range", () => {
+  assert.equal(clampDim(0), 0.1);
+  assert.equal(clampDim(0.95), 0.7);
+  assert.equal(clampDim(0.456), 0.46);
+  assert.equal(clampDim(Number.NaN), 0.3);
 });
