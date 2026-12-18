@@ -35,6 +35,10 @@ interface Props {
   onSelectAuthor: (id: string) => void;
   onSelectPair: (a: string, b: string) => void;
   onClear: () => void;
+  /** authors the graph search matches, lit up while the rest dim; null for no search */
+  highlight?: Set<string> | null;
+  /** bring this author into view; a new seq repeats the move for the same author */
+  centreOn?: { id: string; seq: number } | null;
 }
 
 interface AuthorGraphDebug {
@@ -59,7 +63,22 @@ const fmt = (n: number) => n.toLocaleString("en-GB");
 const clip = (t: string, n = 70) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
 const paperRef = (p: PaperNode | undefined) => (p ? `${clip(p.title)} (${p.year ?? "n.d."})` : "Unknown work");
 
-const AuthorGraphImpl: React.FC<Props> = ({ graph, works, edges, index, nodesById, minWeight, sizeBy, selectedId, withId, onSelectAuthor, onSelectPair, onClear }) => {
+const AuthorGraphImpl: React.FC<Props> = ({
+  graph,
+  works,
+  edges,
+  index,
+  nodesById,
+  minWeight,
+  sizeBy,
+  selectedId,
+  withId,
+  onSelectAuthor,
+  onSelectPair,
+  onClear,
+  highlight = null,
+  centreOn = null,
+}) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLCanvasElement>(null);
   const topRef = useRef<HTMLCanvasElement>(null);
@@ -164,6 +183,7 @@ const AuthorGraphImpl: React.FC<Props> = ({ graph, works, edges, index, nodesByI
     withId,
     focusLinks,
     neighbours,
+    highlight,
     hoverId,
     hoverLinks,
     labelBudget: size.width < 600 ? LABEL_BUDGET_NARROW : LABEL_BUDGET,
@@ -269,14 +289,53 @@ const AuthorGraphImpl: React.FC<Props> = ({ graph, works, edges, index, nodesByI
     drawBaseNow();
   }, [layout, size, drawBaseNow]);
 
-  // Fit on a new layout or a resize.
+  // An author just brought into view from the search, kept in view when the inspector opening resizes the canvas.
+  const centredRef = useRef<{ id: string; at: number } | null>(null);
+  const centreNow = useCallback(
+    (id: string, animate: boolean): boolean => {
+      const top = topRef.current;
+      const zoom = zoomRef.current;
+      const n = layout.byId.get(id);
+      if (!top || !zoom || !n) return false;
+      const k = Math.max(transformRef.current.k, 1.6);
+      const t = d3.zoomIdentity.translate(size.width / 2 - n.x * k, size.height / 2 - n.y * k).scale(k);
+      const sel = d3.select<HTMLCanvasElement, unknown>(top);
+      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      if (animate && !reduce) sel.transition().duration(450).call(zoom.transform, t);
+      else sel.call(zoom.transform, t);
+      return true;
+    },
+    [layout, size],
+  );
+
+  // Fit on a new layout or a resize, unless an author was just brought into view.
   useEffect(() => {
+    const c = centredRef.current;
+    if (c && Date.now() - c.at < 2000 && centreNow(c.id, false)) return;
     fit();
-  }, [fit]);
+  }, [fit, centreNow]);
 
   useEffect(() => {
     drawBaseNow();
-  }, [drawn, focusLinks, selectedId, withId, wMax, size, drawBaseNow]);
+  }, [drawn, focusLinks, selectedId, withId, highlight, wMax, size, drawBaseNow]);
+
+  // Bring an author picked from the search into view, once per request (picking one outside the top adds it
+  // to the layout a render later).
+  // A request older than a moment is one this graph missed while the other view was showing: ignore it.
+  const centredSeqRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!centreOn || centredSeqRef.current === centreOn.seq || Date.now() - centreOn.seq > 2000) return;
+    if (!layout.byId.has(centreOn.id)) return;
+    const { id, seq } = centreOn;
+    centredRef.current = { id, at: Date.now() };
+    // After the fit that a new layout runs, so the move is not undone.
+    const timer = window.setTimeout(() => {
+      centredSeqRef.current = seq;
+      centreNow(id, true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [centreOn, layout]);
 
   useEffect(() => {
     scheduleTop();

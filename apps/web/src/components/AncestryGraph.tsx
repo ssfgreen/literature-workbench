@@ -40,6 +40,10 @@ interface Props {
   selectedId: string | null;
   sizeBy: SizeBy;
   onSelect: (id: string | null) => void;
+  /** works the graph search matches, lit up while the rest dim; null for no search */
+  highlight?: Set<string> | null;
+  /** bring this work into view; a new seq repeats the move for the same work */
+  centreOn?: { id: string; seq: number } | null;
 }
 
 type EdgeMode = "auto" | "all" | "focus";
@@ -74,7 +78,7 @@ const LABEL_BUDGET = 70;
 const LABEL_BUDGET_NARROW = 28;
 const SETTLE_MS = 120;
 
-const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, onSelect }) => {
+const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, onSelect, highlight = null, centreOn = null }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLCanvasElement>(null);
   const topRef = useRef<HTMLCanvasElement>(null);
@@ -188,6 +192,7 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
     selectedId,
     focus,
     focusEdges,
+    highlight,
     hoverId,
     hoverEdges,
     labelCandidates: labelCandidatesRef.current,
@@ -253,12 +258,13 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
 
   useEffect(() => {
     drawBaseNow();
-  }, [layout, citeEdges, focus, focusEdges, selectedId, showBackgroundEdges, size, drawBaseNow]);
+  }, [layout, citeEdges, focus, focusEdges, selectedId, highlight, showBackgroundEdges, size, drawBaseNow]);
 
   useEffect(() => {
     scheduleTop();
   }, [hoverId, hoverEdges, scheduleTop]);
 
+  const zoomRef = useRef<d3.ZoomBehavior<HTMLCanvasElement, unknown> | null>(null);
   // Zoom and pan: move the stale base bitmap with CSS, redraw the top canvas, redraw the base when settled.
   useEffect(() => {
     const top = topRef.current;
@@ -289,13 +295,39 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
         }, SETTLE_MS);
       });
     sel.call(zoom);
+    zoomRef.current = zoom;
     return () => {
       sel.on(".zoom", null);
+      zoomRef.current = null;
       if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     };
   }, [scheduleTop, drawBaseNow]);
+
+  // Bring a work picked from the search into view, zoomed in far enough to read its neighbours. A filter
+  // change in the same step can bring the work into the layout a render later, and the inspector opening
+  // resizes the canvas (a new layout), so for a moment after the request each new layout re-centres it.
+  const centredRef = useRef<{ seq: number; layout: unknown } | null>(null);
+  useEffect(() => {
+    const top = topRef.current;
+    const zoom = zoomRef.current;
+    // A request older than a moment is one this graph missed while the other view was showing: ignore it.
+    if (!centreOn || Date.now() - centreOn.seq > 2000) return;
+    const done = centredRef.current;
+    if (done && done.seq === centreOn.seq && done.layout === layout) return;
+    const n = layout.byId.get(centreOn.id);
+    if (!top || !zoom || !n) return;
+    const first = !done || done.seq !== centreOn.seq;
+    centredRef.current = { seq: centreOn.seq, layout };
+    const k = Math.max(first ? transformRef.current.k : 0, 2.5);
+    const t = d3.zoomIdentity.translate(size.width / 2 - n.x * k, size.height / 2 - n.y * k).scale(k);
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const sel = d3.select<HTMLCanvasElement, unknown>(top);
+    if (reduce || !first) sel.call(zoom.transform, t);
+    else sel.transition().duration(450).call(zoom.transform, t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [centreOn, layout]);
 
   // Pointer handling.
   const pointerTypeRef = useRef<string>("mouse");
