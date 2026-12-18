@@ -94,6 +94,21 @@ test("split credit shares each citation among the cited paper's authors", () => 
   assert.equal(gr.shown[0].id, g);
 });
 
+test("lead credit goes to the first author, or to the joint first authors a paper marks", () => {
+  const w = [work("P1", [A]), work("Q1", [C, D, E]), work("Q2", [F, G], { lead_authors: [F, G] })];
+  const idx = authorIndexOf(w);
+  const ed = [cites("P1", "Q1"), cites("P1", "Q2")];
+  const st = authorStats(w, ed, idx);
+  assert.equal(st.get(c)!.citedLead, 1);
+  assert.equal(st.get(d)!.citedLead, 0);
+  assert.equal(st.get(f)!.citedLead, 1);
+  assert.equal(st.get(g)!.citedLead, 1);
+  const lead = withCredit(st, "lead");
+  assert.equal(lead.get(d)!.cited, 0);
+  assert.equal(lead.get(g)!.cited, 1);
+  assert.notEqual(withCredit(st, "split"), lead, "each credit has its own cache entry");
+});
+
 test("self citation makes no link and no size, but co-authors still get credit", () => {
   const sa = stats.get(a)!;
   assert.equal(sa.selfCited, 1);

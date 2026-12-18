@@ -204,6 +204,8 @@ export interface PaperNode {
   work_type: string;
   title: string;
   authors: string[];
+  /** Joint first authors, where the paper marks equal contribution (lit authors leads). Absent: the first author leads. */
+  lead_authors?: string[];
   year: number | null;
   venue?: string;
   doi?: string;

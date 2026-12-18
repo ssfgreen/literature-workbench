@@ -191,7 +191,7 @@ export function parseUrlState(search?: string | URLSearchParams): UrlState {
           ? Number(sp.get("alinks"))
           : DEFAULT_AUTHOR_OPTIONS.linksPerAuthor,
     aminw: Math.min(10, Math.max(1, Math.round(Number(sp.get("aminw")) || DEFAULT_AUTHOR_OPTIONS.minWeight))),
-    acredit: sp.get("acredit") === "split" ? "split" : "full",
+    acredit: sp.get("acredit") === "split" || sp.get("acredit") === "lead" ? (sp.get("acredit") as AuthorCredit) : "full",
   };
 }
 
@@ -239,7 +239,7 @@ export function buildSearchString(s: UrlState, opts?: { phone?: boolean }): stri
     sp.set("alinks", s.alinks === Infinity ? "all" : String(s.alinks));
   }
   if (s.aminw !== DEFAULT_AUTHOR_OPTIONS.minWeight) sp.set("aminw", String(s.aminw));
-  if (s.acredit === "split") sp.set("acredit", "split");
+  if (s.acredit !== "full") sp.set("acredit", s.acredit);
   // The home page needs no tab, unless other parameters would make the URL read as an old graph link.
   if (s.tab === HOME_TAB && [...sp.keys()].every((k) => k === "tab" || k === "source")) sp.delete("tab");
   const str = sp.toString();

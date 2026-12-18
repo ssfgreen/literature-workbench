@@ -66,11 +66,11 @@ export const AuthorTable: React.FC<Props> = ({ stats, credit, minPapers, selecte
               <th
                 key={c.key}
                 style={{ cursor: "pointer", textAlign: c.align, whiteSpace: "nowrap" }}
-                title={`${c.key === "cited" && credit === "split" ? "Citations from other authors' works among the works shown, each shared out equally among the cited paper's authors." : c.title} Click to sort.`}
+                title={`${c.key === "cited" && credit === "split" ? "Citations from other authors' works among the works shown, each shared out equally among the cited paper's authors." : c.key === "cited" && credit === "lead" ? "Citations from other authors' works among the works shown, counted only where this author is a lead (first or joint first) author of the cited paper." : c.title} Click to sort.`}
                 onClick={() => setSortKey(c.key)}
                 aria-sort={sortKey === c.key ? (c.key === "name" ? "ascending" : "descending") : undefined}
               >
-                {c.key === "cited" && credit === "split" ? "Cited here (split)" : c.label} {sortKey === c.key ? "▾" : ""}
+                {c.key === "cited" && credit !== "full" ? `Cited here (${credit})` : c.label} {sortKey === c.key ? "▾" : ""}
               </th>
             ))}
           </tr>
