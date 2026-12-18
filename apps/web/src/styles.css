@@ -534,6 +534,34 @@ body,
   background: var(--bg);
 }
 
+/* Icon headings for narrow numeric columns (Cites, Lib-Ancestors, Lib-Descendants): the name stays
+   in the th title for hover and in a visually hidden span for screen readers. */
+.queue-table th.th-compact {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.th-compact .th-icon {
+  display: inline-flex;
+  vertical-align: -2px;
+}
+
+.th-compact .th-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Keywords are the least needed column, so they give way first on narrower desktop screens. */
+@media (min-width: 761px) and (max-width: 1180px) {
+  .queue-table .col-kw {
+    display: none;
+  }
+}
+
 .mono {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1217,6 +1245,19 @@ body,
 
   .work-table th {
     display: none;
+  }
+
+  /* Sort pills name the column in words, not the desktop icon. */
+  .work-table .th-compact .th-icon {
+    display: none;
+  }
+
+  .work-table .th-compact .th-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
   }
 
   .work-table th[title*="Click to sort"] {

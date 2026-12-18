@@ -12,6 +12,7 @@ import {
 } from "../types";
 import type { ScreeningSync } from "../App";
 import { FilterLayout, FilterSection, FilterToggle, SearchBox, useFilterSidebar } from "./FilterSidebar";
+import { ColumnLabel, hasColumnIcon } from "./ColumnLabel";
 import { ZoteroOrFindIt } from "./FindItLinks";
 import { RELEVANCE_PART_COLORS, RELEVANCE_PART_ORDER, RelevanceBar, RelevanceLegend } from "./RelevanceBadge";
 import { RelevanceAgentHeader, ScoreCard, ScoreStrip, useScreeningScores } from "./AgentScore";
@@ -252,11 +253,12 @@ export const ScreeningTable: React.FC<Props> = ({
 
   const header = (key: AnySortKey, label: string, title: string, align: "left" | "right" = "right") => (
     <th
+      className={hasColumnIcon(label) ? "th-compact" : undefined}
       style={{ cursor: "pointer", textAlign: align, whiteSpace: "nowrap" }}
       title={`${title} Click to sort.`}
       onClick={() => setSortKey(key)}
     >
-      {label} {sortKey === key ? "▾" : ""}
+      <ColumnLabel label={label} /> {sortKey === key ? "▾" : ""}
     </th>
   );
 
@@ -495,7 +497,7 @@ export const ScreeningTable: React.FC<Props> = ({
             {header("ancestors", "Lib-Ancestors", "Included library works this candidate cites.")}
             {header("descendants", "Lib-Descendants", "Included library works that cite this candidate.")}
             <th title="Open this work in Zotero, or find it if it is not in your library yet">Source</th>
-            <th>Keywords</th>
+            <th className="col-kw">Keywords</th>
             <th style={{ width: 150 }}>Actions</th>
           </tr>
         </thead>
@@ -563,9 +565,9 @@ export const ScreeningTable: React.FC<Props> = ({
                     {c?.cited_by_included.length ?? 0}
                   </td>
                   <td style={{ whiteSpace: "nowrap" }}>
-                    <ZoteroOrFindIt work={n} />
+                    <ZoteroOrFindIt work={n} compact />
                   </td>
-                  <td style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 190 }}>{keywordsOf(n).slice(0, 4).join(" · ") || "–"}</td>
+                  <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 170 }}>{keywordsOf(n).slice(0, 4).join(" · ") || "–"}</td>
                   <td onClick={(e) => e.stopPropagation()}>
                     {isRecord ? (
                       <span className="badge" title={READ_ONLY_TITLE} style={{ fontWeight: 500 }}>
