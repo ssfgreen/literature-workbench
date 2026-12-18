@@ -18,13 +18,13 @@ const client = new HttpDbClient(turso.url);
 
 test("runSchemaMigrations applies numbered migrations in order and is idempotent", async () => {
   const first = await runSchemaMigrations(client);
-  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql"]);
+  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql", "0006_work_id_references.sql"]);
   assert.deepEqual(first.alreadyApplied, []);
 
   const migRows = turso.db
     .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
     .all() as Array<{ version: number; name: string }>;
-  assert.equal(migRows.length, 5);
+  assert.equal(migRows.length, 6);
   assert.equal(migRows[0].version, 1);
   assert.equal(migRows[0].name, "0001_baseline.sql");
   assert.equal(migRows[1].version, 2);
@@ -32,6 +32,7 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
   assert.equal(migRows[2].name, "0003_screening_log_paper_index.sql");
   assert.equal(migRows[3].name, "0004_works_retired_at.sql");
   assert.equal(migRows[4].name, "0005_focus_reading.sql");
+  assert.equal(migRows[5].name, "0006_work_id_references.sql");
 
   const tables = new Set(
     (
@@ -59,7 +60,7 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
   // Second run applies nothing
   const second = await runSchemaMigrations(client);
   assert.deepEqual(second.applied, []);
-  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql"]);
+  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql", "0006_work_id_references.sql"]);
 });
 
 test("backfillUnifiedWorks migrates papers + screening_log + screening_decisions idempotently and logs DOI conflicts", async () => {
@@ -521,3 +522,45 @@ test("migration 0005 applies on a database that already has the schema, and its 
     client.execute(`INSERT INTO agent_highlights (paper_id, seq, start, "end", colour, quote) VALUES ('p', 1, 0, 4, 'green', 'abcd')`)
   );
 });
+
+test("migration 0006 adds and backfills work_id on reading_list and screening_decisions with zero FK violations", async () => {
+  const { SqliteDbClient } = await import("../src/sqliteDb.ts");
+  const { readSchemaSql } = await import("../src/db.ts");
+  const os = await import("node:os");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lit-mig6-"));
+  const db = new SqliteDbClient(path.join(dir, "x.sqlite"));
+  try {
+    await db.executeScript(readSchemaSql());
+    await db.execute(
+      "INSERT INTO papers (id, title, data, updated_at) VALUES ('p1', 'Paper One', ?, '2026-12-18')",
+      [JSON.stringify({ id: "p1", title: "Paper One" })]
+    );
+    await db.execute(
+      "INSERT INTO screening_log (id, decision, title, date, has_abstract, data) VALUES ('scr1', 'candidate', 'Cand One', '2026-12-18', 1, ?)",
+      [JSON.stringify({ id: "scr1", title: "Cand One", decision: "candidate" })]
+    );
+    await db.execute(
+      "INSERT INTO reading_list (item_id, added_at, position, status, projects) VALUES ('p1', '2026-12-18', 1, 'to_read', '[]')"
+    );
+    await db.execute(
+      "INSERT INTO screening_decisions (id, decision, decided_at) VALUES ('scr1', 'include', '2026-12-18')"
+    );
+
+    const mig = await runSchemaMigrations(db);
+    assert.ok(mig.applied.includes("0006_work_id_references.sql"));
+
+    await backfillUnifiedWorks(db);
+    const rl = await db.execute("SELECT item_id, work_id FROM reading_list WHERE item_id = 'p1'");
+    const sd = await db.execute("SELECT id, work_id FROM screening_decisions WHERE id = 'scr1'");
+    assert.ok(typeof rl.rows[0]?.[1] === "string" && String(rl.rows[0][1]).startsWith("wrk_"));
+    assert.ok(typeof sd.rows[0]?.[1] === "string" && String(sd.rows[0][1]).startsWith("wrk_"));
+
+    const fk = await db.execute("PRAGMA foreign_key_check");
+    assert.equal(fk.rows.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
