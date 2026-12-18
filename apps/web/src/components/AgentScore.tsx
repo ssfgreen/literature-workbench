@@ -128,11 +128,13 @@ const isTouchLayout = () =>
  * The score strip. `micro`: chip and flags. `compact`: chip, bars, kind icon, flags.
  * On touch layouts a tap opens the score card in a bottom sheet (there is no hover there).
  */
-export const ScoreStrip: React.FC<{ score: AgentScreen | null; density?: "micro" | "compact"; showKindLabel?: boolean }> = ({
-  score,
-  density = "compact",
-  showKindLabel,
-}) => {
+export const ScoreStrip: React.FC<{
+  score: AgentScreen | null;
+  density?: "micro" | "compact";
+  showKindLabel?: boolean;
+  /** Only the proximity chip and the kind icon: no foundation mark, criteria bars or flags. */
+  minimal?: boolean;
+}> = ({ score, density = "compact", showKindLabel, minimal }) => {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -147,10 +149,10 @@ export const ScoreStrip: React.FC<{ score: AgentScreen | null; density?: "micro"
         }}
       >
         <ProximityChip score={score} />
-        {isFoundation(score) && <FoundationMark />}
-        {score && density === "compact" && <CriteriaBars score={score} />}
+        {!minimal && isFoundation(score) && <FoundationMark />}
+        {!minimal && score && density === "compact" && <CriteriaBars score={score} />}
         {score && density === "compact" && <KindIcon kind={score.work_kind} />}
-        {score && <FlagMarks score={score} />}
+        {!minimal && score && <FlagMarks score={score} />}
         {score && showKindLabel && <span className="as-kind-label">{KIND_LABELS[score.work_kind] ?? "Other"}</span>}
       </span>
       {open && score && (

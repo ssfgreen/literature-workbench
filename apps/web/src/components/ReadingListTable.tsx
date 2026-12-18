@@ -558,7 +558,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                       {n && <RelevanceBar relevance={relevanceOf(n)} />}
                       {n && (
                         <div className="as-strip-cell">
-                          <ScoreStrip score={agentScreenOf(n)} showKindLabel />
+                          <ScoreStrip score={agentScreenOf(n)} showKindLabel minimal />
                         </div>
                       )}
                     </td>
