@@ -23,7 +23,7 @@ import { SEARCH_PLACEHOLDER, matchesUnifiedFilters, searchTextOf } from "../util
 import { compareByAgentKey } from "../utils/agentScore";
 import { describeLibraryResync, triggerZoteroResync } from "../utils/zoteroResync";
 import { zoteroStateOfPaper, type ZoteroJobsState } from "../utils/zoteroJobs";
-import { ZoteroOrFindIt } from "./FindItLinks";
+import { ZoteroOrFindIt, sourceRank } from "./FindItLinks";
 import { ZoteroJobPanel, ZoteroStateBadge } from "./ZoteroJobPanel";
 import { CheckIcon, CopyIcon, RefreshIcon } from "./ActionIcons";
 import type { ZoteroSyncPatch } from "./PaperInspector";
@@ -50,7 +50,7 @@ interface Props {
   lensNames?: Map<string, string>;
 }
 
-type TriageSortKey = "priority" | "venue" | "year" | "citations" | "ancestors" | "descendants" | "P";
+type TriageSortKey = "priority" | "venue" | "year" | "citations" | "ancestors" | "descendants" | "source" | "P";
 
 export const QueueTable: React.FC<Props> = ({
   nodes,
@@ -188,6 +188,7 @@ export const QueueTable: React.FC<Props> = ({
       if (sortBy === "ancestors") return ancOf(b) - ancOf(a) || scoreOf(b) - scoreOf(a);
       if (sortBy === "descendants") return descOf(b) - descOf(a) || scoreOf(b) - scoreOf(a);
       if (sortBy === "year") return (b.year ?? 0) - (a.year ?? 0) || scoreOf(b) - scoreOf(a);
+      if (sortBy === "source") return sourceRank(a) - sourceRank(b) || scoreOf(b) - scoreOf(a);
       if (sortBy === "venue") {
         const va = (a.venue ?? "").trim().toLowerCase();
         const vb = (b.venue ?? "").trim().toLowerCase();
@@ -376,7 +377,7 @@ export const QueueTable: React.FC<Props> = ({
             {header("citations", "Cites", "Global citation count (OpenAlex).")}
             {header("ancestors", "Lib-Ancestors", "Included library works this work cites.")}
             {header("descendants", "Lib-Descendants", "Included library works that cite this work.")}
-            <th title="Where the work stands in Zotero, or find it if it is not in your library yet">Source</th>
+            {header("source", "Source", "Where the work stands in Zotero, or find it if it is not in your library yet. Missing links first.", "left")}
             <th>Keywords</th>
             <th>Actions</th>
           </tr>

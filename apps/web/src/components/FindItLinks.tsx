@@ -4,6 +4,8 @@ import { buildLibraryDiscoveryUrl } from "../utils/viewerConfig";
 import { useViewerConfig } from "../utils/useViewerConfig";
 import { DiscoverEdIcon, DoiIcon, GoogleIcon } from "./ActionIcons";
 
+export { sourceRank } from "../utils/sourceRank";
+
 type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status">;
 
 /** "Open in Zotero" when the work is linked to a Zotero item. */
