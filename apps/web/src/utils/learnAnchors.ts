@@ -70,6 +70,21 @@ function squashItems(items: PdfTextItem[]): Squashed {
   return { text, at };
 }
 
+/** Letters and digits below which `from` may well be found by chance, so where it stands alone is preferred. */
+const SHORT_FROM = 30;
+const WORD = /[\p{L}\p{N}]/u;
+
+/**
+ * How well an occurrence (its first and last characters) stands on its own: 2 when nothing but
+ * numbering or punctuation shares its text items (a heading), 1 with a word break at each end, else 0.
+ */
+function standsAlone(items: PdfTextItem[], first: TextPosition, last: TextPosition): number {
+  const before = items[first.item].str.slice(0, first.char);
+  const after = items[last.item].str.slice(last.char + 1);
+  if (!/\p{L}/u.test(before) && !/\p{L}/u.test(after)) return 2;
+  return !WORD.test(before.slice(-1)) && !WORD.test(after.slice(0, 1)) ? 1 : 0;
+}
+
 /**
  * Where an anchor's passage is among a page's text items, or null when its words are not on the page.
  * `to` is looked for after `from`, so a common closing phrase finds the nearest one.
@@ -78,8 +93,23 @@ export function findRange(items: PdfTextItem[], anchor: Pick<Anchor, "from" | "t
   const from = squash(anchor.from);
   if (!from) return null;
   const page = squashItems(items);
-  const a = page.text.indexOf(from);
+  let a = page.text.indexOf(from);
   if (a < 0) return null;
+  // A few words (a section heading) are also found inside other words or in the prose before the
+  // heading: an occurrence that is a text item of its own wins, then one with a word break at each end.
+  // (With `to`, the first occurrence is kept, so the closing words are looked for after it as before.)
+  if (from.length < SHORT_FROM && !anchor.to) {
+    let best = -1;
+    let bestRank = -1;
+    for (let i = a; i >= 0 && bestRank < 2; i = page.text.indexOf(from, i + 1)) {
+      const r = standsAlone(items, page.at[i], page.at[i + from.length - 1]);
+      if (r > bestRank) {
+        best = i;
+        bestRank = r;
+      }
+    }
+    a = best;
+  }
   let last = a + from.length - 1;
   if (anchor.to) {
     const to = squash(anchor.to);

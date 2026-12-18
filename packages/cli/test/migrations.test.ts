@@ -18,19 +18,20 @@ const client = new HttpDbClient(turso.url);
 
 test("runSchemaMigrations applies numbered migrations in order and is idempotent", async () => {
   const first = await runSchemaMigrations(client);
-  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql"]);
+  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql"]);
   assert.deepEqual(first.alreadyApplied, []);
 
   const migRows = turso.db
     .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
     .all() as Array<{ version: number; name: string }>;
-  assert.equal(migRows.length, 4);
+  assert.equal(migRows.length, 5);
   assert.equal(migRows[0].version, 1);
   assert.equal(migRows[0].name, "0001_baseline.sql");
   assert.equal(migRows[1].version, 2);
   assert.equal(migRows[1].name, "0002_unified_works.sql");
   assert.equal(migRows[2].name, "0003_screening_log_paper_index.sql");
   assert.equal(migRows[3].name, "0004_works_retired_at.sql");
+  assert.equal(migRows[4].name, "0005_focus_reading.sql");
 
   const tables = new Set(
     (
@@ -48,6 +49,9 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
     "work_identifiers",
     "work_identifier_conflicts",
     "screening_events",
+    "paper_fulltext",
+    "agent_highlight_sets",
+    "agent_highlights",
   ]) {
     assert.ok(tables.has(t), `expected table ${t} to exist`);
   }
@@ -55,7 +59,7 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
   // Second run applies nothing
   const second = await runSchemaMigrations(client);
   assert.deepEqual(second.applied, []);
-  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql"]);
+  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql"]);
 });
 
 test("backfillUnifiedWorks migrates papers + screening_log + screening_decisions idempotently and logs DOI conflicts", async () => {
@@ -490,4 +494,30 @@ test("verify counts only live works: a retired-only paper is missing, two live w
   assert.equal(dup.duplicateLiveWorks, 1);
   assert.equal(dup.ok, false);
   turso.db.prepare("DELETE FROM works WHERE work_id = 'wrk_duplicate'").run();
+});
+
+test("migration 0005 applies on a database that already has the schema, and its CHECKs refuse other colours and provenances", async () => {
+  const { SqliteDbClient } = await import("../src/sqliteDb.ts");
+  const { readSchemaSql } = await import("../src/db.ts");
+  const os = await import("node:os");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const existing = new SqliteDbClient(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lit-mig-")), "x.sqlite"));
+  await existing.executeScript(readSchemaSql());
+  const res = await runSchemaMigrations(existing);
+  assert.ok(res.applied.includes("0005_focus_reading.sql"));
+  await existing.execute(`INSERT INTO agent_highlights (paper_id, seq, start, "end", colour, quote) VALUES ('p', 0, 0, 4, 'blue', 'abcd')`);
+  await assert.rejects(() =>
+    existing.execute(`INSERT INTO agent_highlights (paper_id, seq, start, "end", colour, quote) VALUES ('p', 1, 0, 4, 'green', 'abcd')`)
+  );
+  await assert.rejects(() =>
+    existing.execute(
+      `INSERT INTO agent_highlight_sets (paper_id, provenance, schema_version, text_sha256, proposed, kept, coverage, created_at, pushed_at)
+       VALUES ('p', 'human', 1, 'x', 1, 1, 0.1, 't', 't')`
+    )
+  );
+  // On the fresh fake Turso database too.
+  await assert.rejects(() =>
+    client.execute(`INSERT INTO agent_highlights (paper_id, seq, start, "end", colour, quote) VALUES ('p', 1, 0, 4, 'green', 'abcd')`)
+  );
 });

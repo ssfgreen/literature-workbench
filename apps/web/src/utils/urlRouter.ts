@@ -56,6 +56,8 @@ export interface UrlState {
   live: boolean;
   tab: Tab;
   paper: string | null;
+  /** The paper page shows the paper's full text in focus reading (?reader=1, with tab=paper only). */
+  reader: boolean;
   /** Learn: the lesson that is open (none: the course page). */
   lesson?: string | null;
   run: string | null;
@@ -161,6 +163,7 @@ export function parseUrlState(search?: string | URLSearchParams): UrlState {
     live: sp.get("source") !== "static",
     tab,
     paper: sp.get("paper") || null,
+    reader: tab === "paper" && sp.get("reader") === "1",
     ...(tab === "learn" && sp.get("lesson") ? { lesson: sp.get("lesson") } : {}),
     run: sp.get("run") || null,
     filters: filtersFromParams(sp),
@@ -212,6 +215,7 @@ export function buildSearchString(s: UrlState, opts?: { phone?: boolean }): stri
   if (!s.live) sp.set("source", "static");
   sp.set("tab", s.tab);
   if (s.paper) sp.set("paper", s.paper);
+  if (s.reader && s.tab === "paper") sp.set("reader", "1");
   if (s.tab === "learn" && s.lesson) sp.set("lesson", s.lesson);
   if (s.run) sp.set("run", s.run);
   if (s.filters) filtersToParams(s.filters, sp);

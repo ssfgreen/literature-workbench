@@ -5,6 +5,7 @@ export * from "./abstractPolicy.ts";
 export * from "./admission.ts";
 export * from "./discipline.ts";
 export * from "./evidence.ts";
+export * from "./focusReading.ts";
 export * from "./highlights.ts";
 export * from "./idClaims.ts";
 export * from "./lensInfer.ts";

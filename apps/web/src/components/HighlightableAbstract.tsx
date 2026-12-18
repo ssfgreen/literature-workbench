@@ -431,11 +431,23 @@ function Popover({
   );
 }
 
-function Swatch({ p }: { p: PaletteEntry }) {
+export function Swatch({ p }: { p: PaletteEntry }) {
   return (
     <span className={`ah-swatch ah-${p.cls}`} aria-hidden="true">
       {p.chip}
     </span>
+  );
+}
+
+/** A highlight's colour, name and what the colour means: the head of every highlight pop-up. */
+export function HighlightHead({ p, children }: { p: PaletteEntry; children?: React.ReactNode }) {
+  return (
+    <div className="ah-editor-head">
+      <Swatch p={p} />
+      <strong>{p.label}</strong>
+      <span className="ah-faint">{p.meaning}</span>
+      {children}
+    </div>
   );
 }
 
@@ -557,11 +569,7 @@ function Editor({
 
   return (
     <div className="ah-editor">
-      <div className="ah-editor-head">
-        <Swatch p={p} />
-        <strong>{labelOf(h)}</strong>
-        <span className="ah-faint">{p.meaning}</span>
-      </div>
+      <HighlightHead p={p} />
       <div className="ah-toolbar ah-recolour" role="group" aria-label="Change colour">
         {ABSTRACT_PALETTE.map((q) => (
           <button

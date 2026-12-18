@@ -27,6 +27,17 @@ test("a passage is found from its first words to its last, across line breaks an
   assert.equal(findRange(page, { from: "driving adoption" })?.start.item, 1, "from alone marks just those words");
 });
 
+test("a few words (a heading) are found where they stand alone, not inside a word or the prose before", () => {
+  const p = [
+    item("Our methodology follows the method of earlier", 50, 700, true),
+    item("work, which this section describes.", 50, 688, true),
+    item("3 Method", 50, 660, true),
+    item("We asked twelve invented teachers.", 50, 640, true),
+  ];
+  assert.equal(findRange(p, { from: "Method" })?.start.item, 2, "the heading, not methodology or the method");
+  assert.equal(findRange(p, { from: "method of earlier" })?.start.item, 0, "words found once are found where they are");
+});
+
 test("a passage that is not on the page, or whose end comes before its start, is not found", () => {
   assert.equal(findRange(page, { from: "not in the text" }), null);
   assert.equal(findRange(page, { from: "factors underlying", to: "findings reveal" }), null);

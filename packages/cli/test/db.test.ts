@@ -275,11 +275,14 @@ test("db status counts thesis_idea_versions and project_entry_state and db backu
   assert.ok(manifest.backed_up_at);
 
   const expectedTables = [
+    "agent_highlight_sets",
+    "agent_highlights",
     "candidate_links",
     "documents",
     "edges",
     "jobs",
     "meta",
+    "paper_fulltext",
     "paper_keywords",
     "paper_reading_state",
     "papers",

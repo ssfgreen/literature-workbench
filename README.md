@@ -6,6 +6,7 @@ An open-source, epistemic-provenance literature review workbench: a token-consci
 
 - **Epistemic Provenance & Anti-Sycophancy:** Distinguishes `human_read_deep` / `human_skimmed` / `agent_extracted` / `fulltext_unread` / `abstract_only` across every graph node, paper card, and PRISMA summary. Automated screening never replaces human inclusion decisions, and 3-channel discovery pairs database queries and citation snowballing with explicit counter-hypothesis sweeps.
 - **Sealed Extractions:** Agent-drafted extractions, relevance rationales, and critical questions are stored sealed in SQLite/Turso (`lit sealed put`) and remain hidden from git and the viewer until the owner has deep-read the paper in Zotero (`lit db push` + `lit sealed export`).
+- **Focus Reading:** An agent picks each listed paper's key passages (section headings, author claims, definitions and citations, in four of the palette colours) and `lit focus put` keeps only quotes verified verbatim against the paper's converted Markdown. The viewer shows the full text with those passages at full strength and the rest dimmed, with a coloured dot in the margin beside each one. Focus highlights are reading aids labelled `agent_draft`: they are never mixed with your own highlights, pushed to Zotero or used for read depth (skill: `skills/lit-focus-reading`).
 - **Zotero Reading Loop:** Incremental sync (`lit zotero sync`, `lit zotero ingest`) pulls PDFs, converts them to page-anchored Markdown, syncs your highlights and child notes back to `notes/papers/` (`lit notes render`), derives read depth from your Zotero highlights and `#deep`/`#skimmed`/`#unread` tags, and pushes abstract highlights from the viewer back to Zotero PDFs (`lit zotero push-highlights`) and Reading list notes back as child notes on each paper (`lit zotero push-notes`).
 - **Learn View (guided critical reading):** A three lesson course in the viewer (two walkthroughs, then solo practice) that marks what to read on the paper's own PDF from Zotero, takes a note for each reading move, has a model check the notes against the paper, and sends them to Zotero with the other notes. See `apps/web/README.md`.
 - **2-Tier Progressive Live Turso Viewer:** Vercel serverless router (`apps/web/api/router.js`) backed by Turso (libSQL) streams Tier 1 core papers immediately and Tier 2 screening candidates progressively, with ETag caching, password middleware, optional sync passcode, and live Zotero/search job panels.
@@ -24,7 +25,7 @@ literature-workbench/
 ├── apps/
 │   └── web/                 # @lit-workbench/web (React + Vite + D3 ancestry viewer + Vercel /api/router)
 ├── python/                  # Optional pymupdf4llm OCR converter (pdf_to_markdown.py) & quote locator
-├── skills/                  # Agent skills (lit-deep-research, pdf-to-markdown)
+├── skills/                  # Agent skills (lit-deep-research, lit-focus-reading, pdf-to-markdown)
 ├── templates/
 │   └── corpus/              # Starter corpus repo template (lit.config.yaml, charter, lens, workflows)
 └── .github/workflows/       # CI + reusable GitHub Actions workflows for corpus repos
@@ -99,6 +100,25 @@ live API still needs Turso.
 4. **Run the viewer locally** (`npm run dev` from the monorepo root) or **deploy `apps/web` to Vercel**:
    - Set Root Directory to `apps/web`.
    - Configure environment variables: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `VIEWER_PASSWORD`, optional `SYNC_PASSCODE`, and for GitHub Actions triggers: `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPO_OWNER`, `GITHUB_CORPUS_REPO`, `ZOTERO_API_KEY`, `ZOTERO_USER_ID`.
+
+### Focus reading highlights
+
+`lit focus` prepares a prompt per paper, stores a model's key passages after checking every quote, and
+keeps the database in step (run `lit db migrate` first). The `lit-focus-reading` skill drives the loop for
+a whole reading list:
+
+```bash
+lit focus prompt --estimate --list <manifest.json>        # papers, without_markdown, est_input_tokens
+lit focus status --list <manifest.json> --pending         # ids with Markdown and no focus file
+lit focus prompt <paper_id> --out /tmp/<paper_id>.prompt.md
+lit focus put <paper_id> /tmp/<paper_id>.json --model <model id> [--replace] [--min-kept 0.5] [--dry-run] [--no-db]
+lit focus push [--list <manifest.json>] [--text-only] [--dry-run]
+lit focus status [--list <manifest.json>]
+lit focus rm <paper_id>
+```
+
+`put` writes `library/focus/<paper_id>.json` (commit it) and the tables `paper_fulltext`,
+`agent_highlight_sets` and `agent_highlights`, which the viewer reads through `/api/focus-reading`.
 
 ### 4. Reusable GitHub Actions Workflows
 

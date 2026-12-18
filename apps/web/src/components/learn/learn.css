@@ -219,8 +219,20 @@
 
 /* Set into another page (focus mode): the text on that page's own background, in its type, in a scroll view. */
 .learn-pdf.is-embedded { min-height: 0; }
-.learn-pdf.is-embedded .learn-pdf-bar, .learn-pdf.is-embedded .learn-pdf-page { display: none; }
+.learn-pdf.is-embedded .learn-pdf-bar { display: none; }
+/* The page being read, quietly at the top right, on a line of its own above the text (not over it). */
+.learn-pdf.is-embedded .learn-pdf-page { position: static; order: -1; align-self: flex-end; flex: none; margin: 0 14px 2px 0; padding: 1px 0; font-size: 11px; line-height: 1.4; color: var(--ink-faint); background: none; border-radius: 0; }
 .learn-pdf.is-embedded .learn-pdf-scroll { scrollbar-width: thin; }
-.learn-pdf.is-embedded .learn-text { max-width: none; margin: 0; padding: 18px 18px 60px 0; background: transparent; box-shadow: none; min-height: 0; color: inherit; font-family: var(--focus-font, var(--serif, Georgia, serif)); font-size: clamp(16px, 1.4vw, 18.5px) !important; line-height: 1.7; }
+.learn-pdf.is-embedded .learn-text { max-width: none; margin: 0; padding: 18px 18px 60px 36px; background: transparent; box-shadow: none; min-height: 0; color: inherit; font-family: var(--focus-font, var(--serif, Georgia, serif)); font-size: clamp(16px, 1.4vw, 18.5px) !important; line-height: 1.7; }
 .learn-pdf.is-embedded .learn-text-page { position: static; display: block; margin: 0 0 0.3em; }
 .learn-pdf.is-embedded .learn-figure { background: #fff; }
+
+/* A highlight's pop-up (focus reading's agent passages): colour, meaning and why. */
+.learn-text [data-hl] { cursor: pointer; }
+.learn-passage-pop { position: absolute; z-index: 8; width: min(320px, calc(100% - 16px)); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--panel, #fff); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); font: 12.5px/1.4 var(--sans, system-ui, sans-serif); color: var(--ink); text-align: left; }
+.learn-passage-pop p { margin: 0; }
+.learn-mark-editor .ah-editor-head { margin-bottom: 2px; }
+/* The owner's abstract before the text, flowing into it. */
+.learn-lead { margin: 0 0 1.4em; padding-bottom: 1em; border-bottom: 1px solid var(--border); }
+.learn-lead-only { min-height: 0; }
+.learn-pdf.is-embedded .learn-text-dots { margin-right: 6px; gap: 2px; }

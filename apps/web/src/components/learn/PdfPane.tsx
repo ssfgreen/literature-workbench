@@ -18,6 +18,8 @@ import {
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { ABSTRACT_PALETTE, paletteOf } from "../../utils/abstractHighlights";
+import { HighlightHead } from "../HighlightableAbstract";
+import { dropLeadingAbstract } from "../../utils/agentPassages";
 import {
   markRanges,
   splitByMarks,
@@ -83,6 +85,16 @@ interface Props {
   embedded?: boolean;
   /** The reader's own highlights and comments on the text, when they can be made here. */
   marks?: PaperMarks;
+  /** Scroll to the first highlight when the step, the view or the text changes (default true). */
+  autoScroll?: boolean;
+  /** Text view: shown before the paper's text, in the same scroll (the owner's abstract in focus mode). */
+  lead?: React.ReactNode;
+  /** Text view: the abstract shown in `lead`, so that the text's own copy of it is left out. */
+  abstractText?: string;
+  /** Text view: each page's text items as they are read (undefined: not yet), and whether all are. */
+  onPageTexts?: (pages: Array<PdfTextItem[] | undefined>, done: boolean) => void;
+  /** Text view: what a click on a highlight shows in a pop-up (none: highlights have no pop-up). */
+  describePassage?: (id: string) => React.ReactNode;
 }
 
 interface PageSize {
@@ -134,6 +146,11 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       embedded,
       marks,
       fixedView,
+      autoScroll = true,
+      lead,
+      abstractText,
+      onPageTexts,
+      describePassage,
     },
     ref,
   ) => {
@@ -362,8 +379,8 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
     latest.current = { highlights, scrollTo };
     // A new step: bring its first passage into view (once the document, or its text, is there).
     useEffect(() => {
-      if (doc) latest.current.scrollTo(latest.current.highlights[0]);
-    }, [focusKey, doc, view, textReady]);
+      if (doc && autoScroll) latest.current.scrollTo(latest.current.highlights[0]);
+    }, [focusKey, doc, view, textReady, autoScroll]);
 
     useImperativeHandle(
       ref,
@@ -536,11 +553,21 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
           aria-label={`PDF of ${title}`}
         >
           {error ? (
-            <p className="learn-pdf-msg" role="alert">
-              The PDF could not be opened: {error}
-            </p>
+            <>
+              {view === "text" && lead && (
+                <div className="learn-text learn-lead-only">{lead}</div>
+              )}
+              <p className="learn-pdf-msg" role="alert">
+                The PDF could not be opened: {error}
+              </p>
+            </>
           ) : !doc ? (
-            <p className="learn-pdf-msg">Fetching the PDF from Zotero...</p>
+            <>
+              {view === "text" && lead && (
+                <div className="learn-text learn-lead-only">{lead}</div>
+              )}
+              <p className="learn-pdf-msg">Fetching the PDF from Zotero...</p>
+            </>
           ) : view !== "pdf" ? (
             <TextView
               figuresOnly={view === "figures"}
@@ -553,6 +580,10 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
               fontScale={zoom}
               marks={view === "text" ? marks : undefined}
               onReady={setTextReady}
+              lead={view === "text" ? lead : undefined}
+              abstractText={view === "text" ? abstractText : undefined}
+              onPageTexts={onPageTexts}
+              describePassage={describePassage}
             />
           ) : (
             <div
@@ -862,6 +893,10 @@ interface TextViewProps {
   marks?: PaperMarks;
   /** Called with the number of pages read so far, so that the pane can scroll to a passage once it is there. */
   onReady: (pages: number) => void;
+  lead?: React.ReactNode;
+  abstractText?: string;
+  onPageTexts?: (pages: Array<PdfTextItem[] | undefined>, done: boolean) => void;
+  describePassage?: (id: string) => React.ReactNode;
 }
 
 /** A mark's colour and comment, opened by clicking the mark. */
@@ -882,7 +917,16 @@ const MarkEditor: React.FC<{
       style={{ left: x, top: y }}
       onMouseUp={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        // Esc closes only the editor: by the time a window listener (focus mode's, say) sees the key,
+        // the editor is gone and Esc would be taken as leaving.
+        e.stopPropagation();
+        save();
+        onClose();
+      }}
     >
+      <HighlightHead p={paletteOf(mark.color)} />
       <div className="learn-mark-colours" role="group" aria-label="Colour">
         {ABSTRACT_PALETTE.map((c) => (
           <button
@@ -896,7 +940,6 @@ const MarkEditor: React.FC<{
             onClick={() => marks.update(mark.id, { color: c.cls })}
           />
         ))}
-        <span className="learn-mark-label">{paletteOf(mark.color).label}</span>
       </div>
       <textarea
         value={comment}
@@ -952,8 +995,36 @@ const TextView: React.FC<TextViewProps> = ({
   fontScale,
   marks,
   onReady,
+  lead,
+  abstractText,
+  onPageTexts,
+  describePassage,
 }) => {
   const root = useRef<HTMLElement>(null);
+  const pageTexts = useRef(onPageTexts);
+  pageTexts.current = onPageTexts;
+  // The highlight whose pop-up is open (describePassage), and where.
+  const [openPassage, setOpenPassage] = useState<{
+    id: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!openPassage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenPassage(null);
+    };
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest?.(".learn-passage-pop, [data-hl]")) setOpenPassage(null);
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown, true);
+    };
+  }, [openPassage]);
   // The words just selected (offered for highlighting) and the mark whose comment is open.
   const [picked, setPicked] = useState<{
     page: number;
@@ -966,6 +1037,17 @@ const TextView: React.FC<TextViewProps> = ({
     x: number;
     y: number;
   } | null>(null);
+  // Esc closes the highlight bar and the mark's editor (focus mode leaves Esc to them while they are open).
+  useEffect(() => {
+    if (!picked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      window.getSelection()?.removeAllRanges();
+      setPicked(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picked]);
   const place = (r: DOMRect) => {
     const box = root.current!.getBoundingClientRect();
     return {
@@ -1023,13 +1105,31 @@ const TextView: React.FC<TextViewProps> = ({
     (async () => {
       const got: PageItems[] = [];
       for (let n = 1; n <= doc.numPages; n++) {
-        const [items, page] = await Promise.all([pageText(n), doc.getPage(n)]);
+        let items: PdfTextItem[];
+        let page: Awaited<ReturnType<typeof doc.getPage>>;
+        try {
+          [items, page] = await Promise.all([pageText(n), doc.getPage(n)]);
+        } catch {
+          // A page that cannot be read ends the reading: what was read so far is all there is.
+          if (!live) return;
+          setPages([...got]);
+          onReady(got.length);
+          pageTexts.current?.(
+            Array.from({ length: doc.numPages }, (_, i) => got[i]?.items),
+            true,
+          );
+          return;
+        }
         if (!live) return;
         got.push({ items, height: page.getViewport({ scale: 1 }).height });
         // The first pages show at once; the rest arrive in a few steps, not one render per page.
         if (n <= 2 || n % 6 === 0 || n === doc.numPages) {
           setPages([...got]);
           onReady(got.length);
+          pageTexts.current?.(
+            Array.from({ length: doc.numPages }, (_, i) => got[i]?.items),
+            got.length === doc.numPages,
+          );
         }
       }
     })();
@@ -1058,11 +1158,12 @@ const TextView: React.FC<TextViewProps> = ({
       all.push(...pageBlocks(p.items, i + 1, p.height, ranges));
     });
     if (figuresOnly) return all.filter((b) => b.kind === "figure");
-    const whole = joinAcrossPages(all);
+    const joined = joinAcrossPages(all);
+    const whole = abstractText ? dropLeadingAbstract(joined, abstractText) : joined;
     return condensed
       ? condenseWithContext(whole, keepHeadings, context)
       : whole;
-  }, [pages, highlights, condensed, keepHeadings, context, figuresOnly]);
+  }, [pages, highlights, condensed, keepHeadings, context, figuresOnly, abstractText]);
 
   // Each block's text cut at the reader's own marks; a mark belongs to the first block that holds it.
   const claimed = new Set<string>();
@@ -1080,7 +1181,12 @@ const TextView: React.FC<TextViewProps> = ({
       : b.segments.map((s) => ({ ...s, own: [] as string[] }));
   const dim = marking === "focus" && highlights.length > 0;
   if (!pages.length)
-    return <p className="learn-pdf-msg">Reading the paper's text...</p>;
+    return (
+      <>
+        {lead && <div className="learn-text learn-lead-only">{lead}</div>}
+        <p className="learn-pdf-msg">Reading the paper's text...</p>
+      </>
+    );
   return (
     <article
       ref={root}
@@ -1089,21 +1195,48 @@ const TextView: React.FC<TextViewProps> = ({
       onMouseUp={marks ? onSelect : undefined}
       onKeyUp={marks ? onSelect : undefined}
       onClick={
-        marks
+        marks || describePassage
           ? (e) => {
-              const el = (e.target as HTMLElement).closest<HTMLElement>(
-                "[data-mark]",
+              if (!window.getSelection()?.isCollapsed) return;
+              const t = e.target as HTMLElement;
+              // The reader's own mark first; else the passage it is in, when passages have pop-ups.
+              const el = marks ? t.closest<HTMLElement>("[data-mark]") : null;
+              if (el) {
+                setPicked(null);
+                setOpenPassage(null);
+                setOpenMark({
+                  id: el.dataset.mark!,
+                  ...place(el.getBoundingClientRect()),
+                });
+                return;
+              }
+              const hl = describePassage
+                ? t.closest<HTMLElement>("[data-hl]")
+                : null;
+              if (!hl) return;
+              const id = hl.dataset.hl!;
+              setOpenMark(null);
+              setOpenPassage((was) =>
+                was?.id === id
+                  ? null
+                  : { id, ...place(hl.getBoundingClientRect()) },
               );
-              if (!el || !window.getSelection()?.isCollapsed) return;
-              setPicked(null);
-              setOpenMark({
-                id: el.dataset.mark!,
-                ...place(el.getBoundingClientRect()),
-              });
             }
           : undefined
       }
     >
+      {lead && <div className="learn-lead">{lead}</div>}
+      {describePassage && openPassage && (
+        <div
+          className="learn-passage-pop"
+          role="dialog"
+          aria-label="About this passage"
+          style={{ left: openPassage.x, top: openPassage.y }}
+          onMouseUp={(e) => e.stopPropagation()}
+        >
+          {describePassage(openPassage.id)}
+        </div>
+      )}
       {marks && picked && (
         <div
           className="learn-mark-bar"
@@ -1194,6 +1327,7 @@ const TextView: React.FC<TextViewProps> = ({
                     <span
                       key={j}
                       className="learn-key"
+                      data-hl={describePassage ? s.marks[0] : undefined}
                       style={{
                         ["--learn-hl" as string]: colours.get(s.marks[0]),
                       }}
@@ -1237,12 +1371,33 @@ const TextView: React.FC<TextViewProps> = ({
               </span>
             )}
             {b.starts.length > 0 && (
-              <span className="learn-text-dots" aria-hidden="true">
+              <span
+                className="learn-text-dots"
+                aria-hidden={describePassage ? undefined : "true"}
+              >
                 {b.starts.map((id) => (
                   <span
                     key={id}
                     className="learn-text-dot"
                     title={labels.get(id)}
+                    data-hl={describePassage ? id : undefined}
+                    // With pop-ups, a dot opens its passage's from the keyboard too (Enter or Space).
+                    role={describePassage ? "button" : undefined}
+                    tabIndex={describePassage ? 0 : undefined}
+                    aria-label={
+                      describePassage
+                        ? `${labels.get(id) ?? "Passage"}: about this passage`
+                        : undefined
+                    }
+                    onKeyDown={
+                      describePassage
+                        ? (e) => {
+                            if (e.key !== "Enter" && e.key !== " ") return;
+                            e.preventDefault();
+                            (e.currentTarget as HTMLElement).click();
+                          }
+                        : undefined
+                    }
                     style={{ background: colours.get(id) }}
                   />
                 ))}
@@ -1268,6 +1423,7 @@ const TextView: React.FC<TextViewProps> = ({
                 <span
                   key={j}
                   className="learn-key"
+                  data-hl={describePassage ? s.marks[0] : undefined}
                   style={{ ["--learn-hl" as string]: colours.get(s.marks[0]) }}
                 >
                   {body}

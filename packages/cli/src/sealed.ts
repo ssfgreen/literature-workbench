@@ -9,6 +9,7 @@
 // Nothing here prints an artifact's body: only ids, kinds and counts.
 import fs from "node:fs";
 import path from "node:path";
+import { normaliseForQuote } from "@lit-workbench/core/focusReading";
 import { PATHS, ensureDir } from "./config.ts";
 import { openDb, type DbClient } from "./db.ts";
 import { loadPapers } from "./store.ts";
@@ -21,21 +22,8 @@ export type SealedKind = (typeof SEALED_KINDS)[number];
 // Quote verification
 // ---------------------------------------------------------------------------------------------
 
-/** Normalise text for a verbatim comparison: case, ligatures, quotes, dashes, hyphenated line breaks, whitespace, Markdown emphasis. */
-export function normaliseForQuote(s: string): string {
-  return s
-    .normalize("NFKC")
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/[‘’‚‛]/g, "'")
-    .replace(/[“”„‟]/g, '"')
-    .replace(/[‐-―−]/g, "-")
-    .replace(/(\w)-\s*\n\s*(\w)/g, "$1$2")
-    .replace(/[*_`]/g, "")
-    .replace(/<\/?[a-z][^>]*>/gi, " ")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-}
+/** Normalise text for a verbatim comparison (now shared with focus reading, in core). */
+export { normaliseForQuote };
 
 /** Every `{ quote, page? }` object anywhere in a body. */
 export function collectQuotes(body: unknown): Array<{ quote: string; page?: number }> {

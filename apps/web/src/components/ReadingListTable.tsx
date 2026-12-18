@@ -26,6 +26,8 @@ import { SEARCH_PLACEHOLDER, matchesUnifiedFilters, searchTextOf } from "../util
 import { notesPlain } from "../utils/notesText";
 import { requestFullScreen } from "./projects/FocusFrame";
 import { ReadingListFocus } from "./ReadingListFocus";
+import { FullTextChip } from "./FocusReading";
+import { useFocusIndex } from "../utils/focusReadingStore";
 import { WorkBadges } from "./WorkBadges";
 import { ReadingGuide } from "./ReadingGuide";
 
@@ -329,9 +331,12 @@ interface Props {
   relevanceWeights?: Record<RelevancePart, { points: number; saturates_at: string }> | null;
   /** Open the full paper page (abstract, tags and the broken-down extraction). */
   onOpenPage?: (id: string) => void;
+  /** Open focus reading: the paper's full text with the agent's key passages. */
+  onOpenReader?: (id: string) => void;
 }
 
-export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSelectPaper, lensNames, relevanceWeights, onOpenPage }) => {
+export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSelectPaper, lensNames, relevanceWeights, onOpenPage, onOpenReader }) => {
+  const focusIndex = useFocusIndex();
   const [sortBy, setSortBy] = useState<SortKey>("manual");
   const [filters, setFilters] = useUnifiedFilters();
   const [statuses, setStatuses] = useState<ReadingStatus[]>([]);
@@ -891,6 +896,9 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                               <button type="button" className="ext-link" onClick={() => onOpenPage(n.id)} title="Open the paper page: abstract, tags and the broken-down extraction">
                                 Paper
                               </button>
+                            )}
+                            {onOpenReader && focusIndex.papers.has(n.id) && (
+                              <FullTextChip row={focusIndex.papers.get(n.id)!} onOpen={() => onOpenReader(n.id)} />
                             )}
                             {n.zotero_item_key ? (
                               <OpenInZoteroLink work={n} label="Zotero" />
