@@ -1,4 +1,5 @@
 import { HighlightsView } from "./components/HighlightsView";
+import { tidyPayload } from "./utils/tidyText";
 import React, { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { SIZE_THRESHOLDS, SIZE_TIERS, type SizeBy } from "./components/graph/layout";
 import { FilterSection, FilterToggle, SearchBox, useFilterSidebar } from "./components/FilterSidebar";
@@ -157,7 +158,9 @@ export const App: React.FC = () => {
     if (st.filters) setUnifiedFilters(st.filters);
     return st;
   }, []);
-  const [data, setData] = useState<GraphPayload | null>(null);
+  const [data, setRawData] = useState<GraphPayload | null>(null);
+  // Markup left in older abstracts and titles is decoded as the data arrives.
+  const setData = useCallback((p: GraphPayload | null) => setRawData(tidyPayload(p)), []);
   const [error, setError] = useState<string | null>(null);
   const [loadingStage, setLoadingStage] = useState<LoadingStage>("connecting");
   const [loadAttempt, setLoadAttempt] = useState(0);
