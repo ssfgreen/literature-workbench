@@ -1280,7 +1280,14 @@ export const App: React.FC = () => {
       ) : tab === "learn" ? (
         <ReadLayout tab={tab} onTab={setTab}>
           <Suspense fallback={<div className="learn-loading">Loading the lessons...</div>}>
-            <LearnView lessonId={lesson} onOpenLesson={setLesson} />
+            <LearnView
+              lessonId={lesson}
+              onOpenLesson={setLesson}
+              findPaper={(id) => {
+                const n = allNodesMap.get(id);
+                return n ? { title: n.title, doi: n.doi, zoteroPdfKey: n.zotero_pdf_key, zoteroPdfSynced: n.zotero_pdf_synced, authors: n.authors, year: n.year } : undefined;
+              }}
+            />
           </Suspense>
         </ReadLayout>
       ) : tab === "evidence" ? (

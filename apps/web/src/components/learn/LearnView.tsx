@@ -20,6 +20,7 @@ import {
   type Verdict,
 } from "../../utils/learnStore";
 import { RichNotes } from "../projects/RichNotes";
+import PaperReader, { type ReaderPaper } from "./PaperReader";
 import { PdfPane, type PdfHighlight, type PdfMarking, type PdfPaneHandle } from "./PdfPane";
 import "../projects/projects.css";
 import "./learn.css";
@@ -28,6 +29,8 @@ interface Props {
   /** The open lesson (from the URL), or null for the course page. */
   lessonId: string | null;
   onOpenLesson: (id: string | null) => void;
+  /** A catalogue or screening work by id, for reading a paper that is not one of the lessons. */
+  findPaper?: (id: string) => (ReaderPaper & { authors?: string[]; year?: number | null }) | undefined;
 }
 
 /**
@@ -35,7 +38,7 @@ interface Props {
  * paper's own PDF beside one reading step at a time, with the passages to read marked, a note to
  * write, and a model's review of that note.
  */
-const LearnView: React.FC<Props> = ({ lessonId, onOpenLesson }) => {
+const LearnView: React.FC<Props> = ({ lessonId, onOpenLesson, findPaper }) => {
   const [course, setCourse] = useState<Course | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -49,6 +52,24 @@ const LearnView: React.FC<Props> = ({ lessonId, onOpenLesson }) => {
     };
   }, []);
 
+  // "paper:<id>" in place of a lesson: that paper on its own, opened from the Reading list's focus mode.
+  if (lessonId?.startsWith(READER_PREFIX)) {
+    const paper = findPaper?.(lessonId.slice(READER_PREFIX.length));
+    return (
+      <div className="learn-lesson learn-reader">
+        <header className="learn-bar">
+          <button type="button" className="learn-back" onClick={() => (window.history.length > 1 ? window.history.back() : onOpenLesson(null))} title="Back to where you were">
+            ← Back
+          </button>
+          <span className="learn-bar-paper">
+            <span className="learn-bar-title">{paper ? `${paper.authors?.[0] ? `${paper.authors[0].split(",")[0]}${paper.authors.length > 1 ? " et al." : ""}${paper.year ? `, ${paper.year}` : ""}: ` : ""}${paper.title}` : "Paper"}</span>
+          </span>
+        </header>
+        <div className="learn-reader-body">{paper ? <PaperReader paper={paper} /> : <div className="learn-pdf-missing">This work is not in the catalogue (or it is still loading).</div>}</div>
+      </div>
+    );
+  }
+
   if (error) return <div className="learn-loading">{error}</div>;
   if (!course) return <div className="learn-loading">Loading the lessons...</div>;
   const lesson = lessonId ? course.lessons.find((l) => l.id === lessonId) : undefined;
@@ -60,6 +81,8 @@ const LearnView: React.FC<Props> = ({ lessonId, onOpenLesson }) => {
 };
 export default LearnView;
 
+/** A lesson id of this form opens a paper on its own (see readerLessonId in learnStore.ts). */
+const READER_PREFIX = "paper:";
 const MARKING_KEY = "lit_learn_marking_v1";
 const ALL_MOVES_KEY = "lit_learn_all_moves_v1";
 function readPref(key: string): string | null {

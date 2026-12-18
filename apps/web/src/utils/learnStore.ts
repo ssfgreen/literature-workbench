@@ -141,7 +141,7 @@ export type PdfSource =
 export async function findLessonPdf(lesson: Pick<Lesson, "doi" | "title">): Promise<PdfSource> {
   // Where the PDF is does not change between visits, so the answer is remembered: a lesson opened
   // before starts loading its PDF at once instead of searching the Zotero library again.
-  const remembered = readPdfPlace(lesson.doi);
+  const remembered = lesson.doi ? readPdfPlace(lesson.doi) : null;
   if (remembered) return { state: "ready", url: `/api/zotero-pdf?key=${encodeURIComponent(remembered.pdf)}`, zoteroItemKey: remembered.item };
   try {
     const res = await fetch(`/api/zotero-pdf?doi=${encodeURIComponent(lesson.doi)}&title=${encodeURIComponent(lesson.title)}`);
@@ -152,7 +152,7 @@ export async function findLessonPdf(lesson: Pick<Lesson, "doi" | "title">): Prom
     if (!data.found) return { state: "missing", reason: "This paper is not in your Zotero library yet. Add it there with its PDF and reload.", zoteroItemKey };
     if (!data.zoteroPdfKey) return { state: "missing", reason: "The paper is in your Zotero library but has no PDF attached.", zoteroItemKey };
     if (!data.pdfSyncedToCloud) return { state: "missing", reason: "The PDF is attached in Zotero but its file has not synced to Zotero's storage yet. Sync Zotero on your computer and reload.", zoteroItemKey };
-    writePdfPlace(lesson.doi, { pdf: data.zoteroPdfKey, item: zoteroItemKey });
+    if (lesson.doi) writePdfPlace(lesson.doi, { pdf: data.zoteroPdfKey, item: zoteroItemKey });
     return { state: "ready", url: `/api/zotero-pdf?key=${encodeURIComponent(data.zoteroPdfKey)}`, zoteroItemKey };
   } catch (err) {
     return { state: "missing", reason: err instanceof Error ? err.message : String(err), zoteroItemKey: null };

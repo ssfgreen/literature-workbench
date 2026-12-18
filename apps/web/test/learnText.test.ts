@@ -85,3 +85,28 @@ test("context can be opened before and after a condensed passage, a paragraph at
   // Without any context it is condense() with each block's place added.
   assert.deepEqual(condenseWithContext(blocks, true, new Map()).map(text), condense(blocks, true).map(text));
 });
+
+test("a figure's caption becomes a figure block with the part of the page above it; its labels leave the text", () => {
+  const body = "This is a line of running text that is a full column wide, ok";
+  const items: PdfTextItem[] = [
+    ...line(body, 700),
+    ...line(body, 688),
+    ...line("Axis label", 560, { size: 6, font: "sans" }),
+    ...line("Figure 2: Scores by group.", 500, { size: 8, font: "sans" }),
+    ...line(body, 470),
+    ...line(body, 458),
+  ];
+  const blocks = pageBlocks(items, 2, H);
+  assert.deepEqual(blocks.map((b) => b.kind), ["paragraph", "figure", "paragraph"]);
+  const fig = blocks[1];
+  assert.equal(fig.label, "Figure 2");
+  assert.equal(text(fig), "Figure 2: Scores by group.");
+  assert.ok(fig.region && fig.region.h > 100 && fig.region.h < 200, "from the caption up to the text above");
+  assert.ok(!blocks.some((b) => text(b).includes("Axis label")));
+  assert.equal(condense(blocks, true).length, 0, "with no passage in it, a figure goes when condensed");
+});
+
+test("a mention of a figure inside a paragraph is not a caption", () => {
+  const blocks = pageBlocks([...line("as the scores rose over the weeks, which", 700), ...line("Figure 2 shows for both of the groups.", 688)], 2, H);
+  assert.deepEqual(blocks.map((b) => b.kind), ["paragraph"]);
+});

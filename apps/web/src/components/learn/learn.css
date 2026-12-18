@@ -95,6 +95,10 @@
 .learn-more button { width: 20px; height: 20px; padding: 0; font: 14px/1 var(--sans, system-ui, sans-serif); color: var(--ink-muted); background: var(--panel); border: 1px solid var(--border); border-radius: 50%; cursor: pointer; }
 .learn-more button:hover, .learn-more button:focus-visible { color: var(--ink); border-color: var(--ink-muted); }
 .learn-text-p.is-context { border-left: 2px solid var(--border); padding-left: 12px; margin-left: -14px; }
+.learn-figure { position: relative; margin: 1.4em 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.learn-figure-img { display: block; width: 100%; height: auto; }
+.learn-figure figcaption { margin-top: 8px; font: 0.82em/1.45 var(--sans, system-ui, sans-serif); color: var(--ink-muted); }
+.learn-figure-page { color: var(--ink-faint); }
 .learn-text-dots { position: absolute; right: 100%; top: 0.55em; margin-right: 8px; display: inline-flex; gap: 3px; }
 .learn-text-dot { width: 8px; height: 8px; border-radius: 50%; }
 .learn-text-page { position: absolute; right: 100%; top: -1.3em; margin-right: 8px; font: 10px/1 var(--sans, system-ui, sans-serif); color: var(--ink-faint); white-space: nowrap; }
@@ -192,3 +196,6 @@
   .learn-nav { padding: 8px 14px; }
   .learn-page-no { display: none; }
 }
+
+/* A paper read on its own (no lesson). */
+.learn-reader-body { flex: 1; min-height: 0; display: flex; background: #efede8; }

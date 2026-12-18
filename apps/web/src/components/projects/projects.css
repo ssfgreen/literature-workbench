@@ -779,3 +779,7 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 .sr-dim { gap: 8px; font-size: 12.5px; color: var(--ink-muted); }
 .sr-dim input { width: 96px; accent-color: var(--ink-muted); }
 .sr-dim-val { min-width: 3ch; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+
+/* Focus mode: the whole paper as text in place of the abstract (the Learn view's paper pane). */
+.proj-focus-fulltext { display: flex; height: calc(100vh - 230px); min-height: 320px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.proj-focus-open button.proj-focus-quiet { background: none; border: none; padding: 0; cursor: pointer; font: inherit; }
