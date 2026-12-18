@@ -31,6 +31,7 @@ import type { ZoteroSyncPatch } from "./PaperInspector";
 import { projectTagStyle, ReadingListButton } from "./ReadingListTable";
 import type { ReadingList } from "../utils/readingListStore";
 import { VenueCell } from "./VenueTier";
+import { WorkBadges } from "./WorkBadges";
 
 interface Props {
   nodes: PaperNode[];
@@ -406,6 +407,7 @@ export const QueueTable: React.FC<Props> = ({
                     onClick={() => onSelectPaper(n.id)}
                   >
                     <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
+                    <WorkBadges work={n} />
                     {n.title}
                   </div>
                   {onOpenPage && (
