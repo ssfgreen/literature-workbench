@@ -9,6 +9,10 @@
 // GitHub's contents API shows), so the viewer can tell which lists are waiting without a database:
 //   { "files": { "research/x_reading_list.json": { "sha": "<git blob sha>", "synced_at": "<ISO time>" } } }
 //
+// Each item may carry a `depth`: how deeply to read it, one of "full_read", "structured_skim" or
+// "abstract" ("cite only" and "skim" are read as abstract and structured_skim). It fills an empty
+// depth on the list; `update_depth` lets it replace one already set.
+//
 // A manifest may carry an optional `sync` block with what the workflow used to take as inputs:
 //   "sync": {
 //     "import_csv": "research/x_missing_papers.csv",   import these papers into the catalogue first
@@ -16,6 +20,7 @@
 //     "remove_projects": ["Old-Tag"],                   drop these tags from the manifest's items (a renamed tag)
 //     "sync_project": "X",                              drop this tag from items the manifest no longer lists
 //     "update_notes": true,                             overwrite notes already on the list
+//     "update_depth": true,                             overwrite depths already on the list
 //     "reorder": true                                   put the list in manifest order
 //   }
 import crypto from "node:crypto";
@@ -32,6 +37,7 @@ export interface ManifestSyncOptions {
   remove_projects?: string[];
   sync_project?: string;
   update_notes?: boolean;
+  update_depth?: boolean;
   reorder?: boolean;
 }
 
@@ -125,6 +131,7 @@ export function manifestSyncOptions(manifest: unknown): ManifestSyncOptions {
   }
   if (s.sync_project !== undefined && s.sync_project !== "") out.sync_project = tag(s.sync_project, "sync_project");
   if (s.update_notes !== undefined) out.update_notes = s.update_notes === true;
+  if (s.update_depth !== undefined) out.update_depth = s.update_depth === true;
   if (s.reorder !== undefined) out.reorder = s.reorder === true;
   return out;
 }

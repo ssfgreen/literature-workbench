@@ -1520,12 +1520,8 @@ export async function runDbBackup(outDir: string, opts: { pageSize?: number } = 
 export async function runDbMigrate(): Promise<void> {
   const db = openDb();
   await db.executeScript(readSchemaSql());
-  const cols = await db.execute("PRAGMA table_info(reading_list)");
-  const hasProjects = cols.rows.some((r) => String(r[1]) === "projects");
-  if (!hasProjects) {
-    await db.execute("ALTER TABLE reading_list ADD COLUMN projects TEXT NOT NULL DEFAULT '[]'");
-    console.log("Added column reading_list.projects (TEXT NOT NULL DEFAULT '[]').");
-  }
+  const { ensureReadingListColumns } = await import("./readingList.ts");
+  for (const name of await ensureReadingListColumns(db)) console.log(`Added column reading_list.${name}.`);
   const res = await db.execute("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name");
   console.log(`Schema applied to ${db.url} (safe to repeat).`);
   console.log(res.rows.map((r) => `  ${r[0]} ${r[1]}`).join("\n"));
