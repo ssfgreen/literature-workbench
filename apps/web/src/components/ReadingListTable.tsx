@@ -353,6 +353,23 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   const [noteDraft, setNoteDraft] = useState("");
   // Hide chapters whose PDF is not in Zotero yet (chapters still to get).
   const [hideChaptersOutsideZotero, setHideChaptersOutsideZotero] = useState(false);
+  // Books can be folded away; remembered in this browser.
+  const [booksHidden, setBooksHidden] = useState(() => {
+    try {
+      return localStorage.getItem("lit_reading_books_hidden") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleBooks = () =>
+    setBooksHidden((v) => {
+      try {
+        localStorage.setItem("lit_reading_books_hidden", v ? "0" : "1");
+      } catch {
+        /* private mode */
+      }
+      return !v;
+    });
 
   // Quick-add paper with project tags
   const [addOpen, setAddOpen] = useState(false);
@@ -447,7 +464,8 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   // Books first, then papers and articles, then chapters as one line each (chapter entries, and the chapters
   // each listed book's guide names). Focus mode follows the same order.
   const split = useMemo(() => splitReadingList(rows, nodes as Map<string, ListWork>), [rows, nodes]);
-  const bookRows = split.books;
+  const allBookRows = split.books;
+  const bookRows = booksHidden ? [] : allBookRows;
   const paperRows = split.papers;
   const chapterRows = useMemo(
     () => (hideChaptersOutsideZotero ? split.chapters.filter((c) => c.inZotero) : split.chapters),
@@ -1052,8 +1070,16 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
               </tr>
             </thead>
             <tbody>
-              {bookRows.length > 0 && (
-                <SectionRow label="Books" count={bookRows.length} hint="Each has a reading guide: the chapters to get, or papers to read instead." />
+              {allBookRows.length > 0 && (
+                <SectionRow
+                  label="Books"
+                  count={allBookRows.length}
+                  hint={booksHidden ? undefined : "Each has a reading guide: the chapters to get, or papers to read instead."}
+                >
+                  <button type="button" className={`pill ${booksHidden ? "active" : ""}`} aria-pressed={booksHidden} onClick={toggleBooks}>
+                    {booksHidden ? `Show books (${allBookRows.length} hidden)` : "Hide books"}
+                  </button>
+                </SectionRow>
               )}
               {bookRows.map((it, i) => renderRow(it, i, bookRows))}
               {(paperRows.length > 0 || split.chapters.length > 0) && (
