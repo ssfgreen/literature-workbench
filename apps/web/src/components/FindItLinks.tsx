@@ -2,29 +2,37 @@ import React from "react";
 import { googleSearchUrl, formatSearchableRef, type PaperNode } from "../types";
 import { buildLibraryDiscoveryUrl } from "../utils/viewerConfig";
 import { useViewerConfig } from "../utils/useViewerConfig";
-import { DiscoverEdIcon, DoiIcon, GoogleIcon } from "./ActionIcons";
+import { DiscoverEdIcon, DoiIcon, GoogleIcon, ZoteroIcon } from "./ActionIcons";
 
 type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status">;
 
-/** "Open in Zotero" when the work is linked to a Zotero item. */
-export const OpenInZoteroLink: React.FC<{ work: Work; label?: string }> = ({ work, label = "Open in Zotero" }) =>
-  work.zotero_item_key ? (
+/** "Open in Zotero" when the work is linked to a Zotero item. compact shows only an icon, named on hover. */
+export const OpenInZoteroLink: React.FC<{ work: Work; label?: string; compact?: boolean }> = ({
+  work,
+  label = "Open in Zotero",
+  compact = false,
+}) => {
+  if (!work.zotero_item_key) return null;
+  const title = work.zotero_status === "in_zotero_no_pdf" ? "Open in Zotero (no PDF attached)" : "Open in Zotero";
+  return (
     <a
-      className="ext-link"
+      className={`ext-link${compact ? " icon-only" : ""}`}
       href={`zotero://select/library/items/${work.zotero_item_key}`}
-      title={work.zotero_status === "in_zotero_no_pdf" ? "Open in Zotero (no PDF attached)" : "Open in Zotero"}
+      title={title}
+      aria-label={compact ? title : undefined}
       onClick={(e) => e.stopPropagation()}
       style={{ whiteSpace: "nowrap" }}
     >
-      {label}
+      {compact ? <ZoteroIcon /> : label}
     </a>
-  ) : null;
+  );
+};
 
 /**
  * Buttons for finding a work that is not in Zotero yet: library discovery (when configured), the DOI when
  * there is one, and a Google search only when the DOI is missing.
  */
-export const FindItButtons: React.FC<{ work: Work }> = ({ work }) => {
+export const FindItButtons: React.FC<{ work: Work; compact?: boolean }> = ({ work, compact = false }) => {
   const viewerConfig = useViewerConfig();
   const discoveryUrl = buildLibraryDiscoveryUrl(work, viewerConfig);
   return (
@@ -43,9 +51,16 @@ export const FindItButtons: React.FC<{ work: Work }> = ({ work }) => {
         </a>
       )}
     {work.doi ? (
-      <a className="ext-link" href={`https://doi.org/${work.doi}`} target="_blank" rel="noreferrer" title={`https://doi.org/${work.doi}`}>
+      <a
+        className={`ext-link${compact ? " icon-only" : ""}`}
+        href={`https://doi.org/${work.doi}`}
+        target="_blank"
+        rel="noreferrer"
+        title={`Open the DOI: https://doi.org/${work.doi}`}
+        aria-label={compact ? "Open the DOI" : undefined}
+      >
         <DoiIcon />
-        DOI
+        {!compact && "DOI"}
       </a>
     ) : (
       <a
@@ -63,6 +78,6 @@ export const FindItButtons: React.FC<{ work: Work }> = ({ work }) => {
   );
 };
 
-/** One cell: "Open in Zotero" when linked, otherwise the find-it buttons. */
-export const ZoteroOrFindIt: React.FC<{ work: Work }> = ({ work }) =>
-  work.zotero_item_key ? <OpenInZoteroLink work={work} /> : <FindItButtons work={work} />;
+/** One cell: "Open in Zotero" when linked, otherwise the find-it buttons. compact: the Zotero link as an icon. */
+export const ZoteroOrFindIt: React.FC<{ work: Work; compact?: boolean }> = ({ work, compact }) =>
+  work.zotero_item_key ? <OpenInZoteroLink work={work} compact={compact} /> : <FindItButtons work={work} compact={compact} />;

@@ -18,7 +18,8 @@ import { keywordsOf, shortRef, type LibraryLinkCounts } from "../utils/libraryLi
 import type { ReadingList } from "../utils/readingListStore";
 import type { ZoteroJobsState } from "../utils/zoteroJobs";
 import { triggerZoteroResync } from "../utils/zoteroResync";
-import { CheckIcon, CopyIcon, RefreshIcon } from "./ActionIcons";
+import { CheckIcon, CopyIcon, GraphIcon, PageIcon, RefreshIcon } from "./ActionIcons";
+import { ColumnLabel, hasColumnIcon } from "./ColumnLabel";
 import { ZoteroOrFindIt } from "./FindItLinks";
 import type { ZoteroSyncPatch } from "./PaperInspector";
 import { projectTagStyle, ReadingListButton } from "./ReadingListTable";
@@ -160,11 +161,12 @@ export const LibraryTable: React.FC<Props> = ({
 
   const header = (key: SortKey, label: string, title: string, align: "left" | "right" = "right") => (
     <th
+      className={hasColumnIcon(label) ? "th-compact" : undefined}
       style={{ cursor: "pointer", textAlign: align, whiteSpace: "nowrap" }}
       title={`${title} Click to sort.`}
       onClick={() => setSortKey(key)}
     >
-      {label} {sortKey === key ? "▾" : ""}
+      <ColumnLabel label={label} /> {sortKey === key ? "▾" : ""}
     </th>
   );
 
@@ -241,8 +243,8 @@ export const LibraryTable: React.FC<Props> = ({
             {header("ancestors", "Lib-Ancestors", "Included library works this work cites.")}
             {header("descendants", "Lib-Descendants", "Included library works that cite this work.")}
             <th title="Open this work in Zotero, or find it if it is not in your library yet">Source</th>
-            <th>Keywords</th>
-            <th style={{ width: 110 }}>Actions</th>
+            <th className="col-kw">Keywords</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -300,7 +302,7 @@ export const LibraryTable: React.FC<Props> = ({
                   </td>
                   <td style={{ whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
                     <div className="link-row" style={{ flexWrap: "nowrap" }}>
-                      <ZoteroOrFindIt work={n} />
+                      <ZoteroOrFindIt work={n} compact />
                       <button
                         className={`ext-link ${rowStatus[n.id] && rowStatus[n.id] !== "Checking..." ? "" : "icon-only"}`}
                         style={{
@@ -320,7 +322,7 @@ export const LibraryTable: React.FC<Props> = ({
                       </button>
                     </div>
                   </td>
-                  <td style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 190 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
+                  <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 170 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
                   <td onClick={(e) => e.stopPropagation()}>
                     <div className="link-row" style={{ flexWrap: "nowrap" }}>
                       <ReadingListButton
@@ -339,21 +341,23 @@ export const LibraryTable: React.FC<Props> = ({
                         {copiedId === n.id ? <CheckIcon /> : <CopyIcon />}
                       </button>
                       <button
-                        className="ext-link"
-                        style={{ cursor: "pointer", fontFamily: "inherit" }}
+                        className="ext-link icon-only"
+                        style={{ cursor: "pointer", fontFamily: "inherit", color: "var(--ink-muted)" }}
                         onClick={() => onShowInGraph(n.id)}
-                        title="Open in Graph"
+                        title="Show in the citation graph"
+                        aria-label="Show in the citation graph"
                       >
-                        Graph
+                        <GraphIcon />
                       </button>
                       {onOpenPage && (
                         <button
-                          className="ext-link"
-                          style={{ cursor: "pointer", fontFamily: "inherit" }}
+                          className="ext-link icon-only"
+                          style={{ cursor: "pointer", fontFamily: "inherit", color: "var(--ink-muted)" }}
                           onClick={() => onOpenPage(n.id)}
-                          title="Abstract, tags and the broken-down extraction"
+                          title="Paper page: abstract, tags and the broken-down extraction"
+                          aria-label="Open the paper page"
                         >
-                          Page
+                          <PageIcon />
                         </button>
                       )}
                     </div>
