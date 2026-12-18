@@ -68,14 +68,16 @@ CREATE INDEX IF NOT EXISTS idx_screening_log_decision ON screening_log(decision)
 -- (the screening_log id / graph node id). Clearing a decision deletes the row.
 CREATE TABLE IF NOT EXISTS screening_decisions (
   id TEXT PRIMARY KEY,
+  work_id TEXT,                  -- immutable works.work_id once migrated (0006_work_id_references.sql)
   decision TEXT NOT NULL CHECK (decision IN ('include','exclude')),
   note TEXT,
   decided_at TEXT NOT NULL,
   applied_at TEXT                -- set by the worker once `lit candidates apply` has consumed it
 );
--- The owner's reading list. item_id is a catalogue paper id (papers.id).
+-- The owner's reading list. item_id is a catalogue paper id (papers.id) or candidate id.
 CREATE TABLE IF NOT EXISTS reading_list (
   item_id TEXT PRIMARY KEY,
+  work_id TEXT,                  -- immutable works.work_id once migrated (0006_work_id_references.sql)
   added_at TEXT NOT NULL,
   position REAL NOT NULL,        -- manual order; lower comes first
   status TEXT NOT NULL DEFAULT 'to_read' CHECK (status IN ('to_read','reading','done')),

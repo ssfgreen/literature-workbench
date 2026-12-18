@@ -46,6 +46,7 @@ export interface ReadingListEntryInput {
 
 export interface ReadingListRow {
   item_id: string;
+  work_id?: string;
   added_at: string;
   position: number;
   status: ReadingStatus;
@@ -99,6 +100,7 @@ export function parseProjectFlag(raw: string | boolean | undefined): string[] {
 export const READING_LIST_ADDED_COLUMNS: ReadonlyArray<[string, string]> = [
   ["projects", "TEXT NOT NULL DEFAULT '[]'"],
   ["depth", "TEXT CHECK (depth IS NULL OR depth IN ('full_read','structured_skim','abstract'))"],
+  ["work_id", "TEXT"],
 ];
 
 /** Add any column of READING_LIST_ADDED_COLUMNS the table lacks. Returns the names added. Safe to repeat. */
@@ -126,15 +128,16 @@ export async function ensureReadingListProjectsColumn(db: DbClient): Promise<voi
 
 export async function fetchReadingList(db: DbClient): Promise<ReadingListRow[]> {
   await ensureReadingListColumns(db);
-  const res = await db.execute("SELECT item_id, added_at, position, status, note, projects, depth FROM reading_list ORDER BY position, added_at, item_id");
+  const res = await db.execute("SELECT item_id, work_id, added_at, position, status, note, projects, depth FROM reading_list ORDER BY position, added_at, item_id");
   return res.rows.map((r) => ({
     item_id: String(r[0]),
-    added_at: String(r[1]),
-    position: Number(r[2]),
-    status: (STATUSES.has(String(r[3])) ? String(r[3]) : "to_read") as ReadingStatus,
-    ...(r[4] ? { note: String(r[4]) } : {}),
-    ...(DEPTHS.has(String(r[6])) ? { depth: String(r[6]) as ReadingDepth } : {}),
-    projects: parseProjectsJson(r[5]),
+    ...(r[1] ? { work_id: String(r[1]) } : {}),
+    added_at: String(r[2]),
+    position: Number(r[3]),
+    status: (STATUSES.has(String(r[4])) ? String(r[4]) : "to_read") as ReadingStatus,
+    ...(r[5] ? { note: String(r[5]) } : {}),
+    ...(DEPTHS.has(String(r[7])) ? { depth: String(r[7]) as ReadingDepth } : {}),
+    projects: parseProjectsJson(r[6]),
   }));
 }
 
@@ -165,14 +168,14 @@ export async function renameReadingListItems(
     // under the catalogue id between the read above and this transaction cannot lose either row.
     const upsert = (r: ReadingListRow): Statement => ({
       sql:
-        "INSERT INTO reading_list (item_id, added_at, position, status, note, projects, depth) VALUES (?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT(item_id) DO UPDATE SET added_at = excluded.added_at, position = excluded.position, status = excluded.status, note = excluded.note, projects = excluded.projects, depth = excluded.depth",
-      args: [r.item_id, r.added_at, r.position, r.status, r.note ?? null, JSON.stringify(r.projects), r.depth ?? null],
+        "INSERT INTO reading_list (item_id, work_id, added_at, position, status, note, projects, depth) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(item_id) DO UPDATE SET work_id = COALESCE(excluded.work_id, reading_list.work_id), added_at = excluded.added_at, position = excluded.position, status = excluded.status, note = excluded.note, projects = excluded.projects, depth = excluded.depth",
+      args: [r.item_id, r.work_id ?? null, r.added_at, r.position, r.status, r.note ?? null, JSON.stringify(r.projects), r.depth ?? null],
     });
     if (!target) {
       statements.push({
-        sql: "INSERT INTO reading_list (item_id, added_at, position, status, note, projects, depth) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(item_id) DO NOTHING",
-        args: [to, row.added_at, row.position, row.status, row.note ?? null, JSON.stringify(row.projects), row.depth ?? null],
+        sql: "INSERT INTO reading_list (item_id, work_id, added_at, position, status, note, projects, depth) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(item_id) DO NOTHING",
+        args: [to, row.work_id ?? null, row.added_at, row.position, row.status, row.note ?? null, JSON.stringify(row.projects), row.depth ?? null],
       });
       statements.push({ sql: "DELETE FROM reading_list WHERE item_id = ?", args: [row.item_id] });
       byId.set(to, { ...row, item_id: to });
@@ -181,8 +184,10 @@ export async function renameReadingListItems(
     }
     const first = row.position < target.position ? row : target;
     const note = [target.note, row.note].filter((n): n is string => Boolean(n && n.trim()));
+    const workId = target.work_id ?? row.work_id;
     const merged: ReadingListRow = {
       item_id: to,
+      ...(workId ? { work_id: workId } : {}),
       added_at: first.added_at,
       position: first.position,
       status: rank[row.status] > rank[target.status] ? row.status : target.status,
