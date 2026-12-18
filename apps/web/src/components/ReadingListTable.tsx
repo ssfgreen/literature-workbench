@@ -6,7 +6,7 @@ import { RelevanceBar } from "./RelevanceBadge";
 import { RelevanceAgentHeader, ScoreStrip } from "./AgentScore";
 import { compareByAgentKey } from "../utils/agentScore";
 import { DISCIPLINE_COLORS, agentScreenOf, relevanceOf, stageOf, type PaperNode, type RelevancePart } from "../types";
-import { keywordsOf, type LibraryLinkCounts } from "../utils/libraryLinks";
+import { type LibraryLinkCounts } from "../utils/libraryLinks";
 import {
   normalizeProjects,
   READING_STATUS_LABELS,
@@ -544,7 +544,6 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                 const links = libLinks.get(it.item_id);
                 const ancCount = links?.ancestors.length ?? 0;
                 const descCount = links?.descendants.length ?? 0;
-                const kws = n ? keywordsOf(n) : [];
                 return (
                   <tr
                     key={it.item_id}
@@ -559,7 +558,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                       {n && <RelevanceBar relevance={relevanceOf(n)} />}
                       {n && (
                         <div className="as-strip-cell">
-                          <ScoreStrip score={agentScreenOf(n)} showKindLabel />
+                          <ScoreStrip score={agentScreenOf(n)} showKindLabel minimal />
                         </div>
                       )}
                     </td>
@@ -642,9 +641,10 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                             setNoteDraft(it.note ?? "");
                             setEditingNote(it.item_id);
                           }}
-                          title="Edit note"
+                          title={it.note ? `${notesPlain(it.note)}\n\n(click to edit)` : "Add a note"}
+                          aria-label={it.note ? "Edit note" : "Add a note"}
                         >
-                          {it.note ? `✎ ${notesPlain(it.note)}` : "+ note"}
+                          {it.note ? "✎ note" : "+ note"}
                         </button>
                       )}
                     </td>
@@ -665,7 +665,6 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                       {/* A work in Zotero opens from its Zotero button under the title. */}
                       {n && (n.zotero_item_key ? <span style={{ color: "var(--ink-faint)", fontSize: 11 }}>In Zotero</span> : <FindItButtons work={n} />)}
                     </td>
-                    <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 170 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
                     <td data-row-static>
                       <select
                         className="reading-status"
@@ -1051,7 +1050,6 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                 >
                   Source {sortBy === "source" ? "▾" : ""}
                 </th>
-                <th className="col-kw">Keywords</th>
                 <th
                   style={{ cursor: "pointer", whiteSpace: "nowrap" }}
                   title="Reading status. Click to sort."
@@ -1122,7 +1120,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   );
 };
 
-const READING_COLUMNS = 13;
+const READING_COLUMNS = 12;
 
 /** A heading row between the reading list's groups. */
 const SectionRow: React.FC<{ label: string; count: number; hint?: string; children?: React.ReactNode }> = ({ label, count, hint, children }) => (
