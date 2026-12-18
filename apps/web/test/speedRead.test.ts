@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clampDim, clampWpm, splitHyphens, focusIndex, peripheryRange, sentenceBack, speedWords, splitAtFocus, timeLeft, wordDelay } from "../src/utils/speedRead.ts";
+import { clampDim, clampWpm, endsSentence, sentenceEnd, splitHyphens, focusIndex, peripheryRange, sentenceBack, speedWords, splitAtFocus, timeLeft, wordDelay } from "../src/utils/speedRead.ts";
 
 test("the focus letter sits a little left of the middle, leading punctuation not counted", () => {
   assert.deepEqual(splitAtFocus("a"), ["", "a", ""]);
@@ -36,7 +36,8 @@ test("words stay up for longer at the end of a sentence and when long", () => {
   assert.equal(clampWpm(5), 100);
   assert.equal(clampWpm(Number.NaN), 300);
   const w = speedWords("a b c");
-  assert.equal(timeLeft(w, 1, 600), 200);
+  // The last word ends the abstract, so it waits as a sentence end does.
+  assert.equal(timeLeft(w, 1, 600), 100 + 220);
 });
 
 test("back a sentence goes to the start of this one, or the one before when already there", () => {
@@ -76,4 +77,20 @@ test("the opacity of the text round the word stays within its range", () => {
   assert.equal(clampDim(0.95), 0.7);
   assert.equal(clampDim(0.456), 0.46);
   assert.equal(clampDim(Number.NaN), 0.3);
+});
+
+test("abbreviations and a stop before a lower-case word do not end a sentence", () => {
+  const w = speedWords("See Fig. 3 e.g. this et al. say. A U.S. study. Done");
+  assert.deepEqual([...new Set(w.map((x) => x.sentence))], [0, 1, 2]);
+  assert.equal(endsSentence("e.g."), false);
+  assert.equal(endsSentence("end.", "next"), false);
+  assert.equal(endsSentence("end.", "Next"), true);
+  assert.equal(sentenceEnd(w, w.findIndex((x) => x.text === "say.")), true);
+  assert.equal(wordDelay("e.g.", 300), 200);
+});
+
+test("an accent stays with its letter", () => {
+  assert.deepEqual(splitAtFocus("re\u0301sume\u0301".normalize("NFC")), ["ré", "s", "umé"]);
+  assert.deepEqual(splitAtFocus("e\u0301tude"), ["e\u0301", "t", "ude"]);
+  assert.equal(speedWords("re\u0301sume\u0301")[0].text, "résumé");
 });

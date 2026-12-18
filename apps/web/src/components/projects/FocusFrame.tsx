@@ -105,11 +105,20 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const keepEditor = useRef(false);
   const exit = useRef(onExit);
   exit.current = onExit;
-  // Speed reading: the abstract one word at a time, in place of the abstract.
-  const [speed, setSpeed] = useState(false);
-
   const id = work?.id;
   const canSpeed = !!work?.abstract?.trim();
+  // Speed reading: the abstract one word at a time, in place of the abstract. Kept per work, so moving
+  // to another work leaves it at once.
+  const [speedFor, setSpeedFor] = useState<string | null>(null);
+  const speed = canSpeed && speedFor === id;
+  const setSpeed = useCallback((on: boolean) => setSpeedFor(on ? (id ?? null) : null), [id]);
+  // Coming back from speed reading, the keyboard focus goes back to the Speed read button.
+  const speedBtn = useRef<HTMLButtonElement>(null);
+  const wasSpeed = useRef(false);
+  useEffect(() => {
+    if (wasSpeed.current && !speed) speedBtn.current?.focus({ preventScroll: true });
+    wasSpeed.current = speed;
+  }, [speed]);
 
   // The app under the overlay takes no focus or clicks (Tab stays in focus mode); and leaving the
   // browser's full screen (Esc, which the page never sees) leaves focus mode too.
@@ -174,7 +183,6 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
     if (root.current) root.current.scrollTop = 0;
     if (keepEditor.current) editor.current?.focus();
     keepEditor.current = false;
-    setSpeed(false);
     // The notes were swapped for the next work's: if the focus did not come back to them (it was in a
     // removed formula box, say), writing is over, whether or not a blur event said so.
     const t = window.setTimeout(() => {
@@ -206,7 +214,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, nextId, prevId, keysPaused, canSpeed]);
+  }, [go, nextId, prevId, keysPaused, canSpeed, setSpeed]);
 
   if (!work)
     return createPortal(
@@ -246,12 +254,12 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
             ) : null}
           </p>
           {canSpeed && !speed && (
-            <button className="proj-focus-speed" onClick={() => setSpeed(true)} title="Read the abstract one word at a time (s)">
+            <button ref={speedBtn} className="proj-focus-speed" onClick={() => setSpeed(true)} title="Read the abstract one word at a time (s)">
               Speed read
             </button>
           )}
           {speed && work.abstract ? (
-            <SpeedReader key={work.id} text={work.abstract} onExit={() => setSpeed(false)} />
+            <SpeedReader key={work.id} text={work.abstract} onExit={() => setSpeed(false)} keysPaused={keysPaused} />
           ) : work.abstract && work.paperId ? (
             <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" />
           ) : (

@@ -56,10 +56,25 @@ export function splitHyphens(word: string): string[] {
 
 const ENDS_SENTENCE = /[.!?]["'”’)\]]*$/;
 
+/** Short forms that end in a full stop without ending the sentence. */
+const ABBREVIATIONS = new Set(
+  ["e.g.", "i.e.", "etc.", "et al.", "al.", "vs.", "cf.", "fig.", "figs.", "eq.", "eqs.", "no.", "nos.", "vol.", "pp.", "p.", "ch.", "sec.", "approx.", "ca.", "dr.", "prof.", "mr.", "mrs.", "ms.", "st.", "jr.", "inc.", "ltd.", "co.", "resp.", "viz."]
+);
+
+/** Whether a word ends a sentence; with the next word, a stop before a lower-case word does not. */
+export function endsSentence(word: string, next?: string): boolean {
+  if (!ENDS_SENTENCE.test(word)) return false;
+  const bare = word.toLowerCase().replace(/^[("'“‘\[]+/, "").replace(/["'”’)\]]+$/, "");
+  if (bare.endsWith(".") && (ABBREVIATIONS.has(bare) || /^(\p{L}\.){2,}$/u.test(bare))) return false;
+  if (next !== undefined && /^["'“‘(\[]*\p{Ll}/u.test(next)) return false;
+  return true;
+}
+
 /** The abstract's words, by paragraph (a blank line, or a line break, starts a new one), and broken into lines. */
 export function speedWords(text: string, lineChars = LINE_CHARS): SpeedWord[] {
   const out: SpeedWord[] = [];
   const paras = text
+    .normalize("NFC")
     .split(/\n+/)
     .map((p) => p.trim())
     .filter(Boolean);
@@ -67,7 +82,8 @@ export function speedWords(text: string, lineChars = LINE_CHARS): SpeedWord[] {
   paras.forEach((p, para) => {
     let line = 0;
     let used = 0;
-    for (const whole of p.split(/\s+/).filter(Boolean)) {
+    const all = p.split(/\s+/).filter(Boolean);
+    all.forEach((whole, n) => {
       splitHyphens(whole).forEach((w, k) => {
         const gap = used > 0 && k === 0 ? 1 : 0;
         if (used > 0 && used + gap + w.length > lineChars) {
@@ -77,8 +93,8 @@ export function speedWords(text: string, lineChars = LINE_CHARS): SpeedWord[] {
         used += (used > 0 ? gap : 0) + w.length;
         out.push({ text: w, para, line, sentence, ...(k > 0 ? { joined: true } : {}) });
       });
-      if (ENDS_SENTENCE.test(whole)) sentence++;
-    }
+      if (endsSentence(whole, all[n + 1])) sentence++;
+    });
     // A paragraph always ends a sentence.
     if (out.length && out[out.length - 1].sentence === sentence) sentence++;
   });
@@ -91,8 +107,15 @@ const LETTER = /[\p{L}\p{N}]/u;
  * The letter the eye rests on (its optimal recognition point): a little left of the middle of the word,
  * leading punctuation not counted. Returns an index into the word as written.
  */
+/** The word's characters as the reader sees them: an accent or emoji modifier stays with its letter. */
+function graphemes(word: string): string[] {
+  const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<{ segment: string }> } }).Segmenter;
+  if (Seg) return Array.from(new Seg(undefined, { granularity: "grapheme" }).segment(word), (g) => g.segment);
+  return Array.from(word);
+}
+
 export function focusIndex(word: string): number {
-  const chars = Array.from(word);
+  const chars = graphemes(word);
   let start = chars.findIndex((c) => LETTER.test(c));
   if (start < 0) return Math.floor((chars.length - 1) / 2);
   let end = chars.length - 1;
@@ -106,15 +129,15 @@ export function focusIndex(word: string): number {
 /** Splits a word round its focus letter: before, the letter, after. */
 export function splitAtFocus(word: string): [string, string, string] {
   const i = focusIndex(word);
-  const ch = Array.from(word.slice(i))[0] ?? "";
+  const ch = graphemes(word.slice(i))[0] ?? "";
   return [word.slice(0, i), ch, word.slice(i + ch.length)];
 }
 
 /** How long a word stays up, in ms: longer at the end of a sentence or clause, and for long words. */
-export function wordDelay(word: string, wpm: number): number {
+export function wordDelay(word: string, wpm: number, ends = endsSentence(word)): number {
   const base = 60000 / clampWpm(wpm);
   let f = 1;
-  if (/[.!?]["'”’)\]]*$/.test(word)) f = 2.2;
+  if (ends) f = 2.2;
   else if (/[;:]["'”’)\]]*$/.test(word)) f = 1.8;
   else if (/[,)\u2013\u2014]["'”’)\]]*$/.test(word)) f = 1.4;
   const letters = word.replace(/[^\p{L}\p{N}]/gu, "").length;
@@ -125,7 +148,7 @@ export function wordDelay(word: string, wpm: number): number {
 /** The time left from word `from` (included) to the end, in ms. */
 export function timeLeft(words: SpeedWord[], from: number, wpm: number): number {
   let t = 0;
-  for (let i = Math.max(0, from); i < words.length; i++) t += wordDelay(words[i].text, wpm);
+  for (let i = Math.max(0, from); i < words.length; i++) t += wordDelay(words[i].text, wpm, sentenceEnd(words, i));
   return t;
 }
 
@@ -144,8 +167,13 @@ export function peripheryRange(words: SpeedWord[], i: number, mode: Periphery): 
 }
 
 /** The start of the sentence before the one word `i` is in (or of its own, if `i` is well into it). */
+/** Whether word `i` is the last of its sentence. */
+export function sentenceEnd(words: SpeedWord[], i: number): boolean {
+  return i >= 0 && i < words.length && (i === words.length - 1 || words[i + 1].sentence !== words[i].sentence);
+}
+
 export function sentenceBack(words: SpeedWord[], i: number): number {
-  const ends = (k: number) => k >= 0 && /[.!?]["'”’)\]]*$/.test(words[k].text);
+  const ends = (k: number) => sentenceEnd(words, k);
   let s = Math.min(i, words.length - 1);
   // The start of the current sentence.
   while (s > 0 && !ends(s - 1)) s--;
@@ -164,7 +192,7 @@ export function loadSpeedSettings(): SpeedSettings {
     if (!raw) return { ...DEFAULT_SPEED };
     const v = JSON.parse(raw) as Partial<SpeedSettings>;
     const periphery: Periphery = PERIPHERIES.includes(v.periphery as Periphery) ? (v.periphery as Periphery) : "off";
-    return { wpm: clampWpm(Number(v.wpm)), periphery, dim: v.dim == null ? DEFAULT_SPEED.dim : clampDim(Number(v.dim)) };
+    return { wpm: v.wpm == null ? DEFAULT_SPEED.wpm : clampWpm(Number(v.wpm)), periphery, dim: v.dim == null ? DEFAULT_SPEED.dim : clampDim(Number(v.dim)) };
   } catch {
     return { ...DEFAULT_SPEED };
   }

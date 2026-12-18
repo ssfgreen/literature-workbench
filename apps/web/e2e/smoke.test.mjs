@@ -292,7 +292,7 @@ test("focus mode speed reads an abstract one word at a time, then shows it whole
   assert.equal(await reader.locator(".sr-focus").count(), 1);
   // The current line shows faintly; Word only hides it.
   assert.equal(await reader.locator(".sr-periph").isVisible(), true);
-  await reader.getByRole("radio", { name: "Word only" }).click();
+  await reader.getByRole("button", { name: "Word only" }).click();
   assert.equal(await reader.locator(".sr-periph").isVisible(), false);
   // Playing to the end brings the whole abstract back.
   await reader.getByRole("button", { name: "Play" }).click();

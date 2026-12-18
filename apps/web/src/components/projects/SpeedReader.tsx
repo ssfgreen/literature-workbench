@@ -16,6 +16,7 @@ import {
   speedWords,
   splitAtFocus,
   timeLeft,
+  sentenceEnd,
   wordDelay,
   type Periphery,
   type SpeedSettings,
@@ -25,9 +26,12 @@ import {
 // in the middle and a little heavier than the rest. The current line or paragraph can show faintly
 // under it. At the end, the whole abstract comes back.
 
+/** Writing somewhere, so the keys are not for the reader. The speed menu and the opacity slider do not count. */
 const isTyping = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+  if (!el) return false;
+  if (el.tagName === "INPUT") return !["range", "checkbox", "radio", "button"].includes((el as HTMLInputElement).type);
+  return el.tagName === "TEXTAREA" || el.isContentEditable;
 };
 
 /** A moment before the first word moves on, to settle the eye. */
@@ -48,6 +52,12 @@ function runningText(words: { text: string; joined?: boolean }[], a: number, b: 
   return out;
 }
 
+/** Long words get smaller, so they fit either side of the marks. */
+function fitScale(word: string): number {
+  const n = Array.from(word).length;
+  return n <= 13 ? 1 : Math.max(0.5, 13 / n);
+}
+
 function clock(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -57,9 +67,11 @@ interface Props {
   text: string;
   /** Leave speed reading, back to the abstract. */
   onExit: () => void;
+  /** Something else (a passcode prompt) needs the keys: the reader pauses and leaves them alone. */
+  keysPaused?: boolean;
 }
 
-export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
+export const SpeedReader: React.FC<Props> = ({ text, onExit, keysPaused }) => {
   const words = useMemo(() => speedWords(text), [text]);
   const [settings, setSettings] = useState<SpeedSettings>(loadSpeedSettings);
   const [index, setIndex] = useState(0);
@@ -98,7 +110,7 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
   useEffect(() => {
     if (!playing || !words.length) return;
     const w = words[index];
-    const wait = wordDelay(w.text, settings.wpm) + (leadIn.current ? LEAD_IN_MS : 0);
+    const wait = wordDelay(w.text, settings.wpm, sentenceEnd(words, index)) + (leadIn.current ? LEAD_IN_MS : 0);
     leadIn.current = false;
     const t = window.setTimeout(() => {
       if (index >= words.length - 1) exit.current();
@@ -111,7 +123,7 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
   // speed, r starts again, s or Esc go back to the abstract.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".ah-pop")) return;
+      if (keysPaused || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".ah-pop")) return;
       const k = e.key;
       let used = true;
       if (k === " " || k === "Spacebar") toggle();
@@ -120,7 +132,7 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
       else if (k === "ArrowUp") update({ wpm: settings.wpm + WPM_STEP });
       else if (k === "ArrowDown") update({ wpm: settings.wpm - WPM_STEP });
       else if (k === "r") {
-        leadIn.current = true;
+        if (index !== 0 || !playing) leadIn.current = true;
         setIndex(0);
         setPlaying(true);
       } else if (k === "s" || k === "Escape") exit.current();
@@ -133,7 +145,11 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
     // Capture, so focus mode's own keys (the arrows move between works) wait while this is up.
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [toggle, step, update, words, index, settings.wpm]);
+  }, [toggle, step, update, words, index, playing, settings.wpm, keysPaused]);
+  // The clock stops behind a passcode prompt.
+  useEffect(() => {
+    if (keysPaused) setPlaying(false);
+  }, [keysPaused]);
 
   // Keep the current word in sight in a long paragraph, scrolling only the periphery.
   useLayoutEffect(() => {
@@ -150,18 +166,34 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
   const flow = useRef<HTMLDivElement>(null);
   const focusEl = useRef<HTMLSpanElement>(null);
   const around = isAround(settings.periphery);
+  // A resize, a rotation or a font change moves the text: measure again.
+  const [size, setSize] = useState(0);
+  useEffect(() => {
+    const st = stage.current;
+    if (!around || !st || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => setSize((n) => n + 1));
+    ro.observe(st);
+    if (flow.current) ro.observe(flow.current);
+    return () => ro.disconnect();
+  }, [around]);
   useLayoutEffect(() => {
     const st = stage.current;
     const fl = flow.current;
     const f = focusEl.current;
     if (!around || !st || !fl || !f) return;
-    const s = st.getBoundingClientRect();
+    // The flow is placed in the stage's padding box, where the marks are too.
     const box = fl.getBoundingClientRect();
     const r = f.getBoundingClientRect();
-    const x = s.width / 2 - (r.left - box.left + r.width / 2);
-    const y = s.height / 2 - (r.top - box.top + r.height / 2);
+    const x = st.clientWidth / 2 - (r.left - box.left + r.width / 2);
+    const y = st.clientHeight / 2 - (r.top - box.top + r.height / 2);
     fl.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-  }, [around, index, settings.periphery, words]);
+  }, [around, index, settings.periphery, words, size]);
+
+  // The play button takes the focus when the reader opens, so the keys and Tab start from here.
+  const playBtn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    playBtn.current?.focus({ preventScroll: true });
+  }, []);
 
   if (!words.length) return null;
   const w = words[Math.min(index, words.length - 1)];
@@ -197,7 +229,7 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
             )}
           </div>
         ) : (
-          <div className="sr-word" aria-live="off">
+          <div className="sr-word" aria-live="off" style={{ "--sr-fit": fitScale(w.text) } as React.CSSProperties}>
             <span className="sr-pre">{pre}</span>
             <span className="sr-focus">{focus}</span>
             <span className="sr-post">{post}</span>
@@ -232,7 +264,7 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
           <button className="sr-btn" onClick={() => step(sentenceBack(words, index))} title="Back a sentence (Shift+←)" aria-label="Back a sentence">
             ⏮
           </button>
-          <button className="sr-btn sr-play" onClick={toggle} title={playing ? "Pause (Space)" : "Play (Space)"} aria-label={playing ? "Pause" : "Play"}>
+          <button ref={playBtn} className="sr-btn sr-play" onClick={toggle} title={playing ? "Pause (Space)" : "Play (Space)"} aria-label={playing ? "Pause" : "Play"}>
             {playing ? "❚❚" : "▶"}
           </button>
           <button className="sr-btn" onClick={() => step(index + 1)} title="Next word (→)" aria-label="Next word">
@@ -249,7 +281,11 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
           >
             −
           </button>
-          <select className="sr-wpm" value={settings.wpm} onChange={(e) => update({ wpm: Number(e.target.value) })} aria-label="Words per minute">
+          <select className="sr-wpm" value={settings.wpm} onChange={(e) => {
+              update({ wpm: Number(e.target.value) });
+              // Hand the keys back to the reader.
+              e.currentTarget.blur();
+            }} aria-label="Words per minute">
             {presets.map((n) => (
               <option key={n} value={n}>
                 {n} wpm
@@ -266,12 +302,11 @@ export const SpeedReader: React.FC<Props> = ({ text, onExit }) => {
             +
           </button>
         </div>
-        <div className="sr-group sr-seg" role="radiogroup" aria-label="Around the word">
+        <div className="sr-group sr-seg" role="group" aria-label="Around the word">
           {PERIPHERY.map((p) => (
             <button
               key={p.value}
-              role="radio"
-              aria-checked={settings.periphery === p.value}
+              aria-pressed={settings.periphery === p.value}
               className={`sr-segbtn ${settings.periphery === p.value ? "on" : ""}`}
               onClick={() => update({ periphery: p.value })}
               title={p.title}
