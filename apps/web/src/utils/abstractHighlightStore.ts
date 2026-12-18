@@ -224,7 +224,11 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
           }
           // The sign-in expired: the changes wait here (and in localStorage) for the sign-in banner, and
           // the passcode would not help.
-          if (signedOut) break;
+          if (signedOut) {
+            heldRef.current = true;
+            setError("Highlights not saved: signed out. Sign in again; they are kept on this device until then.");
+            break;
+          }
           if (status === 401) {
             heldRef.current = true;
             needPasscodeRef.current = true;
