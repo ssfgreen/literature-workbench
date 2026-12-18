@@ -36,6 +36,8 @@ export interface AuthorDrawState {
   focusLinks: FocusLink[];
   /** the selected author and the authors linked to them */
   neighbours: Set<string>;
+  /** authors the graph search matches, lit up while the rest dim; null for no search */
+  highlight: Set<string> | null;
   hoverId: string | null;
   hoverLinks: DrawnLink[];
   labelBudget: number;
@@ -74,7 +76,7 @@ export function drawAuthorBase(ctx: CanvasRenderingContext2D, s: AuthorDrawState
   ctx.lineCap = "round";
   ctx.strokeStyle = LINK_INK;
   ctx.fillStyle = LINK_INK;
-  const dim = s.selectedId ? DIM : 1;
+  const dim = s.selectedId || s.highlight ? DIM : 1;
   let linksDrawn = 0;
   for (const l of s.links) {
     const st = linkStyle(l.link.weight, s.wMax);
@@ -109,6 +111,18 @@ function drawNode(ctx: CanvasRenderingContext2D, n: LaidOutAuthor, x: number, y:
     ctx.lineWidth = 1.5;
     ctx.stroke();
   }
+}
+
+/** The search halo: a soft yellow disc and ring behind a matching author. */
+function drawMatchHalo(ctx: CanvasRenderingContext2D, x: number, y: number, sr: number) {
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
+  circle(ctx, x, y, sr + 5);
+  ctx.fillStyle = "rgba(250,204,21,0.38)";
+  ctx.fill();
+  ctx.strokeStyle = "#ca8a04";
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
 }
 
 function drawSelectedRing(ctx: CanvasRenderingContext2D, x: number, y: number, sr: number) {
@@ -171,10 +185,12 @@ export function drawAuthorTop(
 
   // Nodes: dimmed ones first, then the selected author's neighbours, then hover and selection on top.
   const visible = (sx: number, sy: number, sr: number) => sx + sr + 20 >= 0 && sy + sr + 20 >= 0 && sx - sr - 20 <= W && sy - sr - 20 <= H;
+  const hl = s.highlight;
+  const isMatch = (id: string) => !!hl && hl.has(id);
   const later: LaidOutAuthor[] = [];
   for (const n of s.layout.nodes) {
-    const near = !sel || s.neighbours.has(n.id);
-    if (near && sel) {
+    const near = sel ? s.neighbours.has(n.id) || isMatch(n.id) : !hl || isMatch(n.id);
+    if (near && (sel || hl)) {
       later.push(n);
       continue;
     }
@@ -188,10 +204,15 @@ export function drawAuthorTop(
   for (const n of later) {
     if (n.id === s.hoverId || n.id === sel) continue;
     const sr = screenR(n.r, k);
+    if (isMatch(n.id)) drawMatchHalo(ctx, n.x * k + t.x, n.y * k + t.y, sr);
     drawNode(ctx, n, n.x * k + t.x, n.y * k + t.y, sr, 1, false);
   }
   const hov = s.hoverId ? s.layout.byId.get(s.hoverId) : undefined;
-  if (hov && hov.id !== sel) drawNode(ctx, hov, hov.x * k + t.x, hov.y * k + t.y, screenR(hov.r, k), 1, true);
+  if (hov && hov.id !== sel) {
+    if (isMatch(hov.id)) drawMatchHalo(ctx, hov.x * k + t.x, hov.y * k + t.y, screenR(hov.r, k));
+    const hovLit = sel ? s.neighbours.has(hov.id) || isMatch(hov.id) : !hl || isMatch(hov.id);
+    drawNode(ctx, hov, hov.x * k + t.x, hov.y * k + t.y, screenR(hov.r, k), hovLit ? 1 : DIM, true);
+  }
   const selNode = sel ? s.layout.byId.get(sel) : undefined;
   if (selNode) {
     const sx = selNode.x * k + t.x;
@@ -242,9 +263,11 @@ export function drawAuthorTop(
     forced.add(hov.id);
   }
   const rest = s.layout.nodes.filter((n) => !forced.has(n.id)).sort((a, b) => b.priority - a.priority || (a.id < b.id ? -1 : 1));
+  // Search matches are labelled first; with a selection or a search, only the authors lit up are labelled.
+  for (const n of rest) if (isMatch(n.id)) order.push(n);
   if (sel) {
-    for (const n of rest) if (s.neighbours.has(n.id)) order.push(n);
-  } else {
+    for (const n of rest) if (s.neighbours.has(n.id) && !isMatch(n.id)) order.push(n);
+  } else if (!hl) {
     order.push(...rest);
   }
   let labelsDrawn = 0;
