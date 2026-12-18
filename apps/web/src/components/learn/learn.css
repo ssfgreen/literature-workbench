@@ -75,6 +75,14 @@
 .learn-page-no { position: absolute; right: -2px; top: 4px; transform: translateX(100%); font-size: 10px; color: var(--ink-faint); padding-left: 4px; }
 .learn-hl-layer { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; }
 .learn-hl { position: absolute; background: color-mix(in srgb, var(--learn-hl, #ffd400) 45%, transparent); border-radius: 2px; }
+.learn-dim { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: #fff; fill-opacity: 0.66; }
+.learn-dots { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.learn-margin-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; pointer-events: auto; box-shadow: 0 0 0 1.5px #fff; }
+.learn-pdf-controls { display: flex; align-items: center; gap: 10px; margin: 0 auto 0 14px; flex-wrap: wrap; }
+.learn-pdf-controls .view-toggle button { padding: 1px 9px; font-size: 12px; }
+.learn-pdf-all { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--ink-muted); }
+.learn-pdf-all input { margin: 0; }
+.learn-pdf-all:has(input:disabled) { opacity: 0.5; cursor: default; }
 
 /* pdf.js text layer: transparent, selectable text laid over the page picture. */
 .learn-page .textLayer {

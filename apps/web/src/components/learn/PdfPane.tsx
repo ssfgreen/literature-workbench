@@ -8,7 +8,15 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 /** A passage to mark on the page. */
 export interface PdfHighlight extends Anchor {
   id: string;
+  /** CSS colour of the passage's mark and margin dot (its reading move's colour). */
+  colour: string;
 }
+
+/**
+ * How the passages are shown. "focus": the passages stay as plain text and the rest of the page is
+ * faded, with a dot in the margin where each passage starts. "highlight": the passages are coloured in.
+ */
+export type PdfMarking = "focus" | "highlight";
 
 export interface PdfPaneHandle {
   /** The text of each passage as the PDF has it (for the reviewer); a passage not found is left out. */
@@ -19,8 +27,9 @@ export interface PdfPaneHandle {
 interface Props {
   url: string;
   highlights: PdfHighlight[];
-  /** CSS colour of the highlights. */
-  colour: string;
+  marking: PdfMarking;
+  /** Controls shown in the bar above the pages (how the passages are marked, and which). */
+  controls?: React.ReactNode;
   /** Scroll to the first highlight whenever this changes (the step's id). */
   focusKey: string;
   title: string;
@@ -39,7 +48,7 @@ const MAX_FIT_SCALE = 1.9;
  * The paper itself: every page of the PDF drawn with pdf.js, the passages of the current reading step
  * marked on it. Pages are drawn as they come near the viewport, so a long paper opens at once.
  */
-export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, colour, focusKey, title }, ref) => {
+export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, marking, controls, focusKey, title }, ref) => {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<PageSize[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -172,9 +181,10 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, colo
   };
 
   return (
-    <div className="learn-pdf" style={{ ["--learn-hl" as string]: colour }}>
+    <div className="learn-pdf">
       <div className="learn-pdf-bar">
         <span className="learn-pdf-count">{doc ? `${sizes.length} pages` : error ? "" : `Loading the PDF${progress ? ` ${Math.round(progress * 100)}%` : "..."}`}</span>
+        {controls}
         <span className="learn-pdf-zoom" role="group" aria-label="Zoom">
           <button type="button" onClick={() => zoomStep(-1)} disabled={zoom <= ZOOMS[0]} aria-label="Zoom out" title="Zoom out">
             −
@@ -206,6 +216,8 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, colo
                 scale={scale}
                 root={scroller}
                 highlights={byPage.get(i + 1) ?? NONE}
+                marking={marking}
+                dim={marking === "focus" && highlights.length > 0}
                 pageText={pageText}
               />
             ))}
@@ -227,18 +239,37 @@ interface PageProps {
   scale: number;
   root: React.RefObject<HTMLDivElement>;
   highlights: PdfHighlight[];
+  marking: PdfMarking;
+  /** Fade everything on the page but its passages. */
+  dim: boolean;
   pageText: (n: number) => Promise<PdfTextItem[]>;
 }
 
+/** Where a passage starts: a dot in the margin beside its first line. */
+interface Dot {
+  id: string;
+  colour: string;
+  label?: string;
+  left: number;
+  top: number;
+}
+
+/** PDF units between the text and its margin dot, and between two dots on one line. */
+const DOT_GAP = 9;
+const DOT_STEP = 9;
+
 interface Box {
   id: string;
+  colour: string;
   left: number;
   top: number;
   width: number;
   height: number;
 }
 
-const PdfPage: React.FC<PageProps> = ({ doc, number, top, size, scale, root, highlights, pageText }) => {
+const PdfPage: React.FC<PageProps> = ({ doc, number, top, size, scale, root, highlights, marking, dim, pageText }) => {
+  const maskId = `learn-dim-${React.useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const [dots, setDots] = useState<Dot[]>([]);
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const textLayer = useRef<HTMLDivElement>(null);
@@ -290,18 +321,30 @@ const PdfPage: React.FC<PageProps> = ({ doc, number, top, size, scale, root, hig
   useEffect(() => {
     if (!highlights.length) {
       setBoxes([]);
+      setDots([]);
       return;
     }
     let live = true;
     pageText(number).then((items) => {
       if (!live) return;
       const out: Box[] = [];
+      const marks: Dot[] = [];
       for (const h of highlights) {
         const range = findRange(items, h);
         if (!range) continue;
-        for (const r of rangeRects(items, range)) out.push({ id: h.id, left: r.x, top: size.height - (r.y + r.h), width: r.w, height: r.h });
+        const rects = rangeRects(items, range);
+        if (!rects.length) continue;
+        for (const r of rects) out.push({ id: h.id, colour: h.colour, left: r.x, top: size.height - (r.y + r.h), width: r.w, height: r.h });
+        // The dot sits left of the passage's column (its leftmost line), level with its first line.
+        const first = rects[0];
+        const column = Math.min(...rects.map((r) => r.x));
+        const y = size.height - (first.y + first.h / 2);
+        // Two passages that start on the same line (one read for two moves) sit side by side.
+        const beside = marks.filter((d) => Math.abs(d.top - y) < first.h * 0.6 && Math.abs(d.left - (column - DOT_GAP)) < DOT_STEP * 6).length;
+        marks.push({ id: h.id, colour: h.colour, label: h.label, left: Math.max(4, column - DOT_GAP - beside * DOT_STEP), top: y });
       }
       setBoxes(out);
+      setDots(marks);
     });
     return () => {
       live = false;
@@ -316,9 +359,33 @@ const PdfPage: React.FC<PageProps> = ({ doc, number, top, size, scale, root, hig
       style={{ top, width: size.width * scale, height: size.height * scale, ["--total-scale-factor" as string]: scale }}
     >
       {near && <canvas ref={canvas} aria-hidden="true" />}
-      <div className="learn-hl-layer" aria-hidden="true">
-        {boxes.map((b, i) => (
-          <span key={i} className="learn-hl" data-hl={b.id} style={{ left: b.left * scale, top: b.top * scale, width: b.width * scale, height: b.height * scale }} />
+      {marking === "highlight" && (
+        <div className="learn-hl-layer" aria-hidden="true">
+          {boxes.map((b, i) => (
+            <span
+              key={i}
+              className="learn-hl"
+              data-hl={b.id}
+              style={{ left: b.left * scale, top: b.top * scale, width: b.width * scale, height: b.height * scale, ["--learn-hl" as string]: b.colour }}
+            />
+          ))}
+        </div>
+      )}
+      {dim && (
+        // A veil over the page with a window cut for every line of every passage.
+        <svg className="learn-dim" aria-hidden="true" viewBox={`0 0 ${size.width} ${size.height}`} preserveAspectRatio="none">
+          <mask id={maskId}>
+            <rect width={size.width} height={size.height} fill="#fff" />
+            {boxes.map((b, i) => (
+              <rect key={i} data-hl={b.id} x={b.left - 1} y={b.top - 0.5} width={b.width + 2} height={b.height + 1} fill="#000" />
+            ))}
+          </mask>
+          <rect width={size.width} height={size.height} mask={`url(#${maskId})`} />
+        </svg>
+      )}
+      <div className="learn-dots" aria-hidden="true">
+        {dots.map((d) => (
+          <span key={d.id} className="learn-margin-dot" data-dot={d.id} title={d.label} style={{ left: d.left * scale, top: d.top * scale, background: d.colour }} />
         ))}
       </div>
       {near && <div ref={textLayer} className="textLayer" />}

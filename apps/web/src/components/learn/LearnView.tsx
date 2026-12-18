@@ -19,7 +19,7 @@ import {
   type Verdict,
 } from "../../utils/learnStore";
 import { RichNotes } from "../projects/RichNotes";
-import { PdfPane, type PdfHighlight, type PdfPaneHandle } from "./PdfPane";
+import { PdfPane, type PdfHighlight, type PdfMarking, type PdfPaneHandle } from "./PdfPane";
 import "../projects/projects.css";
 import "./learn.css";
 
@@ -58,6 +58,23 @@ const LearnView: React.FC<Props> = ({ lessonId, onOpenLesson }) => {
   return <CourseHome course={course} onOpenLesson={onOpenLesson} unknown={lessonId} />;
 };
 export default LearnView;
+
+const MARKING_KEY = "lit_learn_marking_v1";
+const ALL_MOVES_KEY = "lit_learn_all_moves_v1";
+function readPref(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writePref(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Private browsing: the choice lasts for this visit only.
+  }
+}
 
 const lensColour = (move: Move | undefined): string => (move ? ZOTERO_HEX[move.lens] : "#aaaaaa");
 
@@ -214,10 +231,21 @@ const LessonPlayer: React.FC<{ course: Course; lesson: Lesson; next?: Lesson; on
   const step: LessonStep | undefined = lesson.steps[index];
   const move = step ? moves.get(step.id) : undefined;
   const showPassages = !!step && (!solo || hints.has(step.id));
-  const highlights: PdfHighlight[] = useMemo(
-    () => (step && showPassages ? step.passages.map((p, i) => ({ ...p, id: `${step.id}-${i}` })) : []),
-    [step, showPassages]
-  );
+  const [marking, setMarkingRaw] = useState<PdfMarking>(() => (readPref(MARKING_KEY) === "highlight" ? "highlight" : "focus"));
+  const [allMoves, setAllMovesRaw] = useState(() => readPref(ALL_MOVES_KEY) === "1");
+  const setMarking = (m: PdfMarking) => (setMarkingRaw(m), writePref(MARKING_KEY, m));
+  const setAllMoves = (on: boolean) => (setAllMovesRaw(on), writePref(ALL_MOVES_KEY, on ? "1" : "0"));
+  // Solo practice shows a move's passages only once they were asked for, all at once included.
+  const revealed = useMemo(() => lesson.steps.filter((s) => !solo || hints.has(s.id)), [lesson, solo, hints]);
+  const highlights: PdfHighlight[] = useMemo(() => {
+    const of = (s: LessonStep): PdfHighlight[] => s.passages.map((p, i) => ({ ...p, id: `${s.id}-${i}`, colour: lensColour(moves.get(s.id)) }));
+    if (allMoves) {
+      // The current step's passages first, so that the view opens on them.
+      const rest = revealed.filter((s) => s.id !== step?.id);
+      return [...(step && showPassages ? of(step) : []), ...rest.flatMap(of)];
+    }
+    return step && showPassages ? of(step) : [];
+  }, [step, showPassages, allMoves, revealed, moves]);
 
   const reviewInput = useCallback(
     async (s: LessonStep): Promise<ReviewStepInput> => {
@@ -312,7 +340,30 @@ const LessonPlayer: React.FC<{ course: Course; lesson: Lesson; next?: Lesson; on
       <div className="learn-split">
         <div className="learn-paper">
           {pdf.state === "ready" ? (
-            <PdfPane ref={pdfRef} url={pdf.url} highlights={highlights} colour={lensColour(move)} focusKey={`${step?.id ?? "summary"}:${showPassages}`} title={lesson.title} />
+            <PdfPane
+              ref={pdfRef}
+              url={pdf.url}
+              highlights={highlights}
+              marking={marking}
+              focusKey={`${step?.id ?? "summary"}:${showPassages}`}
+              title={lesson.title}
+              controls={
+                <span className="learn-pdf-controls">
+                  <span className="view-toggle" role="group" aria-label="How passages are marked">
+                    <button type="button" className={marking === "focus" ? "active" : ""} aria-pressed={marking === "focus"} title="Key passages as plain text with a dot in the margin, the rest faded" onClick={() => setMarking("focus")}>
+                      Focus
+                    </button>
+                    <button type="button" className={marking === "highlight" ? "active" : ""} aria-pressed={marking === "highlight"} title="Key passages highlighted in their move's colour" onClick={() => setMarking("highlight")}>
+                      Highlight
+                    </button>
+                  </span>
+                  <label className="learn-pdf-all" title={solo ? "Every move whose passages you have asked to see" : "The passages of all seven moves at once"}>
+                    <input type="checkbox" checked={allMoves} disabled={solo && revealed.length === 0} onChange={(e) => setAllMoves(e.target.checked)} />
+                    All moves
+                  </label>
+                </span>
+              }
+            />
           ) : (
             <div className="learn-pdf-missing">
               {pdf.state === "loading" ? (
