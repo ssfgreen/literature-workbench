@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ReadingListSyncButton } from "./ReadingListSync";
 import { FindItButtons, OpenInZoteroLink } from "./FindItLinks";
+import { ColumnLabel } from "./ColumnLabel";
 import { RelevanceBar } from "./RelevanceBadge";
 import { RelevanceAgentHeader, ScoreStrip } from "./AgentScore";
 import { compareByAgentKey } from "../utils/agentScore";
@@ -789,28 +790,31 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                   Year {sortBy === "year" ? "▾" : ""}
                 </th>
                 <th
+                  className="th-compact"
                   style={{ cursor: "pointer", textAlign: "right", whiteSpace: "nowrap" }}
                   title="Global citation count (OpenAlex). Click to sort."
                   onClick={() => setSortBy("global")}
                 >
-                  Cites {sortBy === "global" ? "▾" : ""}
+                  <ColumnLabel label="Cites" /> {sortBy === "global" ? "▾" : ""}
                 </th>
                 <th
+                  className="th-compact"
                   style={{ cursor: "pointer", textAlign: "right", whiteSpace: "nowrap" }}
                   title="Included library works this work cites. Click to sort."
                   onClick={() => setSortBy("ancestors")}
                 >
-                  Lib-Ancestors {sortBy === "ancestors" ? "▾" : ""}
+                  <ColumnLabel label="Lib-Ancestors" /> {sortBy === "ancestors" ? "▾" : ""}
                 </th>
                 <th
+                  className="th-compact"
                   style={{ cursor: "pointer", textAlign: "right", whiteSpace: "nowrap" }}
                   title="Included library works that cite this work. Click to sort."
                   onClick={() => setSortBy("descendants")}
                 >
-                  Lib-Descendants {sortBy === "descendants" ? "▾" : ""}
+                  <ColumnLabel label="Lib-Descendants" /> {sortBy === "descendants" ? "▾" : ""}
                 </th>
                 <th title="Links to find this work when it is not in Zotero yet">Source</th>
-                <th>Keywords</th>
+                <th className="col-kw">Keywords</th>
                 <th
                   style={{ cursor: "pointer", whiteSpace: "nowrap" }}
                   title="Reading status. Click to sort."
@@ -955,7 +959,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                       {/* A work in Zotero opens from its Zotero button under the title. */}
                       {n && (n.zotero_item_key ? <span style={{ color: "var(--ink-faint)", fontSize: 11 }}>In Zotero</span> : <FindItButtons work={n} />)}
                     </td>
-                    <td style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 190 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
+                    <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 170 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
                     <td data-row-static>
                       <select
                         className="reading-status"

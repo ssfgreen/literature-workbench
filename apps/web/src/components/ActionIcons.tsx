@@ -68,6 +68,57 @@ export const PlusIcon: React.FC<IconProps> = ({ size = 13 }) => (
   </svg>
 );
 
+/** Global citation count: a quotation mark. */
+export const CitesIcon: React.FC<IconProps> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+    <path d="M2.5 9.2C2.5 6.4 4 4.4 6.6 3.5l.5 1.1C5.6 5.3 4.9 6.3 4.8 7.4h1.6c.7 0 1.2.5 1.2 1.2v2.7c0 .7-.5 1.2-1.2 1.2H3.7c-.7 0-1.2-.5-1.2-1.2V9.2zm6.9 0c0-2.8 1.5-4.8 4.1-5.7l.5 1.1c-1.5.7-2.2 1.7-2.3 2.8h1.6c.7 0 1.2.5 1.2 1.2v2.7c0 .7-.5 1.2-1.2 1.2h-2.7c-.7 0-1.2-.5-1.2-1.2V9.2z" />
+  </svg>
+);
+
+/** Library ancestors: works this one cites, drawn as an arrow up from this work to an earlier one. */
+export const AncestorsIcon: React.FC<IconProps> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="8" cy="3.2" r="1.9" />
+    <circle cx="8" cy="12.8" r="1.9" fill="currentColor" />
+    <path d="M8 10.9V5.6M5.9 7.6 8 5.4l2.1 2.2" />
+  </svg>
+);
+
+/** Library descendants: works that cite this one, drawn as an arrow down from this work to a later one. */
+export const DescendantsIcon: React.FC<IconProps> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="8" cy="3.2" r="1.9" fill="currentColor" />
+    <circle cx="8" cy="12.8" r="1.9" />
+    <path d="M8 5.1v5.3M5.9 8.4 8 10.6l2.1-2.2" />
+  </svg>
+);
+
+/** Open in Zotero: a bold Z in a rounded square. */
+export const ZoteroIcon: React.FC<IconProps> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <rect x="1.5" y="1.5" width="13" height="13" rx="3" stroke="currentColor" strokeWidth="1.4" />
+    <path d="M5 5h6L5 11h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/** Show in the citation graph: three linked nodes. */
+export const GraphIcon: React.FC<IconProps> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
+    <circle cx="3.5" cy="12" r="1.8" />
+    <circle cx="12.5" cy="12" r="1.8" />
+    <circle cx="8" cy="3.8" r="1.8" />
+    <path d="M7.1 5.4 4.4 10.4M8.9 5.4l2.7 5M5.3 12h5.4" />
+  </svg>
+);
+
+/** Open the paper page: a document with text lines. */
+export const PageIcon: React.FC<IconProps> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 1.8h5.3L12.5 5v8.7a.6.6 0 0 1-.6.6H4a.6.6 0 0 1-.6-.6V2.4a.6.6 0 0 1 .6-.6z" />
+    <path d="M9.2 1.9V5h3.2M5.6 8h4.8M5.6 10.6h4.8" />
+  </svg>
+);
+
 /** A closed book: marks a book or a chapter in one. */
 export const BookIcon: React.FC<IconProps> = ({ size = 14 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
