@@ -1,4 +1,5 @@
 import type { ExclusionReason, ScreeningDecision, SearchRunHit } from "./schema.ts";
+import { decodeTextMarkup } from "./textMarkup.ts";
 
 // ---------------------------------------------------------------------------
 // The abstract policy: relevance is only ever judged with an abstract in hand.
@@ -67,11 +68,11 @@ const NOT_AN_ABSTRACT_RE = [
 /** Strip markup and boilerplate from an abstract as an API returned it. */
 export function cleanAbstract(raw?: string | null): string | undefined {
   if (!raw) return undefined;
-  const text = String(raw)
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&lt;[^&]*?&gt;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&nbsp;/g, " ")
+  const text = decodeTextMarkup(
+    String(raw)
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&lt;[^&]*?&gt;/g, " ")
+  )
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^(abstract|summary)\s*[:.]?\s+(?=[A-Z"'(])/i, "")
