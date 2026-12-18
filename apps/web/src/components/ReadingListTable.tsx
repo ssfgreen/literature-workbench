@@ -30,6 +30,10 @@ import { FullTextChip } from "./FocusReading";
 import { useFocusIndex } from "../utils/focusReadingStore";
 import { WorkBadges } from "./WorkBadges";
 import { ReadingGuide } from "./ReadingGuide";
+import { splitReadingList, shortCite, chapterSearchWork, type ChapterLineData, type ListWork } from "../utils/workGuide";
+import { buildLibraryDiscoveryUrl } from "../utils/viewerConfig";
+import { useViewerConfig } from "../utils/useViewerConfig";
+import { BookIcon, DiscoverEdIcon } from "./ActionIcons";
 
 const BROWSER_ONLY_LINE = "No database connection here: the reading list is kept in this browser only.";
 
@@ -347,6 +351,8 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   // Focus mode over the list: the work it opens at ("" for the first not done), or null when closed.
   const [focusAt, setFocusAt] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
+  // Hide chapters whose PDF is not in Zotero yet (chapters still to get).
+  const [hideChaptersOutsideZotero, setHideChaptersOutsideZotero] = useState(false);
 
   // Quick-add paper with project tags
   const [addOpen, setAddOpen] = useState(false);
@@ -438,6 +444,21 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     return [...visible].sort(compare);
   }, [list.items, list.ids, nodes, libLinks, sortBy, statuses, depths, projectFilter, filters, query]);
 
+  // Books first, then papers and articles, then chapters as one line each (chapter entries, and the chapters
+  // each listed book's guide names). Focus mode follows the same order.
+  const split = useMemo(() => splitReadingList(rows, nodes as Map<string, ListWork>), [rows, nodes]);
+  const bookRows = split.books;
+  const paperRows = split.papers;
+  const chapterRows = useMemo(
+    () => (hideChaptersOutsideZotero ? split.chapters.filter((c) => c.inZotero) : split.chapters),
+    [split.chapters, hideChaptersOutsideZotero]
+  );
+  const hiddenChapters = split.chapters.length - chapterRows.length;
+  const focusRows = useMemo(
+    () => [...bookRows, ...paperRows, ...chapterRows.flatMap((c) => (c.entry ? [c.entry] : []))],
+    [bookRows, paperRows, chapterRows]
+  );
+
   // Catalogue search matches for the "+ Add paper" bar (stage >= 3)
   const catalogueMatches = useMemo(() => {
     const q = addQuery.trim().toLowerCase();
@@ -497,6 +518,192 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     }, 250);
   };
 
+  const renderRow = (it: ReadingListItem, i: number, group: ReadingListItem[]) => {
+                const n = nodes.get(it.item_id);
+                const prev = group[i - 1];
+                const next = group[i + 1];
+                const first = list.items[0];
+                const links = libLinks.get(it.item_id);
+                const ancCount = links?.ancestors.length ?? 0;
+                const descCount = links?.descendants.length ?? 0;
+                const kws = n ? keywordsOf(n) : [];
+                return (
+                  <tr
+                    key={it.item_id}
+                    data-reading-row={it.item_id}
+                    className="reading-row"
+                    style={it.status === "done" ? { opacity: 0.62 } : undefined}
+                    onMouseDown={rowMouseDown}
+                    onClick={(e) => rowClick(e, it.item_id)}
+                  >
+                    <td className="mono">{manualRank.get(it.item_id)}</td>
+                    <td style={{ minWidth: 118 }}>
+                      {n && <RelevanceBar relevance={relevanceOf(n)} />}
+                      {n && (
+                        <div className="as-strip-cell">
+                          <ScoreStrip score={agentScreenOf(n)} showKindLabel />
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ minWidth: 260, maxWidth: 380 }}>
+                      {n ? (
+                        <>
+                          <div style={{ fontWeight: 600, color: "var(--ink)" }} title="Click the row to read it in focus mode" data-reading-title>
+                            <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
+                            <WorkBadges work={n} />
+                            {n.title}
+                          </div>
+                          <div style={{ color: "var(--ink-faint)", fontSize: 11 }}>
+                            {n.authors.slice(0, 3).join(", ")}
+                            {n.authors.length > 3 ? " et al." : ""}
+                          </div>
+                          <ReadingGuide work={n} compact onOpenWork={onOpenPage} inLibrary={(id) => nodes.has(id)} />
+                          <div className="link-row reading-open" data-reading-open>
+                            <button type="button" className="ext-link" onClick={() => openFocus(it.item_id)} title="Read it in focus mode: the abstract and your note, full screen">
+                              Focus
+                            </button>
+                            <button type="button" className="ext-link" onClick={() => onSelectPaper(n.id)} title="Show it in the citation graph">
+                              Graph
+                            </button>
+                            {onOpenPage && (
+                              <button type="button" className="ext-link" onClick={() => onOpenPage(n.id)} title="Open the paper page: abstract, tags and the broken-down extraction">
+                                Paper
+                              </button>
+                            )}
+                            {onOpenReader && focusIndex.papers.has(n.id) && (
+                              <FullTextChip row={focusIndex.papers.get(n.id)!} onOpen={() => onOpenReader(n.id)} />
+                            )}
+                            {n.zotero_item_key ? (
+                              <OpenInZoteroLink work={n} label="Zotero" />
+                            ) : (
+                              <button type="button" className="ext-link" disabled title="Not in Zotero yet: the Source column has links to find it">
+                                Zotero
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ color: "var(--ink-faint)" }} title="This work is not in the current catalogue snapshot">
+                          <span className="mono">{it.item_id}</span> (not in this snapshot)
+                        </div>
+                      )}
+                      <div style={{ marginTop: 4 }} data-row-static>
+                        <ProjectTagsEditor
+                          projects={it.projects}
+                          allProjects={list.allProjects}
+                          disabled={list.mode === "loading" || list.mode === "error"}
+                          onAddTag={(tag) => list.addProject(it.item_id, tag)}
+                          onRemoveTag={(tag) => list.removeProject(it.item_id, tag)}
+                          addLabel="+ tag"
+                        />
+                      </div>
+                      {editingNote === it.item_id ? (
+                        <input
+                          className="search-input"
+                          style={{ marginTop: 4, padding: "3px 7px", fontSize: 11.5 }}
+                          autoFocus
+                          value={noteDraft}
+                          maxLength={2000}
+                          placeholder="Note (Enter to save, Esc to cancel)"
+                          onChange={(e) => setNoteDraft(e.target.value)}
+                          onBlur={() => saveNote(it.item_id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") saveNote(it.item_id);
+                            if (e.key === "Escape") setEditingNote(null);
+                          }}
+                        />
+                      ) : (
+                        <button
+                          className="reading-note"
+                          onClick={() => {
+                            // A formatted note is edited in focus mode, which keeps its formatting.
+                            if (it.note && /[\n*_`#<>\\$[~]/.test(it.note)) {
+                              openFocus(it.item_id);
+                              return;
+                            }
+                            setNoteDraft(it.note ?? "");
+                            setEditingNote(it.item_id);
+                          }}
+                          title="Edit note"
+                        >
+                          {it.note ? `✎ ${notesPlain(it.note)}` : "+ note"}
+                        </button>
+                      )}
+                    </td>
+                    <VenueCell venue={n?.venue} />
+                    <td className="mono" style={{ textAlign: "right" }}>
+                      {n?.year ?? "–"}
+                    </td>
+                    <td className="mono" style={{ textAlign: "right" }}>
+                      {n?.citation_count !== undefined ? n.citation_count.toLocaleString() : "–"}
+                    </td>
+                    <td className="mono" style={{ textAlign: "right", color: ancCount ? "#047857" : "var(--ink-faint)" }}>
+                      {ancCount}
+                    </td>
+                    <td className="mono" style={{ textAlign: "right", color: descCount ? "#1d4ed8" : "var(--ink-faint)" }}>
+                      {descCount}
+                    </td>
+                    <td style={{ whiteSpace: "nowrap" }} data-row-static>
+                      {/* A work in Zotero opens from its Zotero button under the title. */}
+                      {n && (n.zotero_item_key ? <span style={{ color: "var(--ink-faint)", fontSize: 11 }}>In Zotero</span> : <FindItButtons work={n} />)}
+                    </td>
+                    <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 170 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
+                    <td data-row-static>
+                      <select
+                        className="reading-status"
+                        style={STATUS_COLOURS[it.status]}
+                        value={it.status}
+                        onChange={(e) => list.setStatus(it.item_id, e.target.value as ReadingStatus)}
+                        aria-label="Reading status"
+                      >
+                        {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((s) => (
+                          <option key={s} value={s}>
+                            {READING_STATUS_LABELS[s]}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td data-row-static>
+                      <select
+                        className="reading-status"
+                        style={DEPTH_COLOURS[it.depth ?? "none"]}
+                        value={it.depth ?? ""}
+                        onChange={(e) => list.setDepth(it.item_id, (e.target.value || null) as ReadingDepth | null)}
+                        aria-label="Read depth"
+                        title={it.depth ? READING_DEPTH_HINTS[it.depth] : "How deeply to read it"}
+                      >
+                        <option value="">–</option>
+                        {READING_DEPTHS.map((d) => (
+                          <option key={d} value={d}>
+                            {READING_DEPTH_LABELS[d]}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td data-row-static>
+                      <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", flexWrap: "nowrap" }}>
+                        {sortBy === "manual" && projectFilter === "__all__" && (
+                          <>
+                            {moveButton("⤒", "Move to top", !first || first.item_id === it.item_id, () => list.move(it.item_id, first.item_id, "before"))}
+                            {moveButton("↑", "Move up", !prev, () => list.move(it.item_id, prev.item_id, "before"))}
+                            {moveButton("↓", "Move down", !next, () => list.move(it.item_id, next.item_id, "after"))}
+                          </>
+                        )}
+                        <button
+                          className="pill reading-move"
+                          style={{ color: "var(--danger)" }}
+                          onClick={() => list.remove(it.item_id)}
+                          title="Remove from reading list"
+                          aria-label="Remove from reading list"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+  };
+
   const moveButton = (label: string, title: string, disabled: boolean, onClick: () => void) => (
     <button className="pill reading-move" disabled={disabled} onClick={onClick} title={title} aria-label={title}>
       {label}
@@ -505,7 +712,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
 
   return (
     <div className="queue-view">
-      {focusAt !== null && <ReadingListFocus list={list} nodes={nodes} rows={rows} startId={focusAt || null} onExit={() => setFocusAt(null)} />}
+      {focusAt !== null && <ReadingListFocus list={list} nodes={nodes} rows={focusRows} startId={focusAt || null} onExit={() => setFocusAt(null)} />}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12, flexWrap: "wrap", gap: 10 }}>
         <div>
           <h2 style={{ margin: 0, fontFamily: "var(--font-serif)", fontSize: 18 }}>
@@ -845,194 +1052,39 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
               </tr>
             </thead>
             <tbody>
-              {rows.map((it, i) => {
-                const n = nodes.get(it.item_id);
-                const prev = rows[i - 1];
-                const next = rows[i + 1];
-                const first = list.items[0];
-                const links = libLinks.get(it.item_id);
-                const ancCount = links?.ancestors.length ?? 0;
-                const descCount = links?.descendants.length ?? 0;
-                const kws = n ? keywordsOf(n) : [];
-                return (
-                  <tr
-                    key={it.item_id}
-                    data-reading-row={it.item_id}
-                    className="reading-row"
-                    style={it.status === "done" ? { opacity: 0.62 } : undefined}
-                    onMouseDown={rowMouseDown}
-                    onClick={(e) => rowClick(e, it.item_id)}
-                  >
-                    <td className="mono">{manualRank.get(it.item_id)}</td>
-                    <td style={{ minWidth: 118 }}>
-                      {n && <RelevanceBar relevance={relevanceOf(n)} />}
-                      {n && (
-                        <div className="as-strip-cell">
-                          <ScoreStrip score={agentScreenOf(n)} showKindLabel />
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ minWidth: 260, maxWidth: 380 }}>
-                      {n ? (
-                        <>
-                          <div style={{ fontWeight: 600, color: "var(--ink)" }} title="Click the row to read it in focus mode" data-reading-title>
-                            <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
-                            <WorkBadges work={n} />
-                            {n.title}
-                          </div>
-                          <div style={{ color: "var(--ink-faint)", fontSize: 11 }}>
-                            {n.authors.slice(0, 3).join(", ")}
-                            {n.authors.length > 3 ? " et al." : ""}
-                          </div>
-                          <ReadingGuide work={n} compact onOpenWork={onOpenPage} inLibrary={(id) => nodes.has(id)} />
-                          <div className="link-row reading-open" data-reading-open>
-                            <button type="button" className="ext-link" onClick={() => openFocus(it.item_id)} title="Read it in focus mode: the abstract and your note, full screen">
-                              Focus
-                            </button>
-                            <button type="button" className="ext-link" onClick={() => onSelectPaper(n.id)} title="Show it in the citation graph">
-                              Graph
-                            </button>
-                            {onOpenPage && (
-                              <button type="button" className="ext-link" onClick={() => onOpenPage(n.id)} title="Open the paper page: abstract, tags and the broken-down extraction">
-                                Paper
-                              </button>
-                            )}
-                            {onOpenReader && focusIndex.papers.has(n.id) && (
-                              <FullTextChip row={focusIndex.papers.get(n.id)!} onOpen={() => onOpenReader(n.id)} />
-                            )}
-                            {n.zotero_item_key ? (
-                              <OpenInZoteroLink work={n} label="Zotero" />
-                            ) : (
-                              <button type="button" className="ext-link" disabled title="Not in Zotero yet: the Source column has links to find it">
-                                Zotero
-                              </button>
-                            )}
-                          </div>
-                        </>
-                      ) : (
-                        <div style={{ color: "var(--ink-faint)" }} title="This work is not in the current catalogue snapshot">
-                          <span className="mono">{it.item_id}</span> (not in this snapshot)
-                        </div>
-                      )}
-                      <div style={{ marginTop: 4 }} data-row-static>
-                        <ProjectTagsEditor
-                          projects={it.projects}
-                          allProjects={list.allProjects}
-                          disabled={list.mode === "loading" || list.mode === "error"}
-                          onAddTag={(tag) => list.addProject(it.item_id, tag)}
-                          onRemoveTag={(tag) => list.removeProject(it.item_id, tag)}
-                          addLabel="+ tag"
-                        />
-                      </div>
-                      {editingNote === it.item_id ? (
-                        <input
-                          className="search-input"
-                          style={{ marginTop: 4, padding: "3px 7px", fontSize: 11.5 }}
-                          autoFocus
-                          value={noteDraft}
-                          maxLength={2000}
-                          placeholder="Note (Enter to save, Esc to cancel)"
-                          onChange={(e) => setNoteDraft(e.target.value)}
-                          onBlur={() => saveNote(it.item_id)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") saveNote(it.item_id);
-                            if (e.key === "Escape") setEditingNote(null);
-                          }}
-                        />
-                      ) : (
-                        <button
-                          className="reading-note"
-                          onClick={() => {
-                            // A formatted note is edited in focus mode, which keeps its formatting.
-                            if (it.note && /[\n*_`#<>\\$[~]/.test(it.note)) {
-                              openFocus(it.item_id);
-                              return;
-                            }
-                            setNoteDraft(it.note ?? "");
-                            setEditingNote(it.item_id);
-                          }}
-                          title="Edit note"
-                        >
-                          {it.note ? `✎ ${notesPlain(it.note)}` : "+ note"}
-                        </button>
-                      )}
-                    </td>
-                    <VenueCell venue={n?.venue} />
-                    <td className="mono" style={{ textAlign: "right" }}>
-                      {n?.year ?? "–"}
-                    </td>
-                    <td className="mono" style={{ textAlign: "right" }}>
-                      {n?.citation_count !== undefined ? n.citation_count.toLocaleString() : "–"}
-                    </td>
-                    <td className="mono" style={{ textAlign: "right", color: ancCount ? "#047857" : "var(--ink-faint)" }}>
-                      {ancCount}
-                    </td>
-                    <td className="mono" style={{ textAlign: "right", color: descCount ? "#1d4ed8" : "var(--ink-faint)" }}>
-                      {descCount}
-                    </td>
-                    <td style={{ whiteSpace: "nowrap" }} data-row-static>
-                      {/* A work in Zotero opens from its Zotero button under the title. */}
-                      {n && (n.zotero_item_key ? <span style={{ color: "var(--ink-faint)", fontSize: 11 }}>In Zotero</span> : <FindItButtons work={n} />)}
-                    </td>
-                    <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 170 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
-                    <td data-row-static>
-                      <select
-                        className="reading-status"
-                        style={STATUS_COLOURS[it.status]}
-                        value={it.status}
-                        onChange={(e) => list.setStatus(it.item_id, e.target.value as ReadingStatus)}
-                        aria-label="Reading status"
-                      >
-                        {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((s) => (
-                          <option key={s} value={s}>
-                            {READING_STATUS_LABELS[s]}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td data-row-static>
-                      <select
-                        className="reading-status"
-                        style={DEPTH_COLOURS[it.depth ?? "none"]}
-                        value={it.depth ?? ""}
-                        onChange={(e) => list.setDepth(it.item_id, (e.target.value || null) as ReadingDepth | null)}
-                        aria-label="Read depth"
-                        title={it.depth ? READING_DEPTH_HINTS[it.depth] : "How deeply to read it"}
-                      >
-                        <option value="">–</option>
-                        {READING_DEPTHS.map((d) => (
-                          <option key={d} value={d}>
-                            {READING_DEPTH_LABELS[d]}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td data-row-static>
-                      <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", flexWrap: "nowrap" }}>
-                        {sortBy === "manual" && projectFilter === "__all__" && (
-                          <>
-                            {moveButton("⤒", "Move to top", !first || first.item_id === it.item_id, () => list.move(it.item_id, first.item_id, "before"))}
-                            {moveButton("↑", "Move up", !prev, () => list.move(it.item_id, prev.item_id, "before"))}
-                            {moveButton("↓", "Move down", !next, () => list.move(it.item_id, next.item_id, "after"))}
-                          </>
-                        )}
-                        <button
-                          className="pill reading-move"
-                          style={{ color: "var(--danger)" }}
-                          onClick={() => list.remove(it.item_id)}
-                          title="Remove from reading list"
-                          aria-label="Remove from reading list"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+              {bookRows.length > 0 && (
+                <SectionRow label="Books" count={bookRows.length} hint="Each has a reading guide: the chapters to get, or papers to read instead." />
+              )}
+              {bookRows.map((it, i) => renderRow(it, i, bookRows))}
+              {(paperRows.length > 0 || split.chapters.length > 0) && (
+                <SectionRow label="Papers, articles and chapters" count={paperRows.length + chapterRows.length}>
+                  {split.chapters.length > 0 && (
+                    <button
+                      type="button"
+                      className={`pill ${hideChaptersOutsideZotero ? "active" : ""}`}
+                      aria-pressed={hideChaptersOutsideZotero}
+                      onClick={() => setHideChaptersOutsideZotero((v) => !v)}
+                      title="Chapters still to get from the library are hidden until their PDF is in Zotero"
+                    >
+                      {hideChaptersOutsideZotero ? `Show all chapters (${hiddenChapters} hidden)` : "Hide chapters not in Zotero"}
+                    </button>
+                  )}
+                </SectionRow>
+              )}
+              {paperRows.map((it, i) => renderRow(it, i, paperRows))}
+              {chapterRows.map((c) => (
+                <ChapterLine
+                  key={c.key}
+                  line={c}
+                  status={c.entry?.status}
+                  onStatus={c.entry ? (st) => list.setStatus(c.entry!.item_id, st) : undefined}
+                  onRemove={c.entry ? () => list.remove(c.entry!.item_id) : undefined}
+                  onOpen={onOpenPage}
+                />
+              ))}
             </tbody>
           </table>
-          {rows.length === 0 && (
+          {rows.length === 0 && split.chapters.length === 0 && (
             <div style={{ padding: "14px 2px", color: "var(--ink-faint)", fontSize: 12.5 }}>
               No works on the list match the filters.
             </div>
@@ -1041,5 +1093,96 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
       )}
       </FilterLayout>
     </div>
+  );
+};
+
+const READING_COLUMNS = 13;
+
+/** A heading row between the reading list's groups. */
+const SectionRow: React.FC<{ label: string; count: number; hint?: string; children?: React.ReactNode }> = ({ label, count, hint, children }) => (
+  <tr className="reading-section-row">
+    <td colSpan={READING_COLUMNS}>
+      <div className="reading-section">
+        <span className="reading-section-label">
+          {label} <span className="reading-section-count">{count}</span>
+        </span>
+        {hint && <span className="reading-section-hint">{hint}</span>}
+        {children && <span className="reading-section-tools">{children}</span>}
+      </div>
+    </td>
+  </tr>
+);
+
+/** One chapter on one line: from a listed book's guide, or a chapter entry on the list. */
+const ChapterLine: React.FC<{
+  line: ChapterLineData<ReadingListItem>;
+  status?: ReadingStatus;
+  onStatus?: (s: ReadingStatus) => void;
+  onRemove?: () => void;
+  onOpen?: (id: string) => void;
+}> = ({ line, status, onStatus, onRemove, onOpen }) => {
+  const cfg = useViewerConfig();
+  const discovery = line.book ? buildLibraryDiscoveryUrl(chapterSearchWork(line, line.book), cfg) : line.work ? buildLibraryDiscoveryUrl(line.work, cfg) : "";
+  return (
+    <tr className={`reading-chapter-line ${line.inZotero ? "is-in-zotero" : ""}`} style={status === "done" ? { opacity: 0.62 } : undefined}>
+      <td colSpan={READING_COLUMNS}>
+        <div className="reading-chapter">
+          <span className="work-badge work-badge-chapter" title="Chapter in a book" role="img" aria-label="Book chapter">
+            <BookIcon size={12} />
+            <span className="work-badge-label">Chapter</span>
+          </span>
+          <span className="reading-chapter-title" title={line.title}>
+            {line.label && <strong>{line.label} </strong>}
+            {line.title}
+          </span>
+          {line.book && (
+            <span className="reading-chapter-book" title={line.book.title}>
+              from {shortCite(line.book)}
+            </span>
+          )}
+          {line.pages && <span className="reading-chapter-faint">pp. {line.pages}</span>}
+          <span className="reading-chapter-links">
+            {line.work?.zotero_item_key ? (
+              <a className="ext-link" href={`zotero://select/library/items/${line.work.zotero_item_key}`}>
+                Zotero
+              </a>
+            ) : (
+              <span className="reading-chapter-faint" title="Get it through the library, then add the PDF to Zotero">
+                Not in Zotero
+              </span>
+            )}
+            {line.doi && (
+              <a className="ext-link" href={`https://doi.org/${line.doi}`} target="_blank" rel="noreferrer" title={`https://doi.org/${line.doi}`}>
+                DOI
+              </a>
+            )}
+            {discovery && !line.work?.zotero_item_key && (
+              <a className="ext-link icon-only" href={discovery} target="_blank" rel="noreferrer" style={{ color: "#041e42" }} title="Search Library Discovery" aria-label="Search institutional library discovery">
+                <DiscoverEdIcon size={12} />
+              </a>
+            )}
+            {line.work && onOpen && (
+              <button type="button" className="ext-link" onClick={() => onOpen(line.work!.id)} title="Open the paper page">
+                Paper
+              </button>
+            )}
+            {status && onStatus && (
+              <select className="reading-status" style={STATUS_COLOURS[status]} value={status} onChange={(e) => onStatus(e.target.value as ReadingStatus)} aria-label="Reading status">
+                {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((st) => (
+                  <option key={st} value={st}>
+                    {READING_STATUS_LABELS[st]}
+                  </option>
+                ))}
+              </select>
+            )}
+            {onRemove && (
+              <button className="pill reading-move" style={{ color: "var(--danger)" }} onClick={onRemove} title="Remove from reading list" aria-label="Remove from reading list">
+                ✕
+              </button>
+            )}
+          </span>
+        </div>
+      </td>
+    </tr>
   );
 };

@@ -59,3 +59,48 @@ test("short citations", () => {
   assert.equal(shortCite({ authors: ["C. Nass", "J. Steuer", "E. Tauber", "X"], year: 1994 }), "Nass et al. 1994");
   assert.equal(shortCite({ authors: [], year: null }), "Unknown n.d.");
 });
+
+test("the reading list splits into books, papers and one line per chapter", async () => {
+  const { splitReadingList } = await import("../src/utils/workGuide.ts");
+  const guide = {
+    summary: "",
+    provenance: "agent_draft" as const,
+    updated_at: "",
+    chapters: [
+      { label: "Ch. 4", title: "Relational Agency", doi: "10.1/ch4", why: "" },
+      { label: "Ch. 2", title: "Expertise", doi: "10.1/ch2", why: "" },
+      { label: "Ch. 3", title: "Boundaries", why: "", priority: "optional" as const },
+    ],
+  };
+  const works = new Map([
+    ["book", { id: "book", title: "Being an Expert", authors: ["Edwards"], year: 2010, work_type: "book", reading_guide: guide }],
+    ["paper", { id: "paper", title: "Relational agency", authors: ["Edwards"], year: 2005, work_type: "paper" }],
+    ["ch4", { id: "ch4", title: "Relational Agency", authors: ["Edwards"], year: 2010, work_type: "chapter", doi: "10.1/CH4", zotero_item_key: "Z1" }],
+    ["other", { id: "other", title: "Some chapter", authors: [], year: null, work_type: "chapter" }],
+  ]);
+  const entries = [{ item_id: "paper" }, { item_id: "book" }, { item_id: "other" }, { item_id: "missing" }];
+  const out = splitReadingList(entries, works);
+  assert.deepEqual(out.books.map((e) => e.item_id), ["book"]);
+  assert.deepEqual(out.papers.map((e) => e.item_id), ["paper", "missing"]);
+  assert.deepEqual(
+    out.chapters.map((c) => [c.label ?? null, c.title, c.inZotero, c.entry?.item_id ?? null, c.work?.id ?? null]),
+    [
+      [null, "Some chapter", false, "other", "other"],
+      ["Ch. 4", "Relational Agency", true, null, "ch4"],
+      ["Ch. 2", "Expertise", false, null, null],
+    ]
+  );
+});
+
+test("a listed chapter that a listed book's guide names makes one line that names the book", async () => {
+  const { splitReadingList } = await import("../src/utils/workGuide.ts");
+  const guide = { summary: "", provenance: "agent_draft" as const, updated_at: "", chapters: [{ label: "Ch. 4", title: "Relational Agency", doi: "10.1/ch4", pages: "63-82", why: "" }] };
+  const works = new Map([
+    ["book", { id: "book", title: "Being an Expert", authors: ["Edwards"], year: 2010, work_type: "book", reading_guide: guide }],
+    ["ch4", { id: "ch4", title: "Relational Agency", authors: ["Edwards"], year: 2010, work_type: "chapter", doi: "10.1/CH4", zotero_item_key: "Z1" }],
+  ]);
+  const out = splitReadingList([{ item_id: "ch4" }, { item_id: "book" }], works);
+  assert.equal(out.chapters.length, 1);
+  const [line] = out.chapters;
+  assert.deepEqual([line.label, line.pages, line.book?.id, line.entry?.item_id, line.inZotero], ["Ch. 4", "63-82", "book", "ch4", true]);
+});
