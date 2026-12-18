@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ReadingListSyncButton } from "./ReadingListSync";
 import { FindItButtons, OpenInZoteroLink } from "./FindItLinks";
+import { ColumnLabel } from "./ColumnLabel";
 import { RelevanceBar } from "./RelevanceBadge";
 import { RelevanceAgentHeader, ScoreStrip } from "./AgentScore";
 import { compareByAgentKey } from "../utils/agentScore";
@@ -27,6 +28,8 @@ import { requestFullScreen } from "./projects/FocusFrame";
 import { ReadingListFocus } from "./ReadingListFocus";
 import { FullTextChip } from "./FocusReading";
 import { useFocusIndex } from "../utils/focusReadingStore";
+import { WorkBadges } from "./WorkBadges";
+import { ReadingGuide } from "./ReadingGuide";
 
 const BROWSER_ONLY_LINE = "No database connection here: the reading list is kept in this browser only.";
 
@@ -633,6 +636,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                     <div key={n.id} className="reading-add-result-row">
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontWeight: 600, fontSize: 12.5, color: "var(--ink)" }}>
+                          <WorkBadges work={n} size={12} />
                           {n.title}{" "}
                           <span className="mono" style={{ color: "var(--ink-faint)", fontWeight: 400 }}>
                             ({n.year ?? "n.d."})
@@ -791,28 +795,31 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                   Year {sortBy === "year" ? "▾" : ""}
                 </th>
                 <th
+                  className="th-compact"
                   style={{ cursor: "pointer", textAlign: "right", whiteSpace: "nowrap" }}
                   title="Global citation count (OpenAlex). Click to sort."
                   onClick={() => setSortBy("global")}
                 >
-                  Cites {sortBy === "global" ? "▾" : ""}
+                  <ColumnLabel label="Cites" /> {sortBy === "global" ? "▾" : ""}
                 </th>
                 <th
+                  className="th-compact"
                   style={{ cursor: "pointer", textAlign: "right", whiteSpace: "nowrap" }}
                   title="Included library works this work cites. Click to sort."
                   onClick={() => setSortBy("ancestors")}
                 >
-                  Lib-Ancestors {sortBy === "ancestors" ? "▾" : ""}
+                  <ColumnLabel label="Lib-Ancestors" /> {sortBy === "ancestors" ? "▾" : ""}
                 </th>
                 <th
+                  className="th-compact"
                   style={{ cursor: "pointer", textAlign: "right", whiteSpace: "nowrap" }}
                   title="Included library works that cite this work. Click to sort."
                   onClick={() => setSortBy("descendants")}
                 >
-                  Lib-Descendants {sortBy === "descendants" ? "▾" : ""}
+                  <ColumnLabel label="Lib-Descendants" /> {sortBy === "descendants" ? "▾" : ""}
                 </th>
                 <th title="Links to find this work when it is not in Zotero yet">Source</th>
-                <th>Keywords</th>
+                <th className="col-kw">Keywords</th>
                 <th
                   style={{ cursor: "pointer", whiteSpace: "nowrap" }}
                   title="Reading status. Click to sort."
@@ -863,12 +870,14 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                         <>
                           <div style={{ fontWeight: 600, color: "var(--ink)" }} title="Click the row to read it in focus mode" data-reading-title>
                             <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
+                            <WorkBadges work={n} />
                             {n.title}
                           </div>
                           <div style={{ color: "var(--ink-faint)", fontSize: 11 }}>
                             {n.authors.slice(0, 3).join(", ")}
                             {n.authors.length > 3 ? " et al." : ""}
                           </div>
+                          <ReadingGuide work={n} compact onOpenWork={onOpenPage} inLibrary={(id) => nodes.has(id)} />
                           <div className="link-row reading-open" data-reading-open>
                             <button type="button" className="ext-link" onClick={() => openFocus(it.item_id)} title="Read it in focus mode: the abstract and your note, full screen">
                               Focus
@@ -958,7 +967,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                       {/* A work in Zotero opens from its Zotero button under the title. */}
                       {n && (n.zotero_item_key ? <span style={{ color: "var(--ink-faint)", fontSize: 11 }}>In Zotero</span> : <FindItButtons work={n} />)}
                     </td>
-                    <td style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 190 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
+                    <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 170 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
                     <td data-row-static>
                       <select
                         className="reading-status"

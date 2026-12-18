@@ -76,7 +76,7 @@ after(async () => {
 writePapers(dir, [paper("inzotero2024", { zotero_item_key: "ITEM0001" }), paper("notinzotero2023")]);
 fs.writeFileSync(path.join(dir, "data/screening_log.jsonl"), JSON.stringify({ id: "scr-abc", title: "A record", zotero_item_key: "ITEM0002" }) + "\n");
 
-const { runPushNotes, noteHtml } = await import("../src/zoteroNotes.ts");
+const { runPushNotes, noteHtml, compileLearnNote } = await import("../src/zoteroNotes.ts");
 turso.db.exec(`CREATE TABLE reading_list (item_id TEXT PRIMARY KEY, added_at TEXT NOT NULL, position REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'to_read', note TEXT, projects TEXT NOT NULL DEFAULT '[]')`);
 const add = (id: string, note: string | null) =>
@@ -217,4 +217,46 @@ test("--dry-run and a read-only key write nothing", async () => {
   assert.match(ro.stopped ?? "", /write access/);
   assert.ok(![...items.values()].some((it) => it.data.parentItem === "ITEM0004"));
   assert.equal(sync("late2021"), undefined);
+});
+
+test("the Learn view's step notes go to Zotero as one note per lesson, in step order, and follow later edits", async () => {
+  turso.db.exec(`CREATE TABLE learn_notes (lesson_id TEXT NOT NULL, step_id TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0,
+    heading TEXT, note TEXT, feedback TEXT, zotero_item_key TEXT, citation TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (lesson_id, step_id))`);
+  const put = (lesson: string, step: string, position: number, heading: string, note: string, key: string | null, feedback: string | null = null) =>
+    turso.db
+      .prepare("INSERT OR REPLACE INTO learn_notes (lesson_id, step_id, position, heading, note, feedback, zotero_item_key, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '2026-12-14T10:00:00Z')")
+      .run(lesson, step, position, heading, note, feedback, key);
+  put("lee-2025", "method", 4, "4. Method", "Survey of 319 knowledge workers, self report.", "ITEM0009");
+  put("lee-2025", "orient", 1, "1. Orient", "Confidence in the tool goes with **less** reported critical thinking.", "ITEM0009", '{"verdict":"on_track"}');
+  put("lee-2025", "claims", 6, "6. Claims and limits", "  ", "ITEM0009");
+  put("unmatched-2024", "orient", 1, "1. Orient", "A lesson whose paper is not in Zotero.", null);
+
+  assert.equal(compileLearnNote([{ position: 2, heading: null, note: "b" }, { position: 1, heading: "1. Orient", note: " a " }, { position: 3, heading: "x", note: "" }]), "## 1. Orient\n\na\n\n## Step 2\n\nb");
+
+  const res = await runPushNotes();
+  assert.ok(res.details.some((d) => d.item_id === "learn:lee-2025" && d.outcome === "created"));
+  assert.equal(sync("learn:unmatched-2024")!.zotero_status, "no_zotero_item");
+  const r = sync("learn:lee-2025")!;
+  assert.equal(r.zotero_status, "synced");
+  const made = items.get(r.zotero_key)!.data;
+  assert.equal(made.parentItem, "ITEM0009");
+  assert.deepEqual(made.tags, [{ tag: "lit-learning-note" }]);
+  assert.match(made.note, /<h1>Critical reading notes<\/h1>/);
+  assert.ok(made.note.indexOf("1. Orient") < made.note.indexOf("4. Method"), "steps in order");
+  assert.match(made.note, /<strong>less<\/strong>/);
+  assert.doesNotMatch(made.note, /Claims and limits|on_track/, "empty steps and the model's feedback are left out");
+
+  calls.length = 0;
+  assert.equal((await runPushNotes()).checked, 0);
+  assert.deepEqual(writes(), []);
+
+  put("lee-2025", "claims", 6, "6. Claims and limits", "Self report, so effort is perceived effort.", "ITEM0009");
+  const again = await runPushNotes({ item: "learn:lee-2025" });
+  assert.equal(again.updated, 1);
+  assert.match(items.get(r.zotero_key)!.data.note, /perceived effort/);
+  assert.equal([...items.values()].filter((it) => it.data.parentItem === "ITEM0009").length, 1, "still one note for the lesson");
+
+  turso.db.prepare("UPDATE learn_notes SET note = '' WHERE lesson_id = 'lee-2025'").run();
+  assert.equal((await runPushNotes({ item: "learn:lee-2025" })).deleted, 1);
+  assert.equal(items.has(r.zotero_key), false);
 });

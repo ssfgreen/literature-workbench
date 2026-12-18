@@ -11,6 +11,9 @@ import extractions from "./_routes/extractions.js";
 import focusReading from "./_routes/focus-reading.js";
 import graph from "./_routes/graph.js";
 import jobs from "./_routes/jobs.js";
+import learnNotes from "./_routes/learn-notes.js";
+import paperMarks from "./_routes/paper-marks.js";
+import noteReview from "./_routes/note-review.js";
 import projects from "./_routes/projects.js";
 import readingList from "./_routes/reading-list.js";
 import readingListSync from "./_routes/reading-list-sync.js";
@@ -19,6 +22,7 @@ import screeningScores from "./_routes/screening-scores.js";
 import search from "./_routes/search.js";
 import searchRunHits from "./_routes/search-run-hits.js";
 import thesisIdea from "./_routes/thesis-idea.js";
+import zoteroPdf from "./_routes/zotero-pdf.js";
 import zoteroResync from "./_routes/zotero-resync.js";
 import zoteroState from "./_routes/zotero-state.js";
 
@@ -30,6 +34,9 @@ export const ROUTES = {
   "focus-reading": focusReading,
   graph,
   jobs,
+  "learn-notes": learnNotes,
+  "paper-marks": paperMarks,
+  "note-review": noteReview,
   projects,
   "reading-list": readingList,
   "reading-list-sync": readingListSync,
@@ -38,6 +45,7 @@ export const ROUTES = {
   search,
   "search-run-hits": searchRunHits,
   "thesis-idea": thesisIdea,
+  "zotero-pdf": zoteroPdf,
   "zotero-resync": zoteroResync,
   "zotero-state": zoteroState,
 };

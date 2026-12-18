@@ -285,3 +285,35 @@ export async function fetchZoteroChildPdfs({ apiKey, userId, itemKeys, deadline 
   }
   return { pdfByParent, via: "children" };
 }
+
+/**
+ * An attachment's file from Zotero's storage, as an upstream Response to stream on. Zotero answers
+ * `/items/<key>/file` with a redirect to a short-lived storage URL; that hop is followed here without
+ * the API key (the storage host needs none, and must not be sent it). `range` is a browser's Range
+ * header passed through, so a PDF viewer can fetch a large file in parts.
+ */
+export async function fetchZoteroFile({ apiKey, userId, key, range }) {
+  const get = (location) => fetch(location, { headers: range ? { Range: range } : {}, signal: AbortSignal.timeout(50_000) });
+  // A PDF viewer asks for a file in many ranges. The storage URL Zotero hands out is good for a short
+  // while, so it is kept (in this function instance only) and Zotero's API is asked once, not per range.
+  const cacheKey = `${userId}/${key}`;
+  const kept = storageUrls.get(cacheKey);
+  if (kept && kept.until > Date.now()) {
+    const again = await get(kept.location);
+    if (again.ok) return again;
+    await again.body?.cancel().catch(() => undefined);
+  }
+  storageUrls.delete(cacheKey);
+  const url = `${zoteroBase()}/users/${userId}/items/${encodeURIComponent(key)}/file`;
+  const first = await zoteroFetch(url, { headers: headersFor(apiKey), redirect: "manual" }, Date.now() + 20_000);
+  if (first.status < 300 || first.status >= 400) return first;
+  const location = first.headers.get("location");
+  if (!location) throw new Error("Zotero redirected the file request without a location.");
+  const resolved = new URL(location, url).href;
+  if (storageUrls.size > 200) storageUrls.clear();
+  storageUrls.set(cacheKey, { location: resolved, until: Date.now() + STORAGE_URL_TTL_MS });
+  return get(resolved);
+}
+
+const STORAGE_URL_TTL_MS = 45_000;
+const storageUrls = new Map();

@@ -32,6 +32,9 @@ import { timeoutSignal } from "../utils/timeoutSignal";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 import { ReadingNote } from "./ReadingNote";
 import { useFocusIndex } from "../utils/focusReadingStore";
+import { WorkBadges } from "./WorkBadges";
+import { ReadingGuide } from "./ReadingGuide";
+import { formatAward, hasGuide } from "../utils/workGuide";
 
 interface Props {
   paper: PaperNode;
@@ -540,6 +543,7 @@ export const PaperPage: React.FC<Props> = ({
 
   const nav: Array<[string, string]> = [["abstract", "Abstract"]];
   if (fullText) nav.push(["fulltext", "Full text"]);
+  if (hasGuide(paper.reading_guide)) nav.push(["reading-guide", "Reading guide"]);
   if (readingList?.byId.has(paper.id)) nav.push(["reading-note", "Reading note"]);
   if (x) {
     nav.push(["glance", "At a glance"], ["claims", "Claims"]);
@@ -600,7 +604,19 @@ export const PaperPage: React.FC<Props> = ({
           <span className="badge">{formatOwnerReadLabel(paper.read_depth, false, viewerConfig)}</span>
           {rel && <span className={`badge ${rel.score >= 60 ? "tier1" : ""}`}>Relevance {rel.score}</span>}
         </div>
-        <h2 className="pp-title">{paper.title}</h2>
+        <h2 className="pp-title">
+          <WorkBadges work={paper} size={18} />
+          {paper.title}
+        </h2>
+        {paper.awards && paper.awards.length > 0 && (
+          <div className="pp-awards">
+            {paper.awards.map((a) => (
+              <span key={`${a.venue}-${a.name}`} className={`badge award-badge is-${a.tier}`}>
+                {formatAward(a)}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="pp-muted">{paper.authors.join(", ") || "Unknown authors"}</div>
         <div className="pp-byline">
           <strong>{paper.year ?? "n.d."}</strong>
@@ -665,6 +681,12 @@ export const PaperPage: React.FC<Props> = ({
           <Section id="abstract" title="Abstract">
             {paper.abstract ? <HighlightableAbstract paperId={paper.id} text={paper.abstract} className="pp-abstract" showList /> : <p className="pp-faint">No abstract held for this work.</p>}
           </Section>
+
+          {hasGuide(paper.reading_guide) && (
+            <Section id="reading-guide" title="Reading guide">
+              <ReadingGuide work={paper} titled onOpenWork={onOpenPaper} inLibrary={(id) => allNodes.has(id)} />
+            </Section>
+          )}
 
           {readingList?.byId.has(paper.id) && (
             <Section id="reading-note" title="Reading note">

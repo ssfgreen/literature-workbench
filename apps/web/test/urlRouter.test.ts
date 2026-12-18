@@ -235,3 +235,14 @@ test("reader=1 round-trips on the paper page and is ignored on other tabs", () =
   // Leaving the reader is a different history entry from the reader itself.
   assert.notEqual(navKeyOf(s, { phone: false }), navKeyOf({ ...s, reader: false }, { phone: false }));
 });
+
+test("the Learn tab keeps the open lesson in the URL, and only there", () => {
+  const open = parseUrlState("?tab=learn&lesson=lee-2025");
+  assert.equal(open.tab, "learn");
+  assert.equal(open.lesson, "lee-2025");
+  assert.equal(navKeyOf(open) === navKeyOf(parseUrlState("?tab=learn")), false, "opening a lesson is a step in the history");
+  assert.equal(parseUrlState(buildSearchString(open, { phone: false })).lesson, "lee-2025");
+  assert.equal(parseUrlState("?tab=learn").lesson ?? null, null);
+  assert.equal(parseUrlState("?tab=highlights&lesson=lee-2025").lesson ?? null, null);
+  assert.equal(buildSearchString({ ...open, tab: "reading" }, { phone: false }).includes("lesson"), false);
+});

@@ -534,6 +534,34 @@ body,
   background: var(--bg);
 }
 
+/* Icon headings for narrow numeric columns (Cites, Lib-Ancestors, Lib-Descendants): the name stays
+   in the th title for hover and in a visually hidden span for screen readers. */
+.queue-table th.th-compact {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.th-compact .th-icon {
+  display: inline-flex;
+  vertical-align: -2px;
+}
+
+.th-compact .th-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Keywords are the least needed column, so they give way first on narrower desktop screens. */
+@media (min-width: 761px) and (max-width: 1180px) {
+  .queue-table .col-kw {
+    display: none;
+  }
+}
+
 .mono {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1217,6 +1245,19 @@ body,
 
   .work-table th {
     display: none;
+  }
+
+  /* Sort pills name the column in words, not the desktop icon. */
+  .work-table .th-compact .th-icon {
+    display: none;
+  }
+
+  .work-table .th-compact .th-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
   }
 
   .work-table th[title*="Click to sort"] {
@@ -2958,4 +2999,134 @@ button.pp-chip {
 .read-body > * { flex: 1; min-height: 0; }
 @media (max-width: 760px) {
   .read-switch { padding: 8px 12px 0; }
+}
+
+/* Books, chapters and awards (WorkBadges) */
+.work-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+.work-badge {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+.work-badge-book,
+.work-badge-chapter {
+  gap: 3px;
+  padding: 1px 5px 1px 3px;
+  border: 1px solid #fdba74;
+  border-radius: 4px;
+  background: #fff7ed;
+  color: #9a3412;
+}
+.work-badge-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  font-family: var(--font-sans);
+}
+.badge.award-badge.is-top {
+  background: #fef9c3;
+  border-color: #eab308;
+  color: #713f12;
+}
+.badge.award-badge.is-mention {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #334155;
+}
+.pp-awards {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 4px 0 2px;
+}
+
+/* Reading guide for a book: chapters to get, papers to read instead */
+.reading-guide {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid #fed7aa;
+  border-left: 3px solid #c2410c;
+  border-radius: 6px;
+  background: #fff7ed;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink);
+  cursor: default;
+}
+.reading-guide.is-compact {
+  margin-top: 5px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+.reading-guide-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.reading-guide-kicker {
+  font-weight: 700;
+  color: #9a3412;
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+.reading-guide-draft {
+  font-size: 10px;
+}
+.reading-guide-toggle {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.reading-guide-head .reading-guide-toggle {
+  margin-left: auto;
+  color: var(--ink-faint);
+}
+.reading-guide-more {
+  color: var(--ink-faint);
+}
+.reading-guide-summary {
+  margin: 4px 0 6px;
+  font-weight: 600;
+}
+.reading-guide-sub {
+  margin-top: 6px;
+  font-weight: 700;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+.reading-guide-list {
+  margin: 3px 0 0;
+  padding-left: 18px;
+}
+.reading-guide-list li {
+  margin-bottom: 6px;
+}
+.reading-guide-list li.is-optional {
+  opacity: 0.8;
+}
+.reading-guide-why {
+  color: var(--ink-muted);
+}
+.reading-guide-faint {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+.reading-guide .link-row {
+  margin-top: 2px;
+}
+.proj-focus-paper .reading-guide {
+  margin: 4px 0 18px;
+  font-size: 13px;
 }

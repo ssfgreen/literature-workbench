@@ -219,7 +219,9 @@ Commands:
   zotero push-notes [--item <id>] [--force] [--dry-run] [--result-file F]
                                           Copy the owner's note on each Reading list paper into Zotero, as one
                                           child note on the paper's item (tag lit-reading-note). A note edited in
-                                          Zotero is left alone unless --force. Needs write access.
+                                          Zotero is left alone unless --force. The Learn view's notes go too, as
+                                          one "Critical reading notes" note per lesson (tag lit-learning-note).
+                                          Needs write access.
   zotero sync [--full [--screen-all]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F] [--db]
                                           Live-sync Zotero items & PDF attachments via Zotero Web API v3;
                                           items not in the catalogue go to Screening (--no-screening: don't).

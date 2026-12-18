@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FindItButtons } from "../FindItLinks";
 import { HighlightableAbstract } from "../HighlightableAbstract";
@@ -8,6 +8,8 @@ import { VenueTierBadge } from "../VenueTier";
 import type { PaperNode } from "../../types";
 import type { RichNotesHandle } from "./RichNotes";
 import { SpeedReader } from "./SpeedReader";
+import { WorkBadges } from "../WorkBadges";
+import { ReadingGuide } from "../ReadingGuide";
 
 // The screen of focus mode, shared by a project's reading list and the plain Reading list: one
 // abstract, the notes on it, Open in Zotero and Next. What the works are, their order and where the
@@ -42,6 +44,19 @@ function blurNotes(scope: HTMLElement | null): void {
 }
 
 /** Asks the browser for full screen; it needs the click or key press that opened focus mode. */
+// The paper's own text, from its PDF in Zotero (pdf.js): loaded only when it is asked for.
+const PaperReader = lazy(() => import("../learn/PaperReader"));
+
+/** Leave for the paper's reading page (Read, Learn), where it opens as its PDF, as text or as its figures. */
+function openReaderPage(id: string): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set("tab", "learn");
+  url.searchParams.set("lesson", `paper:${id}`);
+  url.searchParams.delete("paper");
+  window.history.pushState(null, "", url);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
 export function requestFullScreen(): void {
   const root = typeof document !== "undefined" ? document.documentElement : null;
   if (root && document.fullscreenEnabled && !document.fullscreenElement) void root.requestFullscreen?.().catch(() => {});
@@ -51,7 +66,8 @@ export function leaveFullScreen(): void {
   if (typeof document !== "undefined" && document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
 }
 
-type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status">;
+type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status"> &
+  Partial<Pick<PaperNode, "id" | "work_type" | "awards" | "reading_guide">>;
 
 export interface FocusWork {
   /** Changes when the work does: scroll and cursor are reset then. */
@@ -113,6 +129,12 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const [full, setFull] = useState(false);
   const hasText = !!work?.paperId && focusIndex.papers.has(work.paperId);
   const canFull = hasText || full;
+  // The whole paper as text, in place of the abstract (PDF text, "Continue in focus"). Kept per work.
+  const [readFor, setReadFor] = useState<string | null>(null);
+  const reading = !!id && readFor === id;
+  // A catalogue paper carries its PDF's Zotero key; another work is looked up in Zotero by its DOI.
+  const source = work?.work as { doi?: string | null; zotero_pdf_key?: string; zotero_pdf_synced?: boolean | null } | undefined;
+  const canRead = (!!source?.zotero_pdf_key && source.zotero_pdf_synced !== false) || (!source?.zotero_pdf_key && !!source?.doi && !!work?.work.zotero_item_key);
   const canSpeed = !!work?.abstract?.trim();
   // Speed reading: the abstract one word at a time, in place of the abstract. Kept per work, so moving
   // to another work leaves it at once.
@@ -222,11 +244,11 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
       else if (k === "f" && canFull) {
         e.preventDefault();
         setFull((f) => !f);
-      } else if (k === "s" && canSpeed && !full) setSpeed(true);
+      } else if (k === "s" && canSpeed && !full && !reading) setSpeed(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, nextId, prevId, keysPaused, canFull, full, canSpeed, setSpeed]);
+  }, [go, nextId, prevId, keysPaused, canFull, full, reading, canSpeed, setSpeed]);
 
   if (!work)
     return createPortal(
@@ -250,8 +272,11 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
         ✕
       </button>
       <div className="proj-focus-body">
-        <article className={`proj-focus-paper ${full && hasText ? "is-full" : ""}`} ref={page} aria-label={full && hasText ? "The full text" : "The abstract"}>
-          <h1 className="proj-focus-title">{work.title}</h1>
+        <article className={`proj-focus-paper ${full && hasText ? "is-full" : ""}`} ref={page} aria-label={full && hasText ? "The full text" : reading ? "The paper" : "The abstract"}>
+          <h1 className="proj-focus-title">
+            <WorkBadges work={{ work_type: work.work.work_type ?? "paper", awards: work.work.awards, reading_guide: work.work.reading_guide }} size={20} />
+            {work.title}
+          </h1>
           <p className="proj-focus-cite">
             {work.authors}
             {work.year ? ` · ${work.year}` : ""}
@@ -265,12 +290,21 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
               </>
             ) : null}
           </p>
-          {canSpeed && !speed && !full && (
+          {work.work.reading_guide && (
+            <ReadingGuide work={{ id: work.id, title: work.title, authors: work.work.authors, reading_guide: work.work.reading_guide }} />
+          )}
+          {canSpeed && !speed && !full && !reading && (
             <button ref={speedBtn} className="proj-focus-speed" onClick={() => setSpeed(true)} title="Read the abstract one word at a time (s)">
               Speed read
             </button>
           )}
-          {full && hasText && work.paperId ? (
+          {reading ? (
+            <div className="proj-focus-fulltext">
+              <Suspense fallback={<p className="proj-focus-none">Loading the paper...</p>}>
+                <PaperReader key={work.id} textOnly workId={work.id} paper={{ title: work.title, doi: source?.doi, zoteroPdfKey: source?.zotero_pdf_key, zoteroPdfSynced: source?.zotero_pdf_synced }} />
+              </Suspense>
+            </div>
+          ) : full && hasText && work.paperId ? (
             <FocusReadingText
               paperId={work.paperId}
               keysPaused={keysPaused}
@@ -322,7 +356,26 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
             >
               Open in Zotero
             </a>
-          ) : (
+          ) : null}
+          {canRead ? (
+            <>
+              <button type="button" className="proj-focus-quiet" aria-pressed={reading} onClick={() => setReadFor(reading ? null : work.id)} title={reading ? "Back to the abstract" : "Read the whole paper as text here, from its PDF in Zotero"}>
+                {reading ? "Back to abstract" : "Continue in focus"}
+              </button>
+              <button
+                type="button"
+                className="proj-focus-quiet"
+                onClick={() => {
+                  exit.current();
+                  openReaderPage(work.id);
+                }}
+                title="Open the paper on its own page: PDF, text or figures"
+              >
+                Open
+              </button>
+            </>
+          ) : null}
+          {z.zotero_item_key ? null : (
             <>
               <span className="proj-focus-faint">Not in Zotero</span>
               <FindItButtons work={z} />
