@@ -23,6 +23,7 @@ import { SEARCH_PLACEHOLDER, matchesUnifiedFilters, searchTextOf } from "../util
 import { compareByAgentKey } from "../utils/agentScore";
 import { describeLibraryResync, triggerZoteroResync } from "../utils/zoteroResync";
 import { zoteroStateOfPaper, type ZoteroJobsState } from "../utils/zoteroJobs";
+import { ColumnLabel, hasColumnIcon } from "./ColumnLabel";
 import { ZoteroOrFindIt, sourceRank } from "./FindItLinks";
 import { ZoteroJobPanel, ZoteroStateBadge } from "./ZoteroJobPanel";
 import { CheckIcon, CopyIcon, RefreshIcon } from "./ActionIcons";
@@ -30,6 +31,7 @@ import type { ZoteroSyncPatch } from "./PaperInspector";
 import { projectTagStyle, ReadingListButton } from "./ReadingListTable";
 import type { ReadingList } from "../utils/readingListStore";
 import { VenueCell } from "./VenueTier";
+import { WorkBadges } from "./WorkBadges";
 
 interface Props {
   nodes: PaperNode[];
@@ -201,11 +203,12 @@ export const QueueTable: React.FC<Props> = ({
 
   const header = (key: TriageSortKey, label: string, title: string, align: "left" | "right" = "right") => (
     <th
+      className={hasColumnIcon(label) ? "th-compact" : undefined}
       style={{ cursor: "pointer", textAlign: align, whiteSpace: "nowrap" }}
       title={`${title} Click to sort.`}
       onClick={() => setSortBy(key)}
     >
-      {label} {sortBy === key ? "▾" : ""}
+      <ColumnLabel label={label} /> {sortBy === key ? "▾" : ""}
     </th>
   );
 
@@ -378,7 +381,7 @@ export const QueueTable: React.FC<Props> = ({
             {header("ancestors", "Lib-Ancestors", "Included library works this work cites.")}
             {header("descendants", "Lib-Descendants", "Included library works that cite this work.")}
             {header("source", "Source", "Where the work stands in Zotero, or find it if it is not in your library yet. Missing links first.", "left")}
-            <th>Keywords</th>
+            <th className="col-kw">Keywords</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -405,6 +408,7 @@ export const QueueTable: React.FC<Props> = ({
                     onClick={() => onSelectPaper(n.id)}
                   >
                     <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
+                    <WorkBadges work={n} />
                     {n.title}
                   </div>
                   {onOpenPage && (
@@ -445,7 +449,7 @@ export const QueueTable: React.FC<Props> = ({
                   <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
                     <ZoteroStateBadge state={zoteroStateOfPaper(n, latestJob)} />
                     <div className="link-row" style={{ flexWrap: "nowrap" }}>
-                      <ZoteroOrFindIt work={n} />
+                      <ZoteroOrFindIt work={n} compact />
                       {n.oa_pdf_url && (
                         <a className="ext-link" href={n.oa_pdf_url} target="_blank" rel="noreferrer">
                           OA PDF
@@ -464,7 +468,7 @@ export const QueueTable: React.FC<Props> = ({
                     </div>
                   </div>
                 </td>
-                <td style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 190 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
+                <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 170 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
                 <td>
                   <div className="link-row" style={{ flexWrap: "nowrap" }}>
                     {readingList && stageOf(n) >= 3 && (

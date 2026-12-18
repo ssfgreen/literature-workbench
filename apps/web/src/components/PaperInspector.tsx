@@ -25,6 +25,9 @@ import { sourceLabel } from "../utils/sourceLabel";
 import { VenueTierBadge } from "./VenueTier";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 import { ReadingNote } from "./ReadingNote";
+import { WorkBadges } from "./WorkBadges";
+import { ReadingGuide } from "./ReadingGuide";
+import { formatAward } from "../utils/workGuide";
 
 /** What a single paper check learnt, for the session (the database holds the lasting copy). */
 export interface ZoteroSyncPatch {
@@ -172,9 +175,17 @@ export const PaperInspector: React.FC<Props> = ({
               );
             })()}
             <span className="badge">{paper.work_type}</span>
+            {paper.awards?.map((a) => (
+              <span key={`${a.venue}-${a.name}`} className={`badge award-badge is-${a.tier}`} title={a.source ? `Source: ${a.source}` : undefined}>
+                {formatAward(a)}
+              </span>
+            ))}
             {!paper.candidate && !paper.markdown_path && <ZoteroStateBadge state={zoteroStateOfPaper(paper, zoteroJob)} />}
           </div>
-          <h2>{paper.title}</h2>
+          <h2>
+            <WorkBadges work={paper} size={16} />
+            {paper.title}
+          </h2>
           {onOpenPage && (
             <button type="button" className="tab-btn" style={{ marginTop: 8 }} onClick={onOpenPage} title="Abstract, tags and the broken-down extraction on one page">
               Open paper page →
@@ -213,6 +224,7 @@ export const PaperInspector: React.FC<Props> = ({
           {paper.zotero_key ? ` · zotero: ${paper.zotero_key}` : ""}
           {` · version: ${paper.version_status}`}
         </div>
+        <ReadingGuide work={paper} onOpenWork={onSelectPaper} inLibrary={(id) => allNodes.has(id)} />
         {paper.check_note && (
           <div
             style={{

@@ -9,6 +9,7 @@ import { zoteroStateOfMissing, type ZoteroJob } from "../utils/zoteroJobs";
 import { ZoteroStateBadge } from "./ZoteroJobPanel";
 import { RelevanceAgentHeader, ScoreStrip, useScreeningScores } from "./AgentScore";
 import { compareByAgentKey } from "../utils/agentScore";
+import { ColumnLabel, hasColumnIcon } from "./ColumnLabel";
 import { VenueCell } from "./VenueTier";
 
 type SortKey = "priority" | "venue" | "year" | "citations" | "ancestors" | "descendants" | "source" | "P";
@@ -78,11 +79,12 @@ export const MissingAbstractList: React.FC<Props> = ({ records, sortBy, onSortCh
 
   const header = (key: SortKey, label: string, title: string, align: "left" | "right" = "right") => (
     <th
+      className={hasColumnIcon(label) ? "th-compact" : undefined}
       style={{ cursor: onSortChange ? "pointer" : undefined, textAlign: align, whiteSpace: "nowrap" }}
       title={`${title}${onSortChange ? " Click to sort." : ""}`}
       onClick={() => onSortChange?.(key)}
     >
-      {label} {sortBy === key ? "▾" : ""}
+      <ColumnLabel label={label} /> {sortBy === key ? "▾" : ""}
     </th>
   );
 
@@ -137,7 +139,7 @@ export const MissingAbstractList: React.FC<Props> = ({ records, sortBy, onSortCh
             {header("ancestors", "Lib-Ancestors", "Included library works this record cites.")}
             {header("descendants", "Lib-Descendants", "Included library works that cite this record.")}
             {header("source", "Source", "Whether the record has been found in your Zotero library, or links to find it. Missing links first.", "left")}
-            <th>Keywords</th>
+            <th className="col-kw">Keywords</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -197,7 +199,7 @@ export const MissingAbstractList: React.FC<Props> = ({ records, sortBy, onSortCh
                   )}
                   <div className="link-row" style={{ flexWrap: "nowrap" }}>
                     {r.zotero_item_key ? (
-                      <OpenInZoteroLink work={{ ...refOf(r), doi: r.doi, zotero_item_key: r.zotero_item_key }} />
+                      <OpenInZoteroLink work={{ ...refOf(r), doi: r.doi, zotero_item_key: r.zotero_item_key }} compact />
                     ) : (
                       <>
                         {(() => {
@@ -248,7 +250,7 @@ export const MissingAbstractList: React.FC<Props> = ({ records, sortBy, onSortCh
                   </div>
                 </div>
               </td>
-              <td style={{ fontSize: 11, color: "var(--ink-faint)", maxWidth: 190 }}>–</td>
+              <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-faint)", maxWidth: 170 }}>–</td>
               <td>
                 <div className="link-row" style={{ flexWrap: "nowrap" }}>
                   <button
