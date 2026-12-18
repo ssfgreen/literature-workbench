@@ -50,8 +50,9 @@ import { ZOTERO_PICK_RATIONALE, isZoteroPick } from "./zoteroScreening.ts";
 import { loadLitConfig, type LitConfig } from "./litConfig.ts";
 import * as corePreScreen from "@lit-workbench/core/preScreen";
 import { classifyPaperVerification } from "@lit-workbench/core/pipeline";
-import type { DbClient, SqlValue, Statement } from "./db.ts";
+import type { DbClient, SqlValue } from "./db.ts";
 import { backfillUnifiedWorks } from "./migrations.ts";
+import { describeGuardedWrite, writeGuarded, type GuardedWrite } from "./guardedWrite.ts";
 
 export { classifyPaperVerification } from "@lit-workbench/core/pipeline";
 import type { PreScreenVerdict, ScreenVerdict } from "@lit-workbench/core/preScreen";
@@ -403,6 +404,13 @@ async function refreshWorksForBackfill(db: DbClient, changedPapers: Paper[], cha
 }
 
 export async function backfillPrismaProvenanceDb(db: DbClient): Promise<PrismaBackfillResult> {
+  // Run counts come from the papers, so on a database that was never loaded they would all be zero,
+  // and later backfills never rewrite a run that exists. Refuse, as `lit db pull` does.
+  const loaded = await db.execute("SELECT value FROM meta WHERE key = 'last_push_at'");
+  if (loaded.rows.length === 0 || !loaded.rows[0][0]) {
+    throw new Error(`${db.url} has never been loaded (no last_push_at in meta). Run \`lit db push\` first, then backfill. Nothing was written.`);
+  }
+
   const [paperRows, edgeRows, runRows, screeningRows] = await Promise.all([
     db.selectAll("papers", ["id", "data"], 150),
     db.selectAll("edges", ["data"], 2000),
@@ -414,130 +422,92 @@ export async function backfillPrismaProvenanceDb(db: DbClient): Promise<PrismaBa
   const edges = parseDbDataRows<Edge>("edges", edgeRows);
   const runs = parseDbDataRows<SearchRun>("search_runs", runRows);
   const screening = parseDbDataRows<ScreeningDecision>("screening_log", screeningRows);
+  // The raw `data` each row held when read: a paper is written back only while it still holds it.
+  const paperRaw = new Map(paperRows.map((r) => [String(r.id), String(r.data)]));
+  const screeningRaw = new Map(screeningRows.map((r) => [String(r.id), String(r.data)]));
+  const runRaw = new Map(runRows.map((r) => [String(r.id), String(r.data)]));
 
   const { runsCreated, papersStamped, screeningImported, changedPapers, changedRuns, changedScreening } =
     backfillPrismaProvenanceInMemory({ papers, edges, runs, screening });
 
   const now = new Date().toISOString();
-  const statements: Statement[] = [];
+  const writes: GuardedWrite[] = [];
 
   // Order writes so search_runs lands after its papers and screening_log rows (matching dbSync.ts).
   for (const p of changedPapers) {
-    statements.push({
-      sql: `INSERT INTO papers (
-        id, title, year, venue, doi, arxiv_id, work_type, discipline,
-        reading_tier, read_depth, zotero_status, zotero_item_key, zotero_pdf_key,
-        markdown_path, citation_count, has_abstract, data, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        title = excluded.title,
-        year = excluded.year,
-        venue = excluded.venue,
-        doi = excluded.doi,
-        arxiv_id = excluded.arxiv_id,
-        work_type = excluded.work_type,
-        discipline = excluded.discipline,
-        reading_tier = excluded.reading_tier,
-        read_depth = excluded.read_depth,
-        zotero_status = excluded.zotero_status,
-        zotero_item_key = excluded.zotero_item_key,
-        zotero_pdf_key = excluded.zotero_pdf_key,
-        markdown_path = excluded.markdown_path,
-        citation_count = excluded.citation_count,
-        has_abstract = excluded.has_abstract,
-        data = excluded.data,
-        updated_at = excluded.updated_at`,
-      args: [
-        p.id,
-        typeof p.title === "string" ? p.title : "",
-        dbInt(p.year),
-        dbStr(p.venue),
-        dbStr(p.doi),
-        dbStr(p.arxiv_id),
-        dbStr(p.work_type),
-        dbStr(p.discipline),
-        dbStr(p.reading_tier),
-        dbStr(p.read_depth),
-        dbStr(p.zotero_status),
-        dbStr(p.zotero_item_key),
-        dbStr(p.zotero_pdf_key),
-        dbStr(p.markdown_path),
-        dbInt(p.citation_count),
-        dbHasAbstract(p.abstract),
-        JSON.stringify(p),
-        now,
+    writes.push({
+      table: "papers",
+      key: [["id", p.id]],
+      cols: [
+        ["title", typeof p.title === "string" ? p.title : ""],
+        ["year", dbInt(p.year)],
+        ["venue", dbStr(p.venue)],
+        ["doi", dbStr(p.doi)],
+        ["arxiv_id", dbStr(p.arxiv_id)],
+        ["work_type", dbStr(p.work_type)],
+        ["discipline", dbStr(p.discipline)],
+        ["reading_tier", dbStr(p.reading_tier)],
+        ["read_depth", dbStr(p.read_depth)],
+        ["zotero_status", dbStr(p.zotero_status)],
+        ["zotero_item_key", dbStr(p.zotero_item_key)],
+        ["zotero_pdf_key", dbStr(p.zotero_pdf_key)],
+        ["markdown_path", dbStr(p.markdown_path)],
+        ["citation_count", dbInt(p.citation_count)],
+        ["has_abstract", dbHasAbstract(p.abstract)],
+        ["updated_at", now],
       ],
+      data: JSON.stringify(p),
+      prior: paperRaw.get(p.id) ?? null,
     });
   }
 
   for (const s of changedScreening) {
-    statements.push({
-      sql: `INSERT INTO screening_log (
-        id, paper_id, run_id, stage, decision, reason, decided_by, date, title, doi, has_abstract, data
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        paper_id = excluded.paper_id,
-        run_id = excluded.run_id,
-        stage = excluded.stage,
-        decision = excluded.decision,
-        reason = excluded.reason,
-        decided_by = excluded.decided_by,
-        date = excluded.date,
-        title = excluded.title,
-        doi = excluded.doi,
-        has_abstract = excluded.has_abstract,
-        data = excluded.data`,
-      args: [
-        s.id,
-        dbStr(s.paper_id),
-        dbStr(s.run_id),
-        dbStr(s.stage),
-        dbStr(s.decision),
-        dbStr(s.reason),
-        dbStr(s.decided_by),
-        dbStr(s.date),
-        dbStr(s.title),
-        dbStr(s.doi),
-        dbHasAbstract(s.abstract),
-        JSON.stringify(s),
+    writes.push({
+      table: "screening_log",
+      key: [["id", s.id]],
+      cols: [
+        ["paper_id", dbStr(s.paper_id)],
+        ["run_id", dbStr(s.run_id)],
+        ["stage", dbStr(s.stage)],
+        ["decision", dbStr(s.decision)],
+        ["reason", dbStr(s.reason)],
+        ["decided_by", dbStr(s.decided_by)],
+        ["date", dbStr(s.date)],
+        ["title", dbStr(s.title)],
+        ["doi", dbStr(s.doi)],
+        ["has_abstract", dbHasAbstract(s.abstract)],
       ],
+      data: JSON.stringify(s),
+      prior: screeningRaw.get(s.id) ?? null,
     });
   }
 
   for (const r of changedRuns) {
-    statements.push({
-      sql: `INSERT INTO search_runs (id, date, channel, lens_id, source, query, data)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        date = excluded.date,
-        channel = excluded.channel,
-        lens_id = excluded.lens_id,
-        source = excluded.source,
-        query = excluded.query,
-        data = excluded.data`,
-      args: [
-        r.id,
-        dbStr(r.date),
-        dbStr(r.channel),
-        dbStr(r.lens_id),
-        dbStr(r.source),
-        dbStr(r.query),
-        JSON.stringify(r),
+    writes.push({
+      table: "search_runs",
+      key: [["id", r.id]],
+      cols: [
+        ["date", dbStr(r.date)],
+        ["channel", dbStr(r.channel)],
+        ["lens_id", dbStr(r.lens_id)],
+        ["source", dbStr(r.source)],
+        ["query", dbStr(r.query)],
       ],
+      data: JSON.stringify(r),
+      prior: runRaw.get(r.id) ?? null,
     });
   }
 
-  if (statements.length > 0) {
+  let raced: GuardedWrite[] = [];
+  try {
+    raced = await writeGuarded(db, writes);
+  } catch (err) {
     try {
-      await db.writeChunked(statements);
-    } catch (err) {
-      try {
-        await refreshWorksForBackfill(db, changedPapers, changedScreening);
-      } catch {
-        // Keep the original write error as the reported failure.
-      }
-      throw err;
+      await refreshWorksForBackfill(db, changedPapers, changedScreening);
+    } catch {
+      // Keep the original write error as the reported failure.
     }
+    throw err;
   }
 
   try {
@@ -546,6 +516,15 @@ export async function backfillPrismaProvenanceDb(db: DbClient): Promise<PrismaBa
     process.stderr.write(
       `Warning: the backfill landed, but updating the works tables failed: ${err instanceof Error ? err.message : String(err)}. ` +
         "Run `lit db migrate-works` to bring them up to date.\n"
+    );
+  }
+
+  if (raced.length > 0) {
+    // The backfill only adds what is missing, so a re-run on fresh rows finishes the job.
+    throw new Error(
+      `These rows changed in the database during the backfill, so they were not overwritten: ${raced
+        .map(describeGuardedWrite)
+        .join(", ")}. Everything else landed. Run \`lit prisma backfill --db\` again.`
     );
   }
 

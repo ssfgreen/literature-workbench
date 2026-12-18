@@ -42,7 +42,13 @@ function clearLegacyRelatedWork(): void {
   fs.rmSync(path.join(dir, "_related_work"), { recursive: true, force: true });
 }
 
+/** Record a push in meta, as `lit db push` does: the backfill refuses a database never loaded. */
+async function markLoaded(db: DbClient): Promise<void> {
+  await db.execute("INSERT INTO meta (key, value) VALUES ('last_push_at', '2026-01-01T00:00:00.000Z') ON CONFLICT (key) DO NOTHING");
+}
+
 async function seedPapersAndEdges(db: DbClient, opts: { withEdges?: boolean } = {}): Promise<void> {
+  await markLoaded(db);
   const usableAbstract =
     "We investigate cognitive offloading and metacognitive monitoring in human-AI collaborative writing across two controlled laboratory experiments with university students and experienced educators.";
   const seedPaper = paper("seed2023", {
@@ -287,6 +293,7 @@ test("backfillPrismaProvenanceDb throws a contextualized error for malformed or 
   const db = new SqliteDbClient(path.join(dir, ".lit/malformed-json.sqlite"));
   try {
     await db.executeScript(readSchemaSql());
+    await markLoaded(db);
     await db.execute(
       `INSERT INTO papers (id, title, has_abstract, data, updated_at) VALUES (?, ?, ?, ?, ?)`,
       ["badjson1", "Broken JSON Paper", 0, "{not-valid-json", "2026-01-01T00:00:00.000Z"]
@@ -336,6 +343,58 @@ test("backfillPrismaProvenanceDb projects landed rows into works even when write
     assert.ok(seedWork);
     const seedWorkData = JSON.parse(String(seedWork.data)) as { discovery_events?: Array<{ run_id: string }> };
     assert.equal(seedWorkData.discovery_events?.[0]?.run_id, "run-20261106-seed-library");
+  } finally {
+    db.close();
+  }
+});
+
+test("backfillPrismaProvenanceDb refuses a database that was never loaded and writes nothing", async () => {
+  clearLegacyRelatedWork();
+  const db = new SqliteDbClient(path.join(dir, ".lit/never-loaded.sqlite"));
+  try {
+    await db.executeScript(readSchemaSql());
+    await assert.rejects(() => backfillPrismaProvenanceDb(db), /never been loaded[\s\S]*lit db push/);
+    assert.equal((await db.selectAll("search_runs", ["id"])).length, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test("backfillPrismaProvenanceDb never overwrites a paper another writer changed during the run", async () => {
+  clearLegacyRelatedWork();
+  const db = new SqliteDbClient(path.join(dir, ".lit/race.sqlite"));
+  try {
+    await db.executeScript(readSchemaSql());
+    await seedPapersAndEdges(db);
+
+    // Another writer (a push, the site's Zotero sync) changes seed2023 after the backfill read it.
+    const racingDb: DbClient = {
+      url: db.url,
+      execute: db.execute.bind(db),
+      executeScript: db.executeScript.bind(db),
+      transaction: db.transaction.bind(db),
+      selectAll: db.selectAll.bind(db),
+      writeChunked: async (stmts, onProgress) => {
+        await db.execute(
+          "UPDATE papers SET zotero_status = 'linked', data = json_set(data, '$.zotero_status', 'linked') WHERE id = 'seed2023'"
+        );
+        return db.writeChunked(stmts, onProgress);
+      },
+    };
+    await assert.rejects(() => backfillPrismaProvenanceDb(racingDb), /changed in the database[\s\S]*papers seed2023/);
+
+    const seed = JSON.parse(String((await db.execute("SELECT data FROM papers WHERE id = 'seed2023'")).rows[0][0]));
+    assert.equal(seed.zotero_status, "linked", "the other writer's change is kept");
+    assert.equal(seed.discovery_events, undefined);
+    const snowball = JSON.parse(String((await db.execute("SELECT data FROM papers WHERE id = 'snowball2022'")).rows[0][0]));
+    assert.ok(snowball.discovery_events?.length, "rows that did not race still landed");
+
+    // A re-run stamps the paper on top of the other writer's change.
+    const again = await backfillPrismaProvenanceDb(db);
+    assert.equal(again.papersStamped, 1);
+    const after = JSON.parse(String((await db.execute("SELECT data FROM papers WHERE id = 'seed2023'")).rows[0][0]));
+    assert.equal(after.zotero_status, "linked");
+    assert.ok(after.discovery_events?.length);
   } finally {
     db.close();
   }
