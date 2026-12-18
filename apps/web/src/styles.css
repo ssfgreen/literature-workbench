@@ -3163,3 +3163,71 @@ button.pp-chip {
   font-weight: 600;
   text-decoration: none;
 }
+
+/* Reading list groups: Books, then papers, articles and chapters (chapters one line each). */
+.reading-section-row td {
+  padding: 14px 6px 6px;
+  border-bottom: 1px solid var(--rule, #d8d4cc);
+  background: transparent;
+}
+.reading-section {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.reading-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink, #1f1d1a);
+}
+.reading-section-count {
+  font-weight: 500;
+  color: var(--ink-faint, #8a857c);
+  margin-left: 4px;
+}
+.reading-section-hint {
+  font-size: 12px;
+  color: var(--ink-faint, #8a857c);
+}
+.reading-section-tools {
+  margin-left: 4px;
+}
+.reading-chapter-line td {
+  padding: 5px 6px;
+}
+.reading-chapter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.reading-chapter-title {
+  max-width: 62ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.reading-chapter-book {
+  color: var(--ink-soft, #5c5850);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 2 auto;
+}
+.reading-chapter-faint {
+  color: var(--ink-faint, #8a857c);
+  font-size: 11.5px;
+}
+.reading-chapter-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+  flex: none;
+}

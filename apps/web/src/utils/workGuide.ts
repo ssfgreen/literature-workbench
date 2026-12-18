@@ -59,3 +59,92 @@ export function shortCite(p: { authors: string[]; year: number | null }): string
     names.length === 0 ? "Unknown" : names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : names.length === 3 ? `${names[0]}, ${names[1]} and ${names[2]}` : `${names[0]} et al.`;
   return `${who} ${p.year ?? "n.d."}`;
 }
+
+/** A work as the reading list needs it to tell books, chapters and papers apart. */
+export interface ListWork {
+  id: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  work_type?: string;
+  doi?: string;
+  zotero_item_key?: string;
+  reading_guide?: ReadingGuide;
+}
+
+/** One chapter on the reading list: an entry that is itself a chapter, or a chapter a listed book's guide names. */
+export interface ChapterLineData<E> {
+  key: string;
+  /** "Ch. 4", when it comes from a guide. */
+  label?: string;
+  title: string;
+  pages?: string;
+  doi?: string;
+  /** The book it belongs to, when it comes from a guide. */
+  book?: { id: string; title: string; authors: string[]; year: number | null };
+  /** The catalogue work for the chapter, when there is one (an entry, or a guide chapter matched by DOI). */
+  work?: ListWork;
+  /** The reading list entry, when the chapter is on the list itself. */
+  entry?: E;
+  /** Its PDF can be had from Zotero: the matched work has a Zotero item. */
+  inZotero: boolean;
+}
+
+/**
+ * Split reading list entries into books, papers (anything not a book or a chapter) and chapters. Chapter
+ * entries and the core chapters named by each listed book's guide become one-line chapter items; a guide
+ * chapter whose DOI matches a chapter entry, or another guide chapter, is listed once.
+ */
+export function splitReadingList<E extends { item_id: string }>(
+  entries: E[],
+  works: Map<string, ListWork>
+): { books: E[]; papers: E[]; chapters: Array<ChapterLineData<E>> } {
+  const books: E[] = [];
+  const papers: E[] = [];
+  const chapters: Array<ChapterLineData<E>> = [];
+  const byDoi = new Map<string, ListWork>();
+  for (const w of works.values()) if (w.doi) byDoi.set(w.doi.toLowerCase(), w);
+  // Chapter lines by DOI, so a chapter on the list and the same chapter in a book's guide make one line.
+  const seen = new Map<string, ChapterLineData<E>>();
+  const chapterEntries: E[] = [];
+  for (const e of entries) {
+    const w = works.get(e.item_id);
+    const kind = w ? bookKind(w) : null;
+    if (kind === "book") books.push(e);
+    else if (kind === "chapter") chapterEntries.push(e);
+    else papers.push(e);
+  }
+  for (const e of chapterEntries) {
+    const w = works.get(e.item_id)!;
+    const line: ChapterLineData<E> = { key: `entry:${e.item_id}`, title: w.title, doi: w.doi, work: w, entry: e, inZotero: !!w.zotero_item_key };
+    if (w.doi) seen.set(w.doi.toLowerCase(), line);
+    chapters.push(line);
+  }
+  for (const e of books) {
+    const book = works.get(e.item_id)!;
+    for (const c of coreChapters(book.reading_guide)) {
+      const doi = c.doi?.toLowerCase();
+      const bookRef = { id: book.id, title: book.title, authors: book.authors, year: book.year };
+      const listed = doi ? seen.get(doi) : undefined;
+      if (listed) {
+        // Already a line: name the book it comes from, unless another listed book did first.
+        if (!listed.book) Object.assign(listed, { label: c.label, pages: listed.pages ?? c.pages, book: bookRef });
+        continue;
+      }
+      const matched = doi ? byDoi.get(doi) : undefined;
+      const line: ChapterLineData<E> = {
+        key: `guide:${book.id}:${c.label}:${c.title}`,
+        label: c.label,
+        title: c.title,
+        pages: c.pages,
+        doi: c.doi,
+        book: bookRef,
+        work: matched,
+        inZotero: !!matched?.zotero_item_key,
+      };
+      if (doi) seen.set(doi, line);
+      chapters.push(line);
+    }
+  }
+  return { books, papers, chapters };
+}
