@@ -20,20 +20,22 @@ const isTyping = (t: EventTarget | null) => {
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
 };
 
-/** A phone or tablet: narrow, and touched rather than pointed at, so writing brings up a keyboard. */
-const TOUCH_NARROW = "(max-width: 900px) and (pointer: coarse)";
+/** A phone or a narrow tablet window: touched rather than pointed at, so writing brings up a keyboard. */
+const TOUCH_NARROW = "(max-width: 700px) and (pointer: coarse)";
+/** Any touch screen, at any width: an iPad in landscape brings up a keyboard too, unless one is attached. */
+const TOUCH = "(pointer: coarse)";
 
-function useTouchNarrow(): boolean {
-  const [on, setOn] = useState(() => typeof matchMedia === "function" && matchMedia(TOUCH_NARROW).matches);
+function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => typeof matchMedia === "function" && matchMedia(query).matches);
   useEffect(() => {
     if (typeof matchMedia !== "function") return;
-    const m = matchMedia(TOUCH_NARROW);
+    const m = matchMedia(query);
     const sync = () => setOn(m.matches);
     sync();
     if (m.addEventListener) m.addEventListener("change", sync);
     else m.addListener(sync);
     return () => (m.removeEventListener ? m.removeEventListener("change", sync) : m.removeListener(sync));
-  }, []);
+  }, [query]);
   return on;
 }
 
@@ -116,10 +118,15 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const root = useRef<HTMLDivElement>(null);
   const zotero = useRef<HTMLAnchorElement>(null);
   // Writing on a phone: the keyboard is up, so the screen is fitted to what it leaves visible.
-  const narrow = useTouchNarrow();
+  const narrow = useMedia(TOUCH_NARROW);
+  // Writing on a wider touch screen (an iPad): fitted the same way, but only while an on-screen
+  // keyboard is actually up. With a hardware keyboard nothing changes.
+  const touch = useMedia(TOUCH);
   const [writing, setWriting] = useState(false);
+  const [keyboardUp, setKeyboardUp] = useState(false);
   const blurTimer = useRef<number | undefined>(undefined);
   const typing = narrow && writing;
+  const fitted = typing || (touch && writing && keyboardUp);
   // Whether the cursor was in the notes when moving on, so it goes back there on the next work.
   const keepEditor = useRef(false);
   const exit = useRef(onExit);
@@ -181,13 +188,15 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   useLayoutEffect(() => {
     const el = root.current;
     const vv = window.visualViewport;
-    if (!typing || !el || !vv) return;
+    if (!(touch && writing) || !el || !vv) return;
     let sawKeyboard = false;
     const fit = () => {
       el.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
       el.style.setProperty("--vvtop", `${Math.round(vv.offsetTop)}px`);
-      // Android's back gesture puts the keyboard away without leaving the notes: leave them too.
       const up = vv.height < window.innerHeight * 0.85;
+      setKeyboardUp(up);
+      // Android's back gesture, or the iPad's hide-keyboard key, puts the keyboard away without leaving
+      // the notes: leave them too.
       if (up) sawKeyboard = true;
       else if (sawKeyboard) {
         blurNotes(el);
@@ -202,8 +211,9 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
       vv.removeEventListener("scroll", fit);
       el.style.removeProperty("--vvh");
       el.style.removeProperty("--vvtop");
+      setKeyboardUp(false);
     };
-  }, [typing]);
+  }, [touch, writing]);
   useEffect(() => () => window.clearTimeout(blurTimer.current), []);
 
   // After moving: back to the top, the cursor where it was.
@@ -268,7 +278,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const markdown = hasText && work.paperId ? <FocusReadingText paperId={work.paperId} keysPaused={keysPaused} abstract={abstract} /> : undefined;
 
   return createPortal(
-    <div className={`proj-focus ${typing ? "is-typing" : ""}`} ref={root} role="dialog" aria-modal="true" aria-label={`Focus mode: ${work.title}`}>
+    <div className={`proj-focus ${typing ? "is-typing" : ""} ${fitted && !typing ? "is-kb" : ""}`} ref={root} role="dialog" aria-modal="true" aria-label={`Focus mode: ${work.title}`}>
       {notices && <div className="proj-focus-notices">{notices}</div>}
       <button className="proj-focus-quiet proj-focus-exit" onClick={onExit} title="Leave focus mode (Esc)" aria-label="Leave focus mode">
         ✕
@@ -348,7 +358,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
         </div>
       </div>
       {/* With the keyboard up, pressing the bar keeps the cursor (and so the keyboard) in the notes. */}
-      <footer className="proj-focus-bar" onMouseDown={typing ? (ev) => ev.preventDefault() : undefined}>
+      <footer className="proj-focus-bar" onMouseDown={fitted ? (ev) => ev.preventDefault() : undefined}>
         <div className="proj-focus-open">
           {z.zotero_item_key ? (
             <a
@@ -402,7 +412,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
         <span className="proj-focus-faint proj-focus-pos" title={positionTitle}>
           {position}
         </span>
-        {typing && (
+        {fitted && (
           <button
             className="proj-focus-quiet proj-focus-hidekb"
             onClick={() => {

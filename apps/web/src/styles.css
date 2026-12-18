@@ -3130,3 +3130,36 @@ button.pp-chip {
   margin: 4px 0 18px;
   font-size: 13px;
 }
+
+/* The sign-in has expired (the gate's 401): above focus mode, below nothing. */
+.signed-out-banner {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(640px, calc(100vw - 24px));
+  padding: 10px 12px 10px 16px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.4;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
+  box-sizing: border-box;
+}
+.signed-out-link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 20px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}

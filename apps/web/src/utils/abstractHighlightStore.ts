@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { timeoutSignal } from "./timeoutSignal.ts";
 import { classifyGet, describeFailure } from "./storeStatus.ts";
+import { isSignedOut } from "./signedOut.ts";
 import { syncPasscodeHeaders } from "./syncAuth.ts";
 import type { AbstractHighlight } from "./abstractHighlights.ts";
 import { COLOUR_CLASSES, type ColourClass } from "@lit-workbench/core/highlights";
@@ -206,6 +207,7 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
           let status = 0;
           let data: Record<string, unknown> | null = null;
           let failure: string | undefined;
+          let signedOut = false;
           try {
             const res = await fetch("/api/abstract-highlights", {
               method: "POST",
@@ -214,11 +216,15 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
               signal: timeoutSignal(20000),
             });
             status = res.status;
+            signedOut = isSignedOut(res);
             data = await readJson(res);
             if (!res.ok || !data) failure = String(data?.error ?? `HTTP ${res.status}`);
           } catch (err) {
             failure = err instanceof Error ? err.message : String(err);
           }
+          // The sign-in expired: the changes wait here (and in localStorage) for the sign-in banner, and
+          // the passcode would not help.
+          if (signedOut) break;
           if (status === 401) {
             heldRef.current = true;
             needPasscodeRef.current = true;

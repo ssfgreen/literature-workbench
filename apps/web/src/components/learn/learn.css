@@ -236,3 +236,16 @@
 .learn-lead { margin: 0 0 1.4em; padding-bottom: 1em; border-bottom: 1px solid var(--border); }
 .learn-lead-only { min-height: 0; }
 .learn-pdf.is-embedded .learn-text-dots { margin-right: 6px; gap: 2px; }
+
+/* Touch screens: the "show more" buttons and the PDF controls get finger-sized tap areas. */
+@media (pointer: coarse) {
+  .learn-more { gap: 6px; }
+  .learn-more button { width: 32px; height: 32px; font-size: 18px; }
+  .learn-pdf-zoom button { min-height: 36px; min-width: 40px; }
+  .learn-pdf-controls .view-toggle button { min-height: 36px; padding: 1px 12px; }
+  .learn-mark-colour { width: 30px; height: 30px; }
+  .learn-mark-comment, .learn-mark-actions button { min-height: 36px; }
+  /* Safari zooms the page into a field whose text is under 16px when it is tapped. */
+  textarea { font-size: 16px; }
+  .learn-mark-editor textarea { font-size: 16px; }
+}

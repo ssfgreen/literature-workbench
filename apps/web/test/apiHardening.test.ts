@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { SYNC_COOKIE, dbConfigured, parseBody, passcodeOk, syncSessionToken, syncTokenAge } from "../api/_db.js";
 import { LEGACY_PASSCODE_STORAGE_KEY, forgetLegacySyncPasscode, syncPasscodeHeaders } from "../src/utils/syncAuth.ts";
 import middleware from "../middleware.js";
+import { isSignedOut } from "../src/utils/signedOut.ts";
 
 function mockRes() {
   let statusCode = 200;
@@ -191,5 +192,31 @@ test("dbConfigured accepts TURSO_DATABASE_URL or TURSO_DB_URL alias", () => {
     else process.env.TURSO_DATABASE_URL = savedPrimary;
     if (savedAlias === undefined) delete process.env.TURSO_DB_URL;
     else process.env.TURSO_DB_URL = savedAlias;
+  }
+});
+
+test("the gate lets the Home Screen manifest and icons through and marks its own 401 as signed out", async () => {
+  const savedPassword = process.env.VIEWER_PASSWORD;
+  process.env.VIEWER_PASSWORD = "test-viewer-password";
+  try {
+    for (const path of ["/manifest.webmanifest", "/icons/apple-touch-icon.png", "/icons/icon-512.png"]) {
+      const res = await middleware(new Request(`https://example.test${path}`));
+      assert.notEqual(res.status, 401, path);
+    }
+    // Only those paths, and only to read them.
+    const post = await middleware(new Request("https://example.test/manifest.webmanifest", { method: "POST" }));
+    assert.equal(post.status, 401);
+    const other = await middleware(new Request("https://example.test/icons/other.png"));
+    assert.equal(other.status, 401);
+
+    const api = await middleware(new Request("https://example.test/api/projects", { method: "POST" }));
+    assert.equal(api.status, 401);
+    assert.equal(api.headers.get("x-lit-signed-out"), "1");
+    assert.equal(isSignedOut(api), true);
+    // An API's own 401 (the sync passcode) is not a sign-out.
+    assert.equal(isSignedOut(new Response("{}", { status: 401 })), false);
+  } finally {
+    if (savedPassword === undefined) delete process.env.VIEWER_PASSWORD;
+    else process.env.VIEWER_PASSWORD = savedPassword;
   }
 });

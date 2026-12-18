@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { timeoutSignal } from "./timeoutSignal.ts";
 import { classifyGet, describeFailure } from "./storeStatus.ts";
+import { isSignedOut } from "./signedOut.ts";
 import { syncPasscodeHeaders } from "./syncAuth.ts";
 
 // Client state for the owner's own notes, reading status and priority override on the works of a project.
@@ -384,6 +385,7 @@ export async function postProjectState(
       ...(keepalive ? { keepalive: true } : {}),
     });
     const data = await readJson(res);
+    if (isSignedOut(res)) return { ok: false, error: "Signed out: sign in again to save your notes. They are kept on this device until then." };
     if (res.status === 401) return { ok: false, passcodeRequired: true, error: "Passcode needed to save your notes." };
     if (!res.ok || !data) return { ok: false, error: String(data?.error ?? `Save failed (HTTP ${res.status})`) };
     const conflicts = Array.isArray(data.conflicts) ? data.conflicts.filter((c): c is string => typeof c === "string") : [];
