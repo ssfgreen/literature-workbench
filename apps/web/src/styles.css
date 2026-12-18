@@ -3195,6 +3195,50 @@ button.pp-chip {
 .reading-section-tools {
   margin-left: 4px;
 }
+/* A tag's section inside a project, when the list is grouped by tag. */
+.reading-section-row.is-sub td {
+  padding: 10px 6px 4px 18px;
+  border-bottom: 1px dashed var(--border, #e5e1d8);
+}
+.reading-section-row.is-sub .reading-section-label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Reading list projects, each with its tags indented beneath it. */
+.project-tree {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.project-tree-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.project-tree-caret {
+  width: 18px;
+  flex: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--ink-faint);
+  font-size: 11px;
+  cursor: pointer;
+}
+.project-tree-caret:disabled {
+  cursor: default;
+}
+.project-tree-children {
+  margin: 4px 0 4px 20px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
 .reading-chapter-line td {
   padding: 5px 6px;
 }
