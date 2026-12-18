@@ -2,15 +2,20 @@
 //
 // The owner's reading list, kept in the database (table `reading_list`, one row per catalogue paper).
 //
-//   GET                                   -> every row, in manual order (with `projects: string[]`)
-//   POST { add: [item_id | { item_id, projects?, status?, note? }, ...] }
+//   GET                                   -> every row, in manual order (with `projects: string[]` and,
+//                                            when set, `depth`)
+//   POST { add: [item_id | { item_id, projects?, status?, note?, depth? }, ...] }
 //                                         -> appends new items at the end (position = current max + 1);
 //                                            if an item is already on the list and `projects` are given,
 //                                            merges the new project tags into its existing tags
 //   POST { remove: [item_id, ...] }       -> deletes those rows
-//   POST { update: [{ item_id, status?, note?, position?, projects? }, ...] }
+//   POST { update: [{ item_id, status?, note?, position?, projects?, depth? }, ...] }
 //                                         -> sets status ("to_read" | "reading" | "done"), the note
-//                                            (null or "" clears it), manual position and/or project tags
+//                                            (null or "" clears it), manual position, project tags and/or
+//                                            depth ("full_read" | "structured_skim" | "abstract", null clears it)
+//
+// `depth` is how deeply the owner means to read the entry: the plan. It is not the paper's read_depth,
+// which records what was read and follows Zotero.
 //
 // One request may combine the three; they run in that order (remove, add, update) as one transaction,
 // and the answer is always the whole list. Positions are fractional: to move a row the viewer sends a
@@ -20,26 +25,40 @@
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 
 const STATUSES = new Set(["to_read", "reading", "done"]);
+export const DEPTHS = new Set(["full_read", "structured_skim", "abstract"]);
 const TAG_PATTERN = /^[\w .:/+-]{1,40}$/;
 const MAX_ITEMS = 500;
 const MAX_NOTE = 2000;
 const MAX_PROJECTS = 20;
 
-let projectsColumnReady = false;
+// Columns added to reading_list after the table was first made (the CLI's `lit db migrate` adds the same).
+const ADDED_COLUMNS = [
+  ["projects", "TEXT NOT NULL DEFAULT '[]'"],
+  ["depth", "TEXT CHECK (depth IS NULL OR depth IN ('full_read','structured_skim','abstract'))"],
+];
+let columnsReady = false;
 
-async function ensureProjectsColumn() {
-  if (projectsColumnReady) return;
+async function ensureColumns() {
+  if (columnsReady) return;
   const cols = await query("PRAGMA table_info(reading_list)");
-  const hasProjects = cols.some((c) => String(c.name) === "projects");
-  if (!hasProjects) {
+  const have = new Set(cols.map((c) => String(c.name)));
+  for (const [name, def] of ADDED_COLUMNS) {
+    if (have.has(name)) continue;
     try {
-      await query("ALTER TABLE reading_list ADD COLUMN projects TEXT NOT NULL DEFAULT '[]'");
+      await query(`ALTER TABLE reading_list ADD COLUMN ${name} ${def}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!/duplicate column name/i.test(msg)) throw err;
     }
   }
-  projectsColumnReady = true;
+  columnsReady = true;
+}
+
+/** undefined when absent, null to clear, a depth, or false when invalid. */
+function cleanDepth(raw) {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  return typeof raw === "string" && DEPTHS.has(raw) ? raw : false;
 }
 
 export function cleanProjects(raw) {
@@ -75,9 +94,9 @@ function mergeProjects(existing, added) {
 }
 
 async function allItems() {
-  await ensureProjectsColumn();
+  await ensureColumns();
   const rows = await query(
-    "SELECT item_id, added_at, position, status, note, projects FROM reading_list ORDER BY position, added_at, item_id"
+    "SELECT item_id, added_at, position, status, note, projects, depth FROM reading_list ORDER BY position, added_at, item_id"
   );
   return rows.map((r) => ({
     item_id: r.item_id,
@@ -85,6 +104,7 @@ async function allItems() {
     position: Number(r.position),
     status: r.status,
     ...(r.note ? { note: r.note } : {}),
+    ...(DEPTHS.has(r.depth) ? { depth: r.depth } : {}),
     projects: parseProjects(r.projects),
   }));
 }
@@ -125,17 +145,21 @@ function cleanAddEntries(raw) {
       if (item.note !== null && typeof item.note !== "string") return null;
       note = (item.note ?? "").trim().slice(0, MAX_NOTE) || null;
     }
+    const depth = cleanDepth(item.depth);
+    if (depth === false) return null;
     const prev = byId.get(item.item_id);
     if (prev) {
       prev.projects = mergeProjects(prev.projects, projects);
       if (status !== undefined) prev.status = status;
       if (note !== undefined) prev.note = note;
+      if (depth !== undefined) prev.depth = depth;
     } else {
       byId.set(item.item_id, {
         item_id: item.item_id,
         projects,
         ...(status !== undefined ? { status } : {}),
         ...(note !== undefined ? { note } : {}),
+        ...(depth !== undefined ? { depth } : {}),
       });
     }
   }
@@ -166,6 +190,11 @@ function cleanUpdates(raw) {
       if (projects === null) return null;
       out.projects = projects;
     }
+    if (u.depth !== undefined) {
+      const depth = cleanDepth(u.depth);
+      if (depth === false) return null;
+      out.depth = depth;
+    }
     if (Object.keys(out).length === 1) return null;
     updates.push(out);
   }
@@ -182,22 +211,23 @@ export function statementsFor({ remove, add, update }, now, existingProjectsById
     const projects = entry.projects ?? [];
     const status = entry.status ?? "to_read";
     const note = entry.note ?? null;
+    const depth = entry.depth ?? null;
     const existingProjects = existingProjectsById.get(id);
     if (existingProjects !== undefined && projects.length > 0) {
       const merged = mergeProjects(existingProjects, projects);
       statements.push({
-        sql: `INSERT INTO reading_list (item_id, added_at, position, status, note, projects)
-              SELECT ?, ?, COALESCE(MAX(position), 0) + 1, ?, ?, ? FROM reading_list WHERE true
+        sql: `INSERT INTO reading_list (item_id, added_at, position, status, note, projects, depth)
+              SELECT ?, ?, COALESCE(MAX(position), 0) + 1, ?, ?, ?, ? FROM reading_list WHERE true
               ON CONFLICT(item_id) DO UPDATE SET projects = excluded.projects`,
-        args: [id, now, status, note, JSON.stringify(merged)],
+        args: [id, now, status, note, JSON.stringify(merged), depth],
       });
     } else {
       // The aggregate always yields exactly one row, so each new item lands after everything before it.
       statements.push({
-        sql: `INSERT INTO reading_list (item_id, added_at, position, status, note, projects)
-              SELECT ?, ?, COALESCE(MAX(position), 0) + 1, ?, ?, ? FROM reading_list WHERE true
+        sql: `INSERT INTO reading_list (item_id, added_at, position, status, note, projects, depth)
+              SELECT ?, ?, COALESCE(MAX(position), 0) + 1, ?, ?, ?, ? FROM reading_list WHERE true
               ON CONFLICT(item_id) DO NOTHING`,
-        args: [id, now, status, note, JSON.stringify(projects)],
+        args: [id, now, status, note, JSON.stringify(projects), depth],
       });
     }
   }
@@ -219,6 +249,10 @@ export function statementsFor({ remove, add, update }, now, existingProjectsById
     if ("projects" in u) {
       sets.push("projects = ?");
       args.push(JSON.stringify(u.projects));
+    }
+    if ("depth" in u) {
+      sets.push("depth = ?");
+      args.push(u.depth);
     }
     statements.push({ sql: `UPDATE reading_list SET ${sets.join(", ")} WHERE item_id = ?`, args: [...args, u.item_id] });
   }
@@ -254,14 +288,14 @@ export default async function handler(req, res) {
     if (!remove || !add || !update) {
       return res.status(400).json({
         ok: false,
-        error: `Invalid request: ids must match ${ID_PATTERN}, status must be to_read, reading or done, position must be a number, projects must be an array of up to ${MAX_PROJECTS} tags, and each list holds at most ${MAX_ITEMS} entries.`,
+        error: `Invalid request: ids must match ${ID_PATTERN}, status must be to_read, reading or done, depth must be full_read, structured_skim, abstract or null, position must be a number, projects must be an array of up to ${MAX_PROJECTS} tags, and each list holds at most ${MAX_ITEMS} entries.`,
       });
     }
     if (remove.length + add.length + update.length === 0) {
       return res.status(400).json({ ok: false, error: "Nothing to do: send add, remove or update." });
     }
 
-    await ensureProjectsColumn();
+    await ensureColumns();
 
     const existingProjectsById = new Map();
     if (add.some((e) => e.projects.length > 0)) {

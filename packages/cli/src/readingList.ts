@@ -8,6 +8,32 @@ import { markReadingListsSynced, pendingReadingLists } from "./readingListSync.t
 
 export type ReadingStatus = "to_read" | "reading" | "done";
 
+/**
+ * How deeply the owner means to read an entry: the plan, set on the list. It is not the paper's
+ * `read_depth`, which records what was read and follows Zotero (highlights and #deep/#skimmed tags).
+ *   full_read        read the whole paper
+ *   structured_skim  abstract, introduction, figures and the one section the list names
+ *   abstract         the abstract only (enough to cite it for one sentence)
+ */
+export type ReadingDepth = "full_read" | "structured_skim" | "abstract";
+export const READING_DEPTHS: readonly ReadingDepth[] = ["full_read", "structured_skim", "abstract"];
+const DEPTHS = new Set<string>(READING_DEPTHS);
+
+/** A depth from a manifest or flag. Accepts the stored value and a few spellings people write. */
+export function parseDepth(raw: unknown): ReadingDepth | undefined {
+  if (typeof raw !== "string") return undefined;
+  const key = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (DEPTHS.has(key)) return key as ReadingDepth;
+  const aliases: Record<string, ReadingDepth> = {
+    full: "full_read",
+    read_in_full: "full_read",
+    skim: "structured_skim",
+    abstract_only: "abstract",
+    cite_only: "abstract",
+  };
+  return aliases[key];
+}
+
 export interface ReadingListEntryInput {
   item_id?: string;
   doi?: string;
@@ -15,6 +41,7 @@ export interface ReadingListEntryInput {
   projects?: string[];
   status?: ReadingStatus;
   note?: string;
+  depth?: ReadingDepth | string;
 }
 
 export interface ReadingListRow {
@@ -23,6 +50,7 @@ export interface ReadingListRow {
   position: number;
   status: ReadingStatus;
   note?: string;
+  depth?: ReadingDepth;
   projects: string[];
 }
 
@@ -67,28 +95,45 @@ export function parseProjectFlag(raw: string | boolean | undefined): string[] {
   return normalizeProjects(raw.split(","));
 }
 
-export async function ensureReadingListProjectsColumn(db: DbClient): Promise<void> {
+/** Columns added to reading_list after the table was first made, with their definitions. */
+export const READING_LIST_ADDED_COLUMNS: ReadonlyArray<[string, string]> = [
+  ["projects", "TEXT NOT NULL DEFAULT '[]'"],
+  ["depth", "TEXT CHECK (depth IS NULL OR depth IN ('full_read','structured_skim','abstract'))"],
+];
+
+/** Add any column of READING_LIST_ADDED_COLUMNS the table lacks. Returns the names added. Safe to repeat. */
+export async function ensureReadingListColumns(db: DbClient): Promise<string[]> {
   const cols = await db.execute("PRAGMA table_info(reading_list)");
-  const hasProjects = cols.rows.some((r) => String(r[1]) === "projects");
-  if (!hasProjects) {
+  const have = new Set(cols.rows.map((r) => String(r[1])));
+  const added: string[] = [];
+  for (const [name, def] of READING_LIST_ADDED_COLUMNS) {
+    if (have.has(name)) continue;
     try {
-      await db.execute("ALTER TABLE reading_list ADD COLUMN projects TEXT NOT NULL DEFAULT '[]'");
+      await db.execute(`ALTER TABLE reading_list ADD COLUMN ${name} ${def}`);
+      added.push(name);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!/duplicate column name/i.test(msg)) throw err;
     }
   }
+  return added;
+}
+
+/** @deprecated Kept for callers of the earlier name; adds every missing column, not only projects. */
+export async function ensureReadingListProjectsColumn(db: DbClient): Promise<void> {
+  await ensureReadingListColumns(db);
 }
 
 export async function fetchReadingList(db: DbClient): Promise<ReadingListRow[]> {
-  await ensureReadingListProjectsColumn(db);
-  const res = await db.execute("SELECT item_id, added_at, position, status, note, projects FROM reading_list ORDER BY position, added_at, item_id");
+  await ensureReadingListColumns(db);
+  const res = await db.execute("SELECT item_id, added_at, position, status, note, projects, depth FROM reading_list ORDER BY position, added_at, item_id");
   return res.rows.map((r) => ({
     item_id: String(r[0]),
     added_at: String(r[1]),
     position: Number(r[2]),
     status: (STATUSES.has(String(r[3])) ? String(r[3]) : "to_read") as ReadingStatus,
     ...(r[4] ? { note: String(r[4]) } : {}),
+    ...(DEPTHS.has(String(r[6])) ? { depth: String(r[6]) as ReadingDepth } : {}),
     projects: parseProjectsJson(r[5]),
   }));
 }
@@ -120,14 +165,14 @@ export async function renameReadingListItems(
     // under the catalogue id between the read above and this transaction cannot lose either row.
     const upsert = (r: ReadingListRow): Statement => ({
       sql:
-        "INSERT INTO reading_list (item_id, added_at, position, status, note, projects) VALUES (?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT(item_id) DO UPDATE SET added_at = excluded.added_at, position = excluded.position, status = excluded.status, note = excluded.note, projects = excluded.projects",
-      args: [r.item_id, r.added_at, r.position, r.status, r.note ?? null, JSON.stringify(r.projects)],
+        "INSERT INTO reading_list (item_id, added_at, position, status, note, projects, depth) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(item_id) DO UPDATE SET added_at = excluded.added_at, position = excluded.position, status = excluded.status, note = excluded.note, projects = excluded.projects, depth = excluded.depth",
+      args: [r.item_id, r.added_at, r.position, r.status, r.note ?? null, JSON.stringify(r.projects), r.depth ?? null],
     });
     if (!target) {
       statements.push({
-        sql: "INSERT INTO reading_list (item_id, added_at, position, status, note, projects) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(item_id) DO NOTHING",
-        args: [to, row.added_at, row.position, row.status, row.note ?? null, JSON.stringify(row.projects)],
+        sql: "INSERT INTO reading_list (item_id, added_at, position, status, note, projects, depth) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(item_id) DO NOTHING",
+        args: [to, row.added_at, row.position, row.status, row.note ?? null, JSON.stringify(row.projects), row.depth ?? null],
       });
       statements.push({ sql: "DELETE FROM reading_list WHERE item_id = ?", args: [row.item_id] });
       byId.set(to, { ...row, item_id: to });
@@ -142,6 +187,7 @@ export async function renameReadingListItems(
       position: first.position,
       status: rank[row.status] > rank[target.status] ? row.status : target.status,
       projects: mergeProjects(target.projects, row.projects),
+      ...(target.depth ?? row.depth ? { depth: target.depth ?? row.depth } : {}),
       ...(note.length ? { note: [...new Set(note)].join("\n\n").slice(0, MAX_NOTE) } : {}),
     };
     statements.push(upsert(merged));
@@ -158,6 +204,8 @@ export interface UpsertReadingListOptions {
   updateNotes?: boolean;
   reorder?: boolean;
   syncProject?: string;
+  /** Overwrite a depth already on the list. Without it a manifest's depth only fills an empty one. */
+  updateDepth?: boolean;
 }
 
 export async function upsertReadingListItems(
@@ -195,15 +243,19 @@ export async function upsertReadingListItems(
     const projects = normalizeProjects(entry.projects ?? []);
     const status: ReadingStatus = entry.status && STATUSES.has(entry.status) ? entry.status : "to_read";
     const note = typeof entry.note === "string" ? entry.note.trim().slice(0, MAX_NOTE) || null : null;
+    const depth = entry.depth === undefined ? null : parseDepth(entry.depth) ?? null;
+    if (entry.depth !== undefined && entry.depth !== null && !depth) {
+      throw new Error(`Invalid reading list depth for ${id}: "${entry.depth}" (use ${READING_DEPTHS.join(", ")})`);
+    }
 
     const current = byId.get(id);
     if (!current) {
       maxPos += 1;
       statements.push({
-        sql: "INSERT INTO reading_list (item_id, added_at, position, status, note, projects) VALUES (?, ?, ?, ?, ?, ?)",
-        args: [id, now, maxPos, status, note, JSON.stringify(projects)],
+        sql: "INSERT INTO reading_list (item_id, added_at, position, status, note, projects, depth) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        args: [id, now, maxPos, status, note, JSON.stringify(projects), depth],
       });
-      byId.set(id, { item_id: id, added_at: now, position: maxPos, status, ...(note ? { note } : {}), projects });
+      byId.set(id, { item_id: id, added_at: now, position: maxPos, status, ...(note ? { note } : {}), ...(depth ? { depth } : {}), projects });
       inserted += 1;
       continue;
     }
@@ -211,7 +263,8 @@ export async function upsertReadingListItems(
     const merged = mergeProjects(current.projects, projects);
     const projectsChanged = JSON.stringify(merged) !== JSON.stringify(current.projects);
     const shouldWriteNote = note !== null && (opts.updateNotes ? note !== (current.note ?? null) : !current.note);
-    if (!projectsChanged && !shouldWriteNote) {
+    const shouldWriteDepth = depth !== null && depth !== (current.depth ?? null) && (opts.updateDepth || !current.depth);
+    if (!projectsChanged && !shouldWriteNote && !shouldWriteDepth) {
       unchanged += 1;
       continue;
     }
@@ -226,6 +279,11 @@ export async function upsertReadingListItems(
       sets.push("note = ?");
       args.push(note);
       current.note = note;
+    }
+    if (shouldWriteDepth) {
+      sets.push("depth = ?");
+      args.push(depth);
+      current.depth = depth;
     }
     statements.push({
       sql: `UPDATE reading_list SET ${sets.join(", ")} WHERE item_id = ?`,
@@ -304,24 +362,50 @@ export async function runReadingListCommand(positional: string[], flags: Record<
 
   if (sub === "list") {
     const filterProject = typeof flags.project === "string" ? flags.project.trim().toLowerCase() : "";
+    const filterDepth = typeof flags.depth === "string" ? parseDepth(flags.depth) : undefined;
+    if (typeof flags.depth === "string" && !filterDepth) throw new Error(`--depth must be one of ${READING_DEPTHS.join(", ")}`);
     const rows = await fetchReadingList(db);
-    const filtered = filterProject ? rows.filter((r) => r.projects.some((p) => p.toLowerCase() === filterProject)) : rows;
+    const filtered = rows.filter(
+      (r) => (!filterProject || r.projects.some((p) => p.toLowerCase() === filterProject)) && (!filterDepth || r.depth === filterDepth)
+    );
     console.log(JSON.stringify({ count: filtered.length, items: filtered }, null, 2));
     return;
   }
 
   if (sub === "add") {
     const ids = positional.slice(1);
-    if (ids.length === 0) throw new Error("Usage: lit reading-list add <paper_id...> [--project tag1,tag2] [--note \"...\"] [--status to_read|reading|done]");
+    if (ids.length === 0) throw new Error("Usage: lit reading-list add <paper_id...> [--project tag1,tag2] [--note \"...\"] [--status to_read|reading|done] [--depth full_read|structured_skim|abstract]");
     const projects = parseProjectFlag(flags.project);
     const status = typeof flags.status === "string" && STATUSES.has(flags.status) ? (flags.status as ReadingStatus) : "to_read";
     const note = typeof flags.note === "string" ? flags.note : undefined;
+    const depth = typeof flags.depth === "string" ? flags.depth : undefined;
     const res = await upsertReadingListItems(
       db,
-      ids.map((item_id) => ({ item_id, projects, status, note })),
-      { dryRun }
+      ids.map((item_id) => ({ item_id, projects, status, note, depth })),
+      { dryRun, updateDepth: depth !== undefined }
     );
     console.log(JSON.stringify({ dryRun, ...res }, null, 2));
+    return;
+  }
+
+  if (sub === "depth") {
+    const depthArg = positional[1];
+    const ids = positional.slice(2);
+    const clear = depthArg === "none";
+    const depth: ReadingDepth | null = clear ? null : parseDepth(depthArg) ?? null;
+    if ((!clear && !depth) || ids.length === 0) {
+      throw new Error(`Usage: lit reading-list depth <${READING_DEPTHS.join("|")}|none> <paper_id...>`);
+    }
+    const byId = new Map((await fetchReadingList(db)).map((r) => [r.item_id, r]));
+    const statements: Statement[] = [];
+    const missing: string[] = [];
+    for (const id of ids) {
+      const row = byId.get(id);
+      if (!row) missing.push(id);
+      else if ((row.depth ?? null) !== depth) statements.push({ sql: "UPDATE reading_list SET depth = ? WHERE item_id = ?", args: [depth, id] });
+    }
+    if (!dryRun && statements.length > 0) await db.writeChunked(statements);
+    console.log(JSON.stringify({ dryRun, depth, updated: statements.length, missing }, null, 2));
     return;
   }
 
@@ -360,9 +444,10 @@ export async function runReadingListCommand(positional: string[], flags: Record<
   if (sub === "import") {
     const file = positional[1];
     if (!file) {
-      throw new Error("Usage: lit reading-list import <file.json> [--project defaultTag] [--update-notes] [--reorder] [--sync-project tag] [--dry-run]");
+      throw new Error("Usage: lit reading-list import <file.json> [--project defaultTag] [--update-notes] [--update-depth] [--reorder] [--sync-project tag] [--dry-run]");
     }
     const updateNotes = Boolean(flags["update-notes"]);
+    const updateDepth = Boolean(flags["update-depth"]);
     const reorder = Boolean(flags.reorder);
     const syncProject = typeof flags["sync-project"] === "string" ? flags["sync-project"].trim() : undefined;
     const resolved = path.resolve(file);
@@ -413,10 +498,10 @@ export async function runReadingListCommand(positional: string[], flags: Record<
       entries.push({ ...it, item_id: itemId });
     }
 
-    const res = await upsertReadingListItems(db, entries, { dryRun, updateNotes, reorder, syncProject });
-    console.log(JSON.stringify({ file: resolved, dryRun, updateNotes, reorder, syncProject: syncProject ?? null, ...res, unresolved }, null, 2));
+    const res = await upsertReadingListItems(db, entries, { dryRun, updateNotes, updateDepth, reorder, syncProject });
+    console.log(JSON.stringify({ file: resolved, dryRun, updateNotes, updateDepth, reorder, syncProject: syncProject ?? null, ...res, unresolved }, null, 2));
     return;
   }
 
-  throw new Error("Usage: lit reading-list <list|add|tag|import|pending|mark-synced> ...");
+  throw new Error("Usage: lit reading-list <list|add|depth|tag|import|pending|mark-synced> ...");
 }

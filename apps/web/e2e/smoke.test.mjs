@@ -286,3 +286,42 @@ test("the Learn tab lists three lessons, and a lesson takes notes that survive a
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test("focus mode speed reads an abstract one word at a time, then shows it whole again", async () => {
+  const { page, errors } = await openPage();
+  const abstract = "Readers offload memory to tools. This changes what they monitor while reading.";
+  const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" ? { ...n, abstract } : n)) };
+  await page.route("**/api/graph**", (route) => {
+    const tier = new URL(route.request().url()).searchParams.get("tier");
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(tier === "candidates" ? CANDIDATE_PAYLOAD : payload) });
+  });
+  await page.addInitScript(() => localStorage.setItem("lw.speedRead", JSON.stringify({ wpm: 1200, periphery: "line" })));
+  const items = [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }];
+  await page.route("**/api/reading-list", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, items }) })
+  );
+  await page.goto(`${BASE}/?tab=reading`);
+  await page.locator('[data-reading-row="smoke-paper-one"] [data-reading-title]').click();
+  await page.getByRole("dialog", { name: "Focus mode: Smoke Test Paper One" }).waitFor();
+
+  await page.getByRole("button", { name: "Speed read" }).click();
+  const reader = page.getByRole("region", { name: "Speed reading" });
+  await reader.waitFor();
+  // Paused, the arrow keys step a word and the focus letter is split out of it.
+  await page.keyboard.press("Space");
+  const word = () => reader.locator(".sr-word").innerText();
+  const first = await word();
+  await page.keyboard.press("ArrowRight");
+  assert.notEqual(await word(), first);
+  assert.equal(await reader.locator(".sr-focus").count(), 1);
+  // The current line shows faintly; Word only hides it.
+  assert.equal(await reader.locator(".sr-periph").isVisible(), true);
+  await reader.getByRole("button", { name: "Word only" }).click();
+  assert.equal(await reader.locator(".sr-periph").isVisible(), false);
+  // Playing to the end brings the whole abstract back.
+  await reader.getByRole("button", { name: "Play" }).click();
+  await reader.waitFor({ state: "hidden", timeout: 10000 });
+  await page.getByText(abstract).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

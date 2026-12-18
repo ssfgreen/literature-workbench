@@ -1186,7 +1186,7 @@ body,
 
   /* Work lists (Library, Screening, Triage, Missing Abstract, Reading List): one card per work.
      Columns: 1 #, 2 Relevance, 3 Work, 4 Venue, 5 Year, 6 Cites, 7 Ancestors, 8 Descendants,
-     9 Source, 10 Keywords, 11 Actions (Reading List: 11 Status, 12 Actions). */
+     9 Source, 10 Keywords, 11 Actions (Reading List: 11 Status, 12 Depth, 13 Actions). */
   .queue-table.work-table {
     display: block;
     min-width: 0;
@@ -1291,7 +1291,8 @@ body,
   }
 
   .work-table td:nth-child(n + 5):nth-child(-n + 9)::before,
-  .reading-table td:nth-child(11)::before {
+  .reading-table td:nth-child(11)::before,
+  .reading-table td:nth-child(12)::before {
     display: block;
     font-family: var(--font-sans);
     font-size: 10px;
@@ -1388,6 +1389,14 @@ body,
 
   .reading-table td:nth-child(12) {
     grid-column: 3 / -1;
+  }
+
+  .reading-table td:nth-child(12)::before {
+    content: "Depth";
+  }
+
+  .reading-table td:nth-child(13) {
+    grid-column: 1 / -1;
     align-self: end;
   }
 
