@@ -22,7 +22,7 @@ import { AuthorGraph } from "./components/AuthorGraph";
 import { AuthorInspector } from "./components/AuthorInspector";
 import { AuthorLegend, AuthorsBlock } from "./components/AuthorControls";
 import { authorIndexOf, resolveAuthorId } from "./utils/authorIdentity";
-import { DEFAULT_AUTHOR_OPTIONS, authorStats, buildAuthorGraph } from "./utils/authorGraph";
+import { DEFAULT_AUTHOR_OPTIONS, authorStats, buildAuthorGraph, withCredit, type AuthorCredit } from "./utils/authorGraph";
 import { LibraryTable } from "./components/LibraryTable";
 import { AuthorTable } from "./components/AuthorTable";
 import { PaperInspector } from "./components/PaperInspector";
@@ -259,6 +259,7 @@ export const App: React.FC = () => {
   const [aPapers, setAPapers] = useState(initial.apapers);
   const [aLinks, setALinks] = useState(initial.alinks);
   const [aMinW, setAMinW] = useState(initial.aminw);
+  const [aCredit, setACredit] = useState<AuthorCredit>(initial.acredit);
   const [isPhone, setIsPhone] = useState(isPhoneNow);
   useEffect(() => {
     if (!window.matchMedia) return;
@@ -281,6 +282,7 @@ export const App: React.FC = () => {
       setAPapers(next.apapers);
       setALinks(next.alinks);
       setAMinW(next.aminw);
+      setACredit(next.acredit);
       setTab(next.tab);
       setLesson(next.lesson ?? null);
       setSelectedId(next.paper);
@@ -332,6 +334,7 @@ export const App: React.FC = () => {
       apapers: aPapers,
       alinks: aLinks,
       aminw: aMinW,
+      acredit: aCredit,
     };
     if (isPoppingRef.current) {
       isPoppingRef.current = false;
@@ -341,7 +344,7 @@ export const App: React.FC = () => {
     const replaceNext = replaceNextRef.current;
     replaceNextRef.current = false;
     lastNavKeyRef.current = syncBrowserHistory(state, lastNavKeyRef.current, replaceNext);
-  }, [tab, lesson, selectedId, reader, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW]);
+  }, [tab, lesson, selectedId, reader, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW, aCredit]);
 
   const [screeningSync, setScreeningSync] = useState<ScreeningSync>({ mode: "loading", status: "saved", unsaved: 0 });
   // Decisions the database has not confirmed yet (null withdraws one). Kept in localStorage too.
@@ -890,10 +893,12 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authorIndex]);
   const aTopEffective = aTop ?? defaultTop(isPhone);
-  const authorStatsMap = useMemo(
+  const authorStatsFull = useMemo(
     () => (authorsMode && authorIndex && data ? authorStats(filteredNodes, data.edges, authorIndex) : null),
     [authorsMode, authorIndex, filteredNodes, data]
   );
+  // Split credit shares each citation among the cited paper's authors, so long author lists stop dominating.
+  const authorStatsMap = useMemo(() => (authorStatsFull ? withCredit(authorStatsFull, aCredit) : null), [authorStatsFull, aCredit]);
   const authorExtra = useMemo(() => [selectedAuthor, withAuthor].filter((x): x is string => !!x), [selectedAuthor, withAuthor]);
   const authorGraph = useMemo(
     () =>
@@ -1454,8 +1459,10 @@ export const App: React.FC = () => {
                 minWeight={aMinW}
                 sizeBy={authorSizeBy}
                 onSizeBy={setSizeBy}
+                credit={aCredit}
+                onCredit={setACredit}
                 table={isTable}
-                isDefault={isTable ? aPapers === DEFAULT_AUTHOR_OPTIONS.minPapers : aTop === null && aPapers === DEFAULT_AUTHOR_OPTIONS.minPapers && aLinks === DEFAULT_AUTHOR_OPTIONS.linksPerAuthor && aMinW === DEFAULT_AUTHOR_OPTIONS.minWeight}
+                isDefault={aCredit === "full" && (isTable ? aPapers === DEFAULT_AUTHOR_OPTIONS.minPapers : aTop === null && aPapers === DEFAULT_AUTHOR_OPTIONS.minPapers && aLinks === DEFAULT_AUTHOR_OPTIONS.linksPerAuthor && aMinW === DEFAULT_AUTHOR_OPTIONS.minWeight)}
                 selectedId={selectedAuthor}
                 onTopN={(n) => setATop(n === defaultTop(isPhone) ? null : n)}
                 onMinPapers={setAPapers}
@@ -1463,6 +1470,7 @@ export const App: React.FC = () => {
                 onMinWeight={setAMinW}
                 onReset={() => {
                   setAPapers(DEFAULT_AUTHOR_OPTIONS.minPapers);
+                  setACredit("full");
                   if (isTable) return;
                   setATop(null);
                   setAPapers(DEFAULT_AUTHOR_OPTIONS.minPapers);
@@ -1743,6 +1751,7 @@ export const App: React.FC = () => {
                 authorStatsMap ? (
                   <AuthorTable
                     stats={authorStatsMap}
+                    credit={aCredit}
                     minPapers={aPapers}
                     selectedId={selectedIdentity ? selectedAuthor : null}
                     onSelect={(id) => (id ? selectAuthor(id) : clearAuthor())}

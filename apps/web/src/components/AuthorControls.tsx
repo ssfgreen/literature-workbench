@@ -1,6 +1,6 @@
 import React, { useId, useMemo, useState } from "react";
 import { normaliseName, type AuthorIndex } from "../utils/authorIdentity";
-import { LINKS_CHOICES, PAPERS_CHOICES, TOP_CHOICES, sizeValueOf, type AuthorGraph, type AuthorSizeBy, type AuthorStat } from "../utils/authorGraph";
+import { LINKS_CHOICES, PAPERS_CHOICES, TOP_CHOICES, fmtCited, sizeValueOf, type AuthorCredit, type AuthorGraph, type AuthorSizeBy, type AuthorStat } from "../utils/authorGraph";
 import { sizeScale } from "./graph/authorSizes";
 import { linkStyle } from "./graph/authorDraw";
 
@@ -117,7 +117,7 @@ const AuthorFinder: React.FC<FinderProps> = ({ stats, index, topIds, topN, onPic
                 {s.ambiguous && <span className="af-amb"> · initials only, may be several people</span>}
               </div>
               <div className="af-meta">
-                cited {fmt(s.cited)} · {fmt(s.papers)} {s.papers === 1 ? "paper" : "papers"}
+                cited {fmtCited(s.cited)} · {fmt(s.papers)} {s.papers === 1 ? "paper" : "papers"}
                 {!topIds.has(s.id) && <span className="af-out"> · not in the top {fmt(topN)}</span>}
               </div>
             </li>
@@ -131,6 +131,9 @@ const AuthorFinder: React.FC<FinderProps> = ({ stats, index, topIds, topN, onPic
 interface BlockProps {
   sizeBy: AuthorSizeBy;
   onSizeBy: (by: AuthorSizeBy) => void;
+  /** Full credit to every co-author of a cited paper, or split among them. */
+  credit: AuthorCredit;
+  onCredit: (c: AuthorCredit) => void;
   stats: Map<string, AuthorStat>;
   graph: AuthorGraph;
   index: AuthorIndex;
@@ -196,6 +199,23 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
         )}
       </div>
       <AuthorFinder stats={p.stats} index={p.index} topIds={p.topIds} topN={p.topN} onPick={p.onPick} />
+      <div className="ab-row">
+        <div className="ab-label" id="ab-credit">
+          Credit
+        </div>
+        <div className="pill-group" role="group" aria-labelledby="ab-credit">
+          {(["full", "split"] as const).map((v) => (
+            <button key={v} type="button" className={`pill ${p.credit === v ? "active" : ""}`} aria-pressed={p.credit === v} onClick={() => p.credit !== v && p.onCredit(v)}>
+              {v === "full" ? "Full to each author" : "Split among authors"}
+            </button>
+          ))}
+        </div>
+        <div className="ab-caption">
+          {p.credit === "split"
+            ? "Each citation is shared out among the cited paper's authors, so a 50-author paper gives each of them 1/50"
+            : "Every author of a cited paper gets one full citation, so papers with long author lists count many times over"}
+        </div>
+      </div>
       {!p.table && (
       <div className="ab-row">
         <div className="ab-label" id="ab-size-by">
@@ -215,7 +235,7 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
         </div>
       </div>
       )}
-      {!p.table && <PillRow label="Show top" caption="Ranked by citations from other authors in the works shown" values={TOP_CHOICES} value={p.topN} onChange={p.onTopN} />}
+      {!p.table && <PillRow label="Show top" caption={`Ranked by citations from other authors in the works shown${p.credit === "split" ? ", split among co-authors" : ""}`} values={TOP_CHOICES} value={p.topN} onChange={p.onTopN} />}
       <PillRow
         label="Papers here, at least"
         caption="Hides people with a single paper here, who otherwise repeat their co-authors"
@@ -272,7 +292,7 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
                 aria-current={s.id === p.selectedId ? "true" : undefined}
                 onClick={() => p.onPick(s.id)}
               >
-                {i + 1}. {s.name}, cited {fmt(s.cited)}
+                {i + 1}. {s.name}, cited {fmtCited(s.cited)}
               </button>
             </li>
           ))}
@@ -284,7 +304,9 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
         <summary>How this is counted</summary>
         <p>
           One citation is one paper citing another, both within the works shown. Every co-author is credited in full: if a paper by A and B cites
-          a paper by C, both A and B cite C once. Self citations, where an author is on both papers, are left out of links and sizes and listed
+          a paper by C, both A and B cite C once. With split credit, each citation is shared out among the cited paper's authors for ranking,
+          sizes and the table: if a paper cites a paper by C and D, C and D are each cited half a time. Links between authors still count whole
+          citations. Self citations, where an author is on both papers, are left out of links and sizes and listed
           in the author panel.
         </p>
         <p>

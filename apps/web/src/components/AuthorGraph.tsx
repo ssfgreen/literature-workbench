@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import * as d3 from "d3";
 import type { GraphEdge, PaperNode } from "../types";
 import type { AuthorIndex } from "../utils/authorIdentity";
-import { pairsBetween, type AuthorGraph as AuthorGraphData, type AuthorLink, type AuthorSizeBy } from "../utils/authorGraph";
+import { fmtCited, pairsBetween, type AuthorGraph as AuthorGraphData, type AuthorLink, type AuthorSizeBy } from "../utils/authorGraph";
 import { computeAuthorLayout, fitTransform, type LaidOutAuthor } from "./graph/authorLayout";
 import {
   AUTHOR_EDGE_BUDGET,
@@ -444,7 +444,7 @@ const AuthorGraphImpl: React.FC<Props> = ({
         <>
           <div style={{ fontWeight: 700, marginBottom: 3 }}>{st.name}</div>
           <div style={{ color: "#d6d3d1", fontSize: 10.5 }}>
-            Cited {fmt(st.cited)} times by others here · {fmt(st.globalCited)} globally · {fmt(st.papers)} {st.papers === 1 ? "paper" : "papers"} · cites others {fmt(st.citing)} times
+            Cited {fmtCited(st.cited)} times by others here · {fmt(st.globalCited)} globally · {fmt(st.papers)} {st.papers === 1 ? "paper" : "papers"} · cites others {fmt(st.citing)} times
           </div>
           {others.length > 0 && <div style={{ color: "#a8a29e", fontSize: 10.5, marginTop: 3 }}>also written: {[...new Set(others)].slice(0, 6).join(", ")}</div>}
           {st.ambiguous && <div style={{ color: "#fcd34d", fontSize: 10.5, marginTop: 3 }}>Initials only: may be several people</div>}
@@ -488,7 +488,7 @@ const AuthorGraphImpl: React.FC<Props> = ({
           <span>
             {fmt(graph.shown.length)} of {fmt(graph.eligible)} authors ·{" "}
             {capped ? `${fmt(AUTHOR_EDGE_BUDGET)} strongest of ${fmt(graph.links.length)} links` : `${fmt(drawn.length)} of ${fmt(linksAtMin)} links`}
-            {graph.shown.length > 0 && ` · cited ${fmt(graph.citedFloor)}+ times`}
+            {graph.shown.length > 0 && ` · cited ${fmtCited(graph.citedFloor)}+ times`}
           </span>
           <button className="pill" onClick={fit} title="Fit the whole graph in view">
             Fit

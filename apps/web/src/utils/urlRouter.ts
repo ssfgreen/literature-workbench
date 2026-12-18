@@ -1,6 +1,6 @@
 import type { SizeBy } from "../components/graph/layout.ts";
 import type { ReadDepth } from "../types.ts";
-import { DEFAULT_AUTHOR_OPTIONS, LINKS_CHOICES, PAPERS_CHOICES, TOP_CHOICES } from "./authorGraph.ts";
+import { DEFAULT_AUTHOR_OPTIONS, LINKS_CHOICES, PAPERS_CHOICES, TOP_CHOICES, type AuthorCredit } from "./authorGraph.ts";
 import { filtersFromParams, filtersToParams, type UnifiedFilters } from "./unifiedFilters.ts";
 
 export type Tab = "library" | "graph" | "prisma" | "screen" | "queue" | "reading" | "highlights" | "learn" | "evidence" | "thesis" | "paper";
@@ -17,7 +17,7 @@ export type LibraryDisplay = "graph" | "table";
  */
 export const HOME_TAB = "reading" as const;
 /** Parameters only the old graph home page wrote: a URL with one of them and no tab is a graph link. */
-const GRAPH_PARAMS = ["paper", "run", "depth", "venue", "held", "prisma", "size", "q", "stage", "only", "view", "author", "atop", "apapers", "alinks", "aminw"];
+const GRAPH_PARAMS = ["paper", "run", "depth", "venue", "held", "prisma", "size", "q", "stage", "only", "view", "author", "atop", "apapers", "alinks", "aminw", "acredit"];
 export const isLibraryTab = (t: Tab): t is "library" | "graph" => t === "library" || t === "graph";
 export const displayOf = (t: Tab): LibraryDisplay => (t === "library" ? "table" : "graph");
 export const tabOfDisplay = (d: LibraryDisplay): Tab => (d === "table" ? "library" : "graph");
@@ -85,6 +85,8 @@ export interface UrlState {
   /** Infinity = every link */
   alinks: number;
   aminw: number;
+  /** Authors mode: full credit to every co-author, or split among them. */
+  acredit: AuthorCredit;
 }
 
 export const PHONE_QUERY = "(max-width: 760px)";
@@ -189,6 +191,7 @@ export function parseUrlState(search?: string | URLSearchParams): UrlState {
           ? Number(sp.get("alinks"))
           : DEFAULT_AUTHOR_OPTIONS.linksPerAuthor,
     aminw: Math.min(10, Math.max(1, Math.round(Number(sp.get("aminw")) || DEFAULT_AUTHOR_OPTIONS.minWeight))),
+    acredit: sp.get("acredit") === "split" ? "split" : "full",
   };
 }
 
@@ -236,6 +239,7 @@ export function buildSearchString(s: UrlState, opts?: { phone?: boolean }): stri
     sp.set("alinks", s.alinks === Infinity ? "all" : String(s.alinks));
   }
   if (s.aminw !== DEFAULT_AUTHOR_OPTIONS.minWeight) sp.set("aminw", String(s.aminw));
+  if (s.acredit === "split") sp.set("acredit", "split");
   // The home page needs no tab, unless other parameters would make the URL read as an old graph link.
   if (s.tab === HOME_TAB && [...sp.keys()].every((k) => k === "tab" || k === "source")) sp.delete("tab");
   const str = sp.toString();

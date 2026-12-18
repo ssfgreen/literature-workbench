@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { stageOf, type GraphEdge, type GraphPayload, type PaperNode } from "../src/types.ts";
 import { authorIndexOf } from "../src/utils/authorIdentity.ts";
-import { DEFAULT_AUTHOR_OPTIONS, authorDetail, authorStats, buildAuthorGraph, pairsBetween } from "../src/utils/authorGraph.ts";
+import { DEFAULT_AUTHOR_OPTIONS, withCredit, authorDetail, authorStats, buildAuthorGraph, pairsBetween } from "../src/utils/authorGraph.ts";
 
 const work = (id: string, authors: string[], o: Partial<PaperNode> = {}): PaperNode =>
   ({
@@ -74,6 +74,24 @@ test("whole counting: every author of the citing paper cites every author of the
   assert.equal(st.get(c)!.cited, 1);
   assert.equal(st.get(d)!.cited, 1);
   assert.equal(st.get(a)!.citing, 1);
+});
+
+test("split credit shares each citation among the cited paper's authors", () => {
+  const w = [work("P1", [A]), work("P2", [B]), work("Q1", [C, D, E, F]), work("Q2", [G])];
+  const idx = authorIndexOf(w);
+  const ed = [cites("P1", "Q1"), cites("P2", "Q1"), cites("P1", "Q2")];
+  const st = authorStats(w, ed, idx);
+  assert.equal(st.get(c)!.cited, 2);
+  assert.equal(st.get(c)!.citedSplit, 0.5);
+  assert.equal(st.get(g)!.citedSplit, 1);
+  assert.equal(withCredit(st, "full"), st);
+  const split = withCredit(st, "split");
+  assert.equal(split.get(c)!.cited, 0.5);
+  assert.equal(split.get(g)!.cited, 1);
+  assert.equal(withCredit(st, "split"), split, "cached per stats map");
+  // The single-author paper now outranks the four-author one.
+  const gr = buildAuthorGraph(split, w, ed, idx, opts({ minPapers: 1 }));
+  assert.equal(gr.shown[0].id, g);
 });
 
 test("self citation makes no link and no size, but co-authors still get credit", () => {

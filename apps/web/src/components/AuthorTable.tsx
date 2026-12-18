@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { DISCIPLINE_COLORS } from "../types";
-import type { AuthorStat } from "../utils/authorGraph";
+import { fmtCited, type AuthorCredit, type AuthorStat } from "../utils/authorGraph";
 
 interface Props {
   /** Every author of the works shown, with counts over those works. */
   stats: Map<string, AuthorStat>;
+  /** How "Cited here" credits co-authors: in full, or split among them. */
+  credit: AuthorCredit;
   /** Authors with fewer papers among the works shown are left out. */
   minPapers: number;
   selectedId: string | null;
@@ -25,7 +27,7 @@ const COLUMNS: { key: SortKey; label: string; title: string; align: "left" | "ri
 ];
 
 /** The Browse view's author table: the authors of the works shown, ranked like the author graph. */
-export const AuthorTable: React.FC<Props> = ({ stats, minPapers, selectedId, onSelect }) => {
+export const AuthorTable: React.FC<Props> = ({ stats, credit, minPapers, selectedId, onSelect }) => {
   const [sortKey, setSortKey] = useState<SortKey>("cited");
   const [limit, setLimit] = useState(100);
 
@@ -64,11 +66,11 @@ export const AuthorTable: React.FC<Props> = ({ stats, minPapers, selectedId, onS
               <th
                 key={c.key}
                 style={{ cursor: "pointer", textAlign: c.align, whiteSpace: "nowrap" }}
-                title={`${c.title} Click to sort.`}
+                title={`${c.key === "cited" && credit === "split" ? "Citations from other authors' works among the works shown, each shared out equally among the cited paper's authors." : c.title} Click to sort.`}
                 onClick={() => setSortKey(c.key)}
                 aria-sort={sortKey === c.key ? (c.key === "name" ? "ascending" : "descending") : undefined}
               >
-                {c.label} {sortKey === c.key ? "▾" : ""}
+                {c.key === "cited" && credit === "split" ? "Cited here (split)" : c.label} {sortKey === c.key ? "▾" : ""}
               </th>
             ))}
           </tr>
@@ -107,7 +109,7 @@ export const AuthorTable: React.FC<Props> = ({ stats, minPapers, selectedId, onS
                   )}
                 </td>
                 <td className="mono" style={{ textAlign: "right" }}>{fmt(s.papers)}</td>
-                <td className="mono" style={{ textAlign: "right" }}>{fmt(s.cited)}</td>
+                <td className="mono" style={{ textAlign: "right" }}>{fmtCited(s.cited)}</td>
                 <td className="mono" style={{ textAlign: "right" }}>{fmt(s.globalCited)}</td>
                 <td className="mono" style={{ textAlign: "right" }}>{fmt(s.citing)}</td>
                 <td className="mono" style={{ textAlign: "right" }}>{fmt(s.selfCited)}</td>

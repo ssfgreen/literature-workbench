@@ -125,6 +125,7 @@ test("round-trips unified filters, depth, venues, stage, size, and graph search"
     apapers: DEFAULT_AUTHOR_OPTIONS.minPapers,
     alinks: DEFAULT_AUTHOR_OPTIONS.linksPerAuthor,
     aminw: DEFAULT_AUTHOR_OPTIONS.minWeight,
+    acredit: "full",
   };
 
   const search = buildSearchString(input, { phone: false });
@@ -148,9 +149,11 @@ test("round-trips authors view parameters including alinks=all and pair partner"
     apapers: 3,
     alinks: Infinity,
     aminw: 4,
+    acredit: "split",
   };
   const search = buildSearchString(input, { phone: false });
   assert.ok(search.includes("view=authors"));
+  assert.ok(search.includes("acredit=split"));
   assert.ok(search.includes("alinks=all"));
   assert.ok(search.includes("atop=300"));
   const roundTripped = parseUrlState(search);
