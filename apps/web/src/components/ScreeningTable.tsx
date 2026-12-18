@@ -59,6 +59,7 @@ import { TierFilter, VenueCell } from "./VenueTier";
 import { matchesTierFilter, tierCounts, type TierKey } from "../utils/venueTier";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 import { addedOf, shortAddedLabel } from "../utils/addedDate";
+import { WorkBadges } from "./WorkBadges";
 
 type SortKey = "score" | "venue" | "citations" | "ancestors" | "descendants" | "year" | "added";
 type AnySortKey = SortKey | AgentKey;
@@ -530,6 +531,7 @@ export const ScreeningTable: React.FC<Props> = ({
                   <td style={{ maxWidth: 380 }}>
                     <div className="as-title" style={{ fontWeight: 600 }}>
                       <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
+                      <WorkBadges work={n} />
                       {n.title}
                     </div>
                     <div style={{ color: "var(--ink-muted)", fontSize: 11 }}>

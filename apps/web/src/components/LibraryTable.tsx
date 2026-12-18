@@ -28,6 +28,8 @@ import { RelevanceAgentHeader, ScoreCard, ScoreStrip } from "./AgentScore";
 import { compareByAgentKey } from "../utils/agentScore";
 import { VenueCell } from "./VenueTier";
 import { HighlightableAbstract } from "./HighlightableAbstract";
+import { WorkBadges } from "./WorkBadges";
+import { ReadingGuide } from "./ReadingGuide";
 
 interface Props {
   /** The works to list: the Library view's works after its shared filters and search. */
@@ -269,6 +271,7 @@ export const LibraryTable: React.FC<Props> = ({
                   <td style={{ maxWidth: 380 }}>
                     <div style={{ fontWeight: 600 }}>
                       <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
+                      <WorkBadges work={n} />
                       {n.title}
                     </div>
                     <div style={{ color: "var(--ink-muted)", fontSize: 11 }}>
@@ -373,6 +376,7 @@ export const LibraryTable: React.FC<Props> = ({
                             <span className="badge">{formatOwnerReadLabel(n.read_depth, true, viewerConfig)}</span>
                           </div>
                           {n.abstract ? <HighlightableAbstract paperId={n.id} text={n.abstract} style={{ lineHeight: 1.5, margin: 0 }} /> : <div style={{ lineHeight: 1.5, color: "var(--ink-faint)" }}>No abstract recorded.</div>}
+                          <ReadingGuide work={n} onOpenWork={onOpenPage} inLibrary={(id) => allNodes.has(id)} />
                           <div style={{ marginTop: 8, display: "flex", gap: 10, flexWrap: "wrap" }}>
                             {n.url && (
                               <a href={n.url} target="_blank" rel="noreferrer">

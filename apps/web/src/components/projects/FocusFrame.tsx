@@ -6,6 +6,8 @@ import { VenueTierBadge } from "../VenueTier";
 import type { PaperNode } from "../../types";
 import type { RichNotesHandle } from "./RichNotes";
 import { SpeedReader } from "./SpeedReader";
+import { WorkBadges } from "../WorkBadges";
+import { ReadingGuide } from "../ReadingGuide";
 
 // The screen of focus mode, shared by a project's reading list and the plain Reading list: one
 // abstract, the notes on it, Open in Zotero and Next. What the works are, their order and where the
@@ -49,7 +51,8 @@ export function leaveFullScreen(): void {
   if (typeof document !== "undefined" && document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
 }
 
-type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status">;
+type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status"> &
+  Partial<Pick<PaperNode, "id" | "work_type" | "awards" | "reading_guide">>;
 
 export interface FocusWork {
   /** Changes when the work does: scroll and cursor are reset then. */
@@ -239,7 +242,10 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
       </button>
       <div className="proj-focus-body">
         <article className="proj-focus-paper" ref={page} aria-label="The abstract">
-          <h1 className="proj-focus-title">{work.title}</h1>
+          <h1 className="proj-focus-title">
+            <WorkBadges work={{ work_type: work.work.work_type ?? "paper", awards: work.work.awards, reading_guide: work.work.reading_guide }} size={20} />
+            {work.title}
+          </h1>
           <p className="proj-focus-cite">
             {work.authors}
             {work.year ? ` · ${work.year}` : ""}
@@ -253,6 +259,9 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
               </>
             ) : null}
           </p>
+          {work.work.reading_guide && (
+            <ReadingGuide work={{ id: work.id, title: work.title, authors: work.work.authors, reading_guide: work.work.reading_guide }} />
+          )}
           {canSpeed && !speed && (
             <button ref={speedBtn} className="proj-focus-speed" onClick={() => setSpeed(true)} title="Read the abstract one word at a time (s)">
               Speed read

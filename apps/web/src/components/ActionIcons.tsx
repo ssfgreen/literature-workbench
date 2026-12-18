@@ -67,3 +67,22 @@ export const PlusIcon: React.FC<IconProps> = ({ size = 13 }) => (
     <path d="M8 3v10M3 8h10" />
   </svg>
 );
+
+/** A closed book: marks a book or a chapter in one. */
+export const BookIcon: React.FC<IconProps> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 2.5h8.5a1 1 0 0 1 1 1v10H4.2A1.2 1.2 0 0 1 3 12.3V2.5z" />
+    <path d="M3 12.3a1.2 1.2 0 0 1 1.2-1.2h8.3" />
+    <path d="M5.5 5h4.5" />
+  </svg>
+);
+
+/** An award rosette: a rosette with two ribbon tails. `fill` is the rosette's colour. */
+export const RosetteIcon: React.FC<IconProps & { fill?: string }> = ({ size = 14, fill = "#d4a017" }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M5.2 9.6 3.6 15l2.3-1.1L7.3 16l1-5.4z" fill={fill} opacity="0.85" />
+    <path d="M10.8 9.6 12.4 15l-2.3-1.1L8.7 16l-1-5.4z" fill={fill} opacity="0.85" />
+    <circle cx="8" cy="6" r="5.2" fill={fill} />
+    <circle cx="8" cy="6" r="3.3" fill="none" stroke="#fff" strokeWidth="1" opacity="0.9" />
+  </svg>
+);

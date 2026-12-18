@@ -1,10 +1,10 @@
 import { classifyPaperVerification, type PrismaVerificationStatus } from "@lit-workbench/core/pipeline";
-import type { ReadDepth, ReadingTier } from "@lit-workbench/core/schema";
+import type { Award, ReadDepth, ReadingGuide, ReadingTier } from "@lit-workbench/core/schema";
 import type { RelevancePart, RelevanceScore } from "@lit-workbench/core/relevance";
 import { buildLibraryDiscoveryUrl } from "./utils/viewerConfig.ts";
 
 export type Discipline = "HCI" | "NLP" | "CogPsy" | "AIEd" | "Education" | "Philosophy" | "Multi" | "Other";
-export type { ReadDepth, ReadingTier };
+export type { Award, ReadDepth, ReadingGuide, ReadingTier };
 export type EdgeType =
   | "cites"
   | "extends"
@@ -266,6 +266,10 @@ export interface PaperNode {
   candidate?: CandidateInfo;
   /** Haiku agent screening score of a library work (stage 3+). Candidates carry theirs on `candidate`. */
   agent_screen?: AgentScreen | null;
+  /** Venue awards (best paper, honourable mention, outstanding paper). */
+  awards?: Award[];
+  /** For a book or chapter: the chapters to get and the papers that can stand in for it. */
+  reading_guide?: ReadingGuide;
 }
 
 export type WorkKind =

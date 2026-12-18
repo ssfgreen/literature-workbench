@@ -271,6 +271,61 @@ export interface ScreeningDecision {
   agent_screen?: AgentScreen;
 }
 
+/**
+ * An award a work received at its venue (best paper, honourable mention, outstanding paper). `tier`
+ * "top" is the venue's highest paper award, "mention" a runner-up or honourable mention.
+ */
+export interface Award {
+  name: string;
+  tier: "top" | "mention";
+  venue: string;
+  year?: number;
+  /** Where the award was read from. */
+  source?: string;
+}
+
+/** One part of a book worth getting on its own, through the library or the chapter's DOI. */
+export interface GuideChapter {
+  /** "Ch. 4", "Introduction", "pp. 1-32". */
+  label: string;
+  title: string;
+  pages?: string;
+  /** The chapter's own DOI, when the publisher gives it one (most university presses do). */
+  doi?: string;
+  /** What this chapter gives the thesis, in a sentence. */
+  why: string;
+  /** "core" chapters are the minimum read; "optional" ones only if there is time. */
+  priority?: "core" | "optional";
+}
+
+/** A paper that stands in for a book: a summary of the same argument by the author or a close reading of it. */
+export interface GuideProxy {
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue?: string;
+  doi?: string;
+  url?: string;
+  why: string;
+  /** The library work, when the proxy is already in the catalogue. */
+  item_id?: string;
+}
+
+/**
+ * How to read a book (or an edited volume's chapter) without reading all of it: the chapters to get,
+ * and papers that can stand in for it. An agent draft until the owner edits it.
+ */
+export interface ReadingGuide {
+  /** One line: what to read and why, e.g. "Read ch. 4 and 6, or Collins 2007 as a proxy". */
+  summary: string;
+  chapters?: GuideChapter[];
+  proxies?: GuideProxy[];
+  provenance: Provenance;
+  /** Where the table of contents came from (for example "Crossref chapter records"). */
+  toc_source?: string;
+  updated_at: string;
+}
+
 export interface Paper {
   id: string;
   work_type: WorkType;
@@ -323,6 +378,10 @@ export interface Paper {
   enriched_at?: string;
   /** Draft scores from a language model run, as on screening records (AgentScreen). Never a decision. */
   agent_screen?: AgentScreen;
+  /** Venue awards: best paper, honourable mention, outstanding paper. */
+  awards?: Award[];
+  /** For a book or chapter: which chapters to get and which papers can stand in for it. */
+  reading_guide?: ReadingGuide;
   created_at: string;
   updated_at: string;
 }
