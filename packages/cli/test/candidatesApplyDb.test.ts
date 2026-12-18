@@ -501,10 +501,12 @@ test("Z-zotero-library candidate include updates search_runs, syncs search_run_h
   assert.equal(res.marked_applied, 1);
   const zPaperId = res.included[0];
 
-  const paperWriteIdx = entitySql.findIndex((s) => s.startsWith("INSERT INTO papers "));
-  const hitsWriteIdx = entitySql.findIndex((s) => s.startsWith("INSERT INTO search_run_hits "));
-  const scrWriteIdx = entitySql.findIndex((s) => s.startsWith("INSERT INTO screening_log "));
-  const runWriteIdx = entitySql.findIndex((s) => s.startsWith("INSERT INTO search_runs "));
+  // Rows that existed are updated (conditionally on what was read), new ones inserted.
+  const writeOf = (table: string) => (s: string) => s.startsWith(`INSERT INTO ${table} `) || s.startsWith(`UPDATE ${table} `);
+  const paperWriteIdx = entitySql.findIndex(writeOf("papers"));
+  const hitsWriteIdx = entitySql.findIndex(writeOf("search_run_hits"));
+  const scrWriteIdx = entitySql.findIndex(writeOf("screening_log"));
+  const runWriteIdx = entitySql.findIndex(writeOf("search_runs"));
   assert.ok(paperWriteIdx >= 0 && hitsWriteIdx > paperWriteIdx && scrWriteIdx > hitsWriteIdx && runWriteIdx > scrWriteIdx, entitySql.join(" | "));
 
   const runRows = queryAll("SELECT data FROM search_runs WHERE id = ?", ZOTERO_SCREENING_RUN_ID);
@@ -524,4 +526,72 @@ test("Z-zotero-library candidate include updates search_runs, syncs search_run_h
   assert.equal(hitRows[1].screening_id, "scr-zotero-Z2");
   assert.equal(hitRows[1].status, "candidate");
   assertForeignKeysOk();
+});
+
+test("a row the site changes during the run is not overwritten, and nothing is marked applied", async () => {
+  const race = makeCandidate("cand-race", "Racing Candidate Paper", "10.1145/100000");
+  await db.execute(
+    `INSERT INTO screening_log (id, paper_id, run_id, stage, decision, decided_by, date, title, doi, has_abstract, data)
+     VALUES (?, NULL, ?, ?, 'maybe', 'agent_draft', ?, ?, ?, 1, ?)`,
+    [race.id, race.run_id, race.stage, race.date, race.title, race.doi, JSON.stringify(race)]
+  );
+  await db.execute(
+    "INSERT INTO screening_decisions (id, decision, note, decided_at, applied_at) VALUES ('cand-race', 'include', 'dup of existing', '2026-12-10T19:00:00.000Z', NULL)"
+  );
+
+  // The site links the paper to Zotero after the command has read it, before it writes.
+  const originalWrite = db.writeChunked.bind(db);
+  let interfered = false;
+  db.writeChunked = async (stmts, onProgress) => {
+    if (!interfered) {
+      interfered = true;
+      await db.execute(
+        "UPDATE papers SET zotero_item_key = 'SITEKEY', data = json_set(data, '$.zotero_item_key', 'SITEKEY') WHERE id = 'existing2023'"
+      );
+    }
+    return originalWrite(stmts, onProgress);
+  };
+  try {
+    await assert.rejects(applyCandidateDecisionsDb(db), /changed in the database[\s\S]*papers existing2023/);
+  } finally {
+    db.writeChunked = originalWrite;
+  }
+  const row = queryAll("SELECT zotero_item_key, data FROM papers WHERE id = 'existing2023'")[0];
+  assert.equal(row.zotero_item_key, "SITEKEY");
+  assert.equal(JSON.parse(String(row.data)).zotero_item_key, "SITEKEY");
+  assert.equal(queryAll("SELECT decision FROM screening_log WHERE id = 'cand-race'")[0].decision, "maybe");
+  assert.equal(queryAll("SELECT applied_at FROM screening_decisions WHERE id = 'cand-race'")[0].applied_at, null);
+
+  // A re-run applies the decision to what the database holds now, keeping the site's change.
+  const res = await applyCandidateDecisionsDb(db);
+  assert.deepEqual(res.included, ["existing2023"]);
+  assert.equal(res.marked_applied, 1);
+  assert.equal(JSON.parse(String(queryAll("SELECT data FROM papers WHERE id = 'existing2023'")[0].data)).zotero_item_key, "SITEKEY");
+  assertForeignKeysOk();
+});
+
+test("reading-list rows under an included candidate's id move even when no decision is open, and a failed move is retried", async () => {
+  assert.equal(queryAll("SELECT count(*) AS n FROM screening_decisions WHERE applied_at IS NULL")[0].n, 0);
+  const incPaperId = String(queryAll("SELECT paper_id FROM screening_log WHERE id = 'cand-inc'")[0].paper_id);
+  await db.execute("DELETE FROM reading_list WHERE item_id = ?", [incPaperId]);
+  await db.execute(
+    "INSERT INTO reading_list (item_id, added_at, position, status, note, projects) VALUES ('cand-inc', '2026-12-11T00:00:00.000Z', 9, 'to_read', NULL, '[]')"
+  );
+
+  const originalTx = db.transaction.bind(db);
+  db.transaction = async () => {
+    throw new Error("network hiccup");
+  };
+  let failed;
+  try {
+    failed = await applyCandidateDecisionsDb(db);
+  } finally {
+    db.transaction = originalTx;
+  }
+  assert.deepEqual(failed.reading_list_renamed, { error: "network hiccup" });
+  assert.equal(queryAll("SELECT count(*) AS n FROM reading_list WHERE item_id = 'cand-inc'")[0].n, 1);
+
+  const retried = await applyCandidateDecisionsDb(db);
+  assert.deepEqual(retried.reading_list_renamed, [{ from: "cand-inc", to: incPaperId, merged: false }]);
+  assert.equal(queryAll("SELECT count(*) AS n FROM reading_list WHERE item_id = 'cand-inc'")[0].n, 0);
 });

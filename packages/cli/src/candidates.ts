@@ -20,9 +20,10 @@ import { preScreenCandidate } from "./prisma.ts";
 import { hasUsableAbstract, isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
 import { ZOTERO_SCREENING_RUN_ID, buildZoteroScreeningRunAndHits, writeZoteroScreeningRun } from "./zoteroScreening.ts";
 import { RELEVANCE_WEIGHTS, scoreRelevance, tierFromScore, type RelevancePart, type RelevanceScore } from "./relevance.ts";
-import type { DbClient, SqlValue, Statement } from "./db.ts";
+import type { DbClient, Statement } from "./db.ts";
 import { backfillUnifiedWorks } from "./migrations.ts";
 import { renameReadingListItems } from "./readingList.ts";
+import { describeGuardedWrite, writeGuarded, type GuardedWrite } from "./guardedWrite.ts";
 import type {
   Discipline,
   Edge,
@@ -677,131 +678,85 @@ const dbStr = (v: unknown): string | null => (typeof v === "string" && v !== "" 
 const dbInt = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : null);
 const dbHasAbstract = (v: unknown): number => (typeof v === "string" && hasUsableAbstract(v) ? 1 : 0);
 
-function paperUpsertStatement(p: Paper, fallbackNow: string): Statement {
+function paperWrite(p: Paper, fallbackNow: string, prior: string | null): GuardedWrite {
   return {
-    sql: `
-      INSERT INTO papers (
-        id, title, year, venue, doi, arxiv_id, work_type, discipline,
-        reading_tier, read_depth, zotero_status, zotero_item_key, zotero_pdf_key,
-        markdown_path, citation_count, has_abstract, data, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        title = excluded.title,
-        year = excluded.year,
-        venue = excluded.venue,
-        doi = excluded.doi,
-        arxiv_id = excluded.arxiv_id,
-        work_type = excluded.work_type,
-        discipline = excluded.discipline,
-        reading_tier = excluded.reading_tier,
-        read_depth = excluded.read_depth,
-        zotero_status = excluded.zotero_status,
-        zotero_item_key = excluded.zotero_item_key,
-        zotero_pdf_key = excluded.zotero_pdf_key,
-        markdown_path = excluded.markdown_path,
-        citation_count = excluded.citation_count,
-        has_abstract = excluded.has_abstract,
-        data = excluded.data,
-        updated_at = excluded.updated_at
-    `,
-    args: [
-      p.id,
-      typeof p.title === "string" ? p.title : "",
-      dbInt(p.year),
-      dbStr(p.venue),
-      dbStr(p.doi),
-      dbStr(p.arxiv_id),
-      dbStr(p.work_type),
-      dbStr(p.discipline),
-      dbStr(p.reading_tier),
-      dbStr(p.read_depth),
-      dbStr(p.zotero_status),
-      dbStr(p.zotero_item_key),
-      dbStr(p.zotero_pdf_key),
-      dbStr(p.markdown_path),
-      dbInt(p.citation_count),
-      dbHasAbstract(p.abstract),
-      JSON.stringify(p),
-      dbStr(p.updated_at) ?? fallbackNow,
+    table: "papers",
+    key: [["id", p.id]],
+    cols: [
+      ["title", typeof p.title === "string" ? p.title : ""],
+      ["year", dbInt(p.year)],
+      ["venue", dbStr(p.venue)],
+      ["doi", dbStr(p.doi)],
+      ["arxiv_id", dbStr(p.arxiv_id)],
+      ["work_type", dbStr(p.work_type)],
+      ["discipline", dbStr(p.discipline)],
+      ["reading_tier", dbStr(p.reading_tier)],
+      ["read_depth", dbStr(p.read_depth)],
+      ["zotero_status", dbStr(p.zotero_status)],
+      ["zotero_item_key", dbStr(p.zotero_item_key)],
+      ["zotero_pdf_key", dbStr(p.zotero_pdf_key)],
+      ["markdown_path", dbStr(p.markdown_path)],
+      ["citation_count", dbInt(p.citation_count)],
+      ["has_abstract", dbHasAbstract(p.abstract)],
+      ["updated_at", dbStr(p.updated_at) ?? fallbackNow],
     ],
+    data: JSON.stringify(p),
+    prior,
   };
 }
 
-function screeningUpsertStatement(s: ScreeningDecision): Statement {
+function screeningWrite(s: ScreeningDecision, prior: string | null): GuardedWrite {
   return {
-    sql: `
-      INSERT INTO screening_log (
-        id, paper_id, run_id, stage, decision, reason, decided_by, date, title, doi, has_abstract, data
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        paper_id = excluded.paper_id,
-        run_id = excluded.run_id,
-        stage = excluded.stage,
-        decision = excluded.decision,
-        reason = excluded.reason,
-        decided_by = excluded.decided_by,
-        date = excluded.date,
-        title = excluded.title,
-        doi = excluded.doi,
-        has_abstract = excluded.has_abstract,
-        data = excluded.data
-    `,
-    args: [
-      s.id,
-      dbStr(s.paper_id),
-      dbStr(s.run_id),
-      dbStr(s.stage),
-      dbStr(s.decision),
-      dbStr(s.reason),
-      dbStr(s.decided_by),
-      dbStr(s.date),
-      dbStr(s.title),
-      dbStr(s.doi),
-      dbHasAbstract(s.abstract),
-      JSON.stringify(s),
+    table: "screening_log",
+    key: [["id", s.id]],
+    cols: [
+      ["paper_id", dbStr(s.paper_id)],
+      ["run_id", dbStr(s.run_id)],
+      ["stage", dbStr(s.stage)],
+      ["decision", dbStr(s.decision)],
+      ["reason", dbStr(s.reason)],
+      ["decided_by", dbStr(s.decided_by)],
+      ["date", dbStr(s.date)],
+      ["title", dbStr(s.title)],
+      ["doi", dbStr(s.doi)],
+      ["has_abstract", dbHasAbstract(s.abstract)],
     ],
+    data: JSON.stringify(s),
+    prior,
   };
 }
 
-function searchRunHitUpsertStatement(runId: string, rank: number, h: SearchRunHit): Statement {
+function searchRunHitWrite(runId: string, rank: number, h: SearchRunHit, prior: string | null): GuardedWrite {
   return {
-    sql: `
-      INSERT INTO search_run_hits (
-        run_id, rank, status, paper_id, screening_id, title, data
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(run_id, rank) DO UPDATE SET
-        status = excluded.status,
-        paper_id = excluded.paper_id,
-        screening_id = excluded.screening_id,
-        title = excluded.title,
-        data = excluded.data
-    `,
-    args: [
-      runId,
-      rank,
-      dbStr(h.status),
-      dbStr(h.paper_id),
-      dbStr(h.screening_id),
-      dbStr(h.title),
-      JSON.stringify(h),
+    table: "search_run_hits",
+    key: [
+      ["run_id", runId],
+      ["rank", rank],
     ],
+    cols: [
+      ["status", dbStr(h.status)],
+      ["paper_id", dbStr(h.paper_id)],
+      ["screening_id", dbStr(h.screening_id)],
+      ["title", dbStr(h.title)],
+    ],
+    data: JSON.stringify(h),
+    prior,
   };
 }
 
-function searchRunUpsertStatement(r: SearchRun): Statement {
+function searchRunWrite(r: SearchRun, prior: string | null): GuardedWrite {
   return {
-    sql: `
-      INSERT INTO search_runs (id, date, channel, lens_id, source, query, data)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET
-        date = excluded.date,
-        channel = excluded.channel,
-        lens_id = excluded.lens_id,
-        source = excluded.source,
-        query = excluded.query,
-        data = excluded.data
-    `,
-    args: [r.id, dbStr(r.date), dbStr(r.channel), dbStr(r.lens_id), dbStr(r.source), dbStr(r.query), JSON.stringify(r)],
+    table: "search_runs",
+    key: [["id", r.id]],
+    cols: [
+      ["date", dbStr(r.date)],
+      ["channel", dbStr(r.channel)],
+      ["lens_id", dbStr(r.lens_id)],
+      ["source", dbStr(r.source)],
+      ["query", dbStr(r.query)],
+    ],
+    data: JSON.stringify(r),
+    prior,
   };
 }
 
@@ -824,7 +779,33 @@ export interface ApplyCandidateDecisionsDbResult {
   excluded: number;
   skipped: Array<{ id: string; why: string }>;
   marked_applied: number;
-  reading_list_renamed: Array<{ from: string; to: string; merged: boolean }>;
+  /** Rows moved from a candidate's id to its catalogue id, or the error that stopped the move (retried next run). */
+  reading_list_renamed: Array<{ from: string; to: string; merged: boolean }> | { error: string };
+  /** Screening records that changed in the database during the run: left unapplied for the next run. */
+  not_written?: string[];
+}
+
+/**
+ * Move reading-list rows saved under a candidate's id to the id its included record got. Runs on every
+ * apply, including one with nothing open, so a row a failed run left behind (or one the site added
+ * under a candidate id after it was included) moves on the next run. Safe to repeat; a failure is
+ * reported rather than thrown, as `lit db mark-applied` did.
+ */
+async function renameIncludedReadingListItems(
+  db: DbClient,
+  dryRun: boolean
+): Promise<Array<{ from: string; to: string; merged: boolean }> | { error: string }> {
+  try {
+    const res = await db.execute(
+      "SELECT id, paper_id FROM screening_log WHERE decision = 'include' AND paper_id IS NOT NULL AND paper_id != ''"
+    );
+    const renames = new Map(res.rows.map((r) => [String(r[0]), String(r[1])]));
+    return await renameReadingListItems(db, renames, { dryRun });
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`Warning: moving reading-list rows to their catalogue ids failed (${error}); the next run retries it.\n`);
+    return { error };
+  }
 }
 
 export async function applyCandidateDecisionsDb(
@@ -844,7 +825,7 @@ export async function applyCandidateDecisionsDb(
       excluded: 0,
       skipped: [],
       marked_applied: 0,
-      reading_list_renamed: [],
+      reading_list_renamed: await renameIncludedReadingListItems(db, dryRun),
     };
   }
 
@@ -870,22 +851,38 @@ export async function applyCandidateDecisionsDb(
     db.execute("SELECT data FROM documents WHERE key = 'lenses'"),
   ]);
 
-  const papers: Paper[] = paperRows.map((r) => JSON.parse(String(r.data)) as Paper);
-  const screening: ScreeningDecision[] = screeningRows.map((r) => JSON.parse(String(r.data)) as ScreeningDecision);
+  // The raw `data` of every row read: each write below applies only while the row still holds it.
+  const paperRaw = new Map<string, string>();
+  const papers: Paper[] = paperRows.map((r) => {
+    const p = JSON.parse(String(r.data)) as Paper;
+    paperRaw.set(p.id, String(r.data));
+    return p;
+  });
+  const screeningRaw = new Map<string, string>();
+  const screening: ScreeningDecision[] = screeningRows.map((r) => {
+    const s = JSON.parse(String(r.data)) as ScreeningDecision;
+    screeningRaw.set(s.id, String(r.data));
+    return s;
+  });
+  const runRaw = new Map<string, string>();
   const runs = new Map<string, SearchRun>(
     runRows.map((r) => {
       const run = JSON.parse(String(r.data)) as SearchRun;
+      runRaw.set(run.id, String(r.data));
       return [run.id, run];
     })
   );
 
   const hitsGrouped = new Map<string, Array<{ rank: number; hit: SearchRunHit }>>();
   const hitKeyByObj = new WeakMap<SearchRunHit, { runId: string; rank: number }>();
+  const hitRaw = new Map<string, string>();
+  const hitKey = (runId: string, rank: number) => `${runId}\0${rank}`;
   for (const r of hitRows) {
     const runId = String(r.run_id);
     const rank = Number(r.rank);
     const hit = JSON.parse(String(r.data)) as SearchRunHit;
     hitKeyByObj.set(hit, { runId, rank });
+    hitRaw.set(hitKey(runId, rank), String(r.data));
     let list = hitsGrouped.get(runId);
     if (!list) {
       list = [];
@@ -945,7 +942,8 @@ export async function applyCandidateDecisionsDb(
   const filteredSkipped = result.skipped.filter((s) => !s.why.startsWith("already decided"));
 
   let markedApplied = 0;
-  let readingListRenamed: Array<{ from: string; to: string; merged: boolean }> = [];
+  let readingListRenamed: ApplyCandidateDecisionsDbResult["reading_list_renamed"] = [];
+  let notWritten: string[] = [];
 
   if (!dryRun) {
     const now = new Date().toISOString();
@@ -965,28 +963,51 @@ export async function applyCandidateDecisionsDb(
           },
         ]
       : [];
-    const zoteroHitUpsertStmts: Statement[] = zoteroBuilt
-      ? zoteroBuilt.hits.map((h) => searchRunHitUpsertStatement(ZOTERO_SCREENING_RUN_ID, h.rank, h))
+    const zoteroHitWrites: GuardedWrite[] = zoteroBuilt
+      ? zoteroBuilt.hits.map((h) =>
+          searchRunHitWrite(ZOTERO_SCREENING_RUN_ID, h.rank, h, hitRaw.get(hitKey(ZOTERO_SCREENING_RUN_ID, h.rank)) ?? null)
+        )
       : [];
     const nonZoteroChangedHits = zoteroBuilt
       ? result.changedHits.filter((h) => (hitKeyByObj.get(h.hit)?.runId ?? h.runId) !== ZOTERO_SCREENING_RUN_ID)
       : result.changedHits;
 
-    const writeStmts: Statement[] = [
-      ...result.changedPapers.map((p) => paperUpsertStatement(p, now)),
-      ...nonZoteroChangedHits.map((h) => {
-        const key = hitKeyByObj.get(h.hit);
-        const rank = key?.rank ?? h.hit.rank ?? h.index + 1;
-        return searchRunHitUpsertStatement(key?.runId ?? h.runId, rank, h.hit);
-      }),
-      ...zoteroHitDeleteStmts,
-      ...zoteroHitUpsertStmts,
-      ...result.addedEdges.map((e) => edgeInsertStatement(e)),
-      ...result.changedScreening.map((s) => screeningUpsertStatement(s)),
-      ...(zoteroBuilt ? [searchRunUpsertStatement(zoteroBuilt.run)] : []),
-    ];
-    if (writeStmts.length > 0) {
-      await db.writeChunked(writeStmts);
+    // First the papers, hits and edges the decisions change. If any of those rows changed in the
+    // database since it was read, stop before the screening records and the marks: the decisions stay
+    // open, and a re-run applies them to what the database holds now (it finds papers it made).
+    const raced = await writeGuarded(
+      db,
+      [
+        ...result.changedPapers.map((p) => paperWrite(p, now, paperRaw.get(p.id) ?? null)),
+        ...nonZoteroChangedHits.map((h) => {
+          const key = hitKeyByObj.get(h.hit);
+          const runId = key?.runId ?? h.runId;
+          const rank = key?.rank ?? h.hit.rank ?? h.index + 1;
+          return searchRunHitWrite(runId, rank, h.hit, hitRaw.get(hitKey(runId, rank)) ?? null);
+        }),
+        ...zoteroHitWrites,
+      ],
+      [...zoteroHitDeleteStmts, ...result.addedEdges.map((e) => edgeInsertStatement(e))]
+    );
+    if (raced.length > 0) {
+      throw new Error(
+        `These rows changed in the database while the decisions were being applied, so they were not overwritten: ${raced
+          .map(describeGuardedWrite)
+          .join(", ")}. No decision was marked applied. Run \`lit candidates apply --db\` again.`
+      );
+    }
+
+    // Then the screening records, which say a decision has been applied, and the Zotero run derived
+    // from them. A record that changed meanwhile is not written, so its decision is not marked below.
+    const racedScreening = await writeGuarded(db, [
+      ...result.changedScreening.map((sc) => screeningWrite(sc, screeningRaw.get(sc.id) ?? null)),
+      ...(zoteroBuilt ? [searchRunWrite(zoteroBuilt.run, runRaw.get(zoteroBuilt.run.id) ?? null)] : []),
+    ]);
+    notWritten = racedScreening.map(describeGuardedWrite);
+    if (notWritten.length > 0) {
+      process.stderr.write(
+        `Warning: these rows changed in the database during the run and were not overwritten: ${notWritten.join(", ")}. Their decisions stay open for the next run.\n`
+      );
     }
 
     const worksPaperIds = new Set(result.changedPapers.map((p) => p.id));
@@ -1014,13 +1035,9 @@ export async function applyCandidateDecisionsDb(
     }));
     const markResults = await db.writeChunked(markStmts);
     markedApplied = markResults.reduce((n, r) => n + (r.affected > 0 ? 1 : 0), 0);
-
-    const renames = new Map<string, string>();
-    for (const s of screening) {
-      if (s.decision === "include" && s.paper_id) renames.set(s.id, s.paper_id);
-    }
-    readingListRenamed = await renameReadingListItems(db, renames);
   }
+  // Also in a dry run, which then reports the moves it would make.
+  readingListRenamed = await renameIncludedReadingListItems(db, dryRun);
 
   return {
     database: true,
@@ -1031,5 +1048,6 @@ export async function applyCandidateDecisionsDb(
     skipped: filteredSkipped,
     marked_applied: markedApplied,
     reading_list_renamed: readingListRenamed,
+    ...(notWritten.length > 0 ? { not_written: notWritten } : {}),
   };
 }
