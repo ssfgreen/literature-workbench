@@ -919,6 +919,9 @@ const MarkEditor: React.FC<{
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
+        // Esc closes only the editor: by the time a window listener (focus mode's, say) sees the key,
+        // the editor is gone and Esc would be taken as leaving.
+        e.stopPropagation();
         save();
         onClose();
       }}

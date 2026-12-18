@@ -6,6 +6,7 @@
 // mixed with the owner's highlights here or anywhere else.
 //
 //   GET                  -> { ok, configured, migrated, papers: [{ paper_id, chars, pages, kept, coverage, model, created_at }] }
+//                           (kept and the rest are null when the paper has no set for its current text)
 //   GET ?paper_id=<id>   -> { ok, paper_id, text: { format_version, sha256, chars, pages, body },
 //                             highlights: { provenance, model, prompt_version, created_at, coverage, stale, items } | null }
 //
@@ -68,7 +69,8 @@ export function createFocusReadingHandler(deps = { dbConfigured, query }) {
       throw err;
     }
     const papers = rows.map((r) => {
-      const hasSet = r.kept !== null && r.kept !== undefined;
+      // A set made for another version of the text shows nothing in the reader, so it is not listed.
+      const hasSet = r.kept !== null && r.kept !== undefined && String(r.text_sha256) === String(r.sha256);
       return {
         paper_id: String(r.paper_id),
         chars: Number(r.chars),

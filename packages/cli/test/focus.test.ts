@@ -208,6 +208,19 @@ test("push skips unchanged rows, re-anchors after the Markdown changes, and --te
   const rows = (await db.execute(`SELECT start, "end", quote FROM agent_highlights WHERE paper_id = 'gadgets2024'`)).rows;
   for (const [s0, e0, q] of rows) assert.equal(text.slice(Number(s0), Number(e0)), q);
 
+  // A verified hand edit (another colour, another reason) changes no set-level field and is still pushed.
+  const recoloured = JSON.parse(fs.readFileSync(path.join(dir, "library/focus/gadgets2024.json"), "utf8"));
+  recoloured.passages[0].colour = recoloured.passages[0].colour === "blue" ? "orange" : "blue";
+  recoloured.passages[0].why = "Edited by hand.";
+  fs.writeFileSync(path.join(dir, "library/focus/gadgets2024.json"), JSON.stringify(recoloured));
+  const repushed = await focus.focusPush(["gadgets2024"]);
+  assert.equal(repushed.reanchored.length, 0);
+  assert.equal(repushed.sets_written, 1);
+  const [[colour, why]] = (await db.execute("SELECT colour, why FROM agent_highlights WHERE paper_id = 'gadgets2024' AND seq = ?", [recoloured.passages[0].seq])).rows;
+  assert.equal(colour, recoloured.passages[0].colour);
+  assert.equal(why, "Edited by hand.");
+  assert.equal((await focus.focusPush(["gadgets2024"])).sets_unchanged, 1);
+
   // A second paper with Markdown and no focus file.
   fs.writeFileSync(path.join(dir, "_markdown/plain.md"), "<!-- page 1 -->\n\nJust some invented text for a plain paper.\n");
   writePapers(dir, [paper("gadgets2024", { markdown_path: "_markdown/gadgets.md" }), paper("nomd2024"), paper("plain2024", { markdown_path: "_markdown/plain.md" })]);

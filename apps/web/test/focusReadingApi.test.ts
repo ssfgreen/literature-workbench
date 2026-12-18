@@ -103,12 +103,15 @@ test("one paper: text and highlights, bad rows left out, 404 without text, 304 o
   });
 });
 
-test("a stale set gives no items", async () => {
+test("a stale set gives no items, and the index lists no set for it", async () => {
   await withDb(async (client, call) => {
     await seed(client, { setSha: "older-text" });
     const a = await call("GET", { paper_id: "p1" });
     assert.equal(a.body?.highlights.stale, true);
     assert.deepEqual(a.body?.highlights.items, []);
+    // The index does not offer it as a paper with highlights either.
+    const index = await call("GET");
+    assert.equal(index.body?.papers.find((p: any) => p.paper_id === "p1").kept, null);
   });
 });
 

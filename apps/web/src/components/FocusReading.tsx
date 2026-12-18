@@ -315,15 +315,30 @@ interface ReaderProps {
 /** The text of a heading line without Markdown marks or a section number, for matching "Abstract". */
 const headingWords = (line: string) => line.replace(/[#*_`]/g, "").replace(/^\s*\d+(\.\d+)*\.?\s*/, "").trim();
 
+/** Letters an abstract section left out of the text may hold: more than this is the paper going on. */
+const ABSTRACT_MAX_CHARS = 3000;
+/** A paragraph that is one short bold line ("**1 Introduction**"): a section title the converter did not mark with #. */
+const BOLD_TITLE = /^\s*\*\*[^*\n]{1,120}\*\*\s*$/;
+
 /**
  * With the abstract shown above the text, leave out the text's own Abstract section (from a heading
- * that reads "Abstract" to the next heading) so it is not read twice. Page markers in it are kept.
+ * that reads "Abstract" to the next heading, or a bold title line, and never more than an abstract's
+ * length) so it is not read twice. Page markers in it are kept.
  */
 export function withoutAbstract(blocks: Block[], body: string): Block[] {
   const from = blocks.findIndex((b) => b.kind === "heading" && /^abstract\b/i.test(headingWords(body.slice(b.start, b.end))));
   if (from < 0) return blocks;
   let to = from + 1;
-  while (to < blocks.length && blocks[to].kind !== "heading") to++;
+  let chars = 0;
+  for (; to < blocks.length; to++) {
+    const b = blocks[to];
+    if (b.kind === "heading") break;
+    if (b.kind === "page") continue;
+    if (b.kind === "paragraph" && BOLD_TITLE.test(body.slice(b.start, b.end))) break;
+    chars += b.end - b.start;
+    // The first block always goes (it is the abstract); later ones only while the section is abstract sized.
+    if (chars > ABSTRACT_MAX_CHARS && to > from + 1) break;
+  }
   return [...blocks.slice(0, from), ...blocks.slice(from + 1, to).filter((b) => b.kind === "page"), ...blocks.slice(to)];
 }
 
@@ -336,7 +351,18 @@ function Reader({ text, set, keysPaused, abstract }: ReaderProps) {
       return next;
     });
   }, []);
-  const items = useMemo(() => (set && !set.stale ? set.items : []), [set]);
+  const hasAbstract = !!abstract;
+  const blocks = useMemo(() => {
+    const all = parseReaderBlocksCached(text.sha256, text.body);
+    return hasAbstract ? withoutAbstract(all, text.body) : all;
+  }, [text.sha256, text.body, hasAbstract]);
+  // Only the passages the text draws: not those in a left-out abstract section, a figure or a code
+  // block, which have no mark to step to or count.
+  const items = useMemo(() => {
+    const all = set && !set.stale ? set.items : [];
+    const drawn = blocks.filter((b) => b.kind !== "page" && b.kind !== "figure" && b.kind !== "code");
+    return all.filter((h) => drawn.some((b) => b.start < h.end && b.end > h.start));
+  }, [set, blocks]);
   const has = items.length > 0;
   const hidden = useMemo(() => new Set<FocusColour>(prefs.hidden), [prefs.hidden]);
   const visible = useMemo(() => items.filter((h) => !hidden.has(h.colour)), [items, hidden]);
@@ -345,11 +371,6 @@ function Reader({ text, set, keysPaused, abstract }: ReaderProps) {
     for (const h of items) m.set(h.colour, (m.get(h.colour) ?? 0) + 1);
     return m;
   }, [items]);
-  const hasAbstract = !!abstract;
-  const blocks = useMemo(() => {
-    const all = parseReaderBlocksCached(text.sha256, text.body);
-    return hasAbstract ? withoutAbstract(all, text.body) : all;
-  }, [text.sha256, text.body, hasAbstract]);
   // Each block gets the visible highlights that touch it; a block with none keeps one shared empty
   // array, so changing the filter re-renders only the blocks it affects.
   const perBlock = useMemo(() => {

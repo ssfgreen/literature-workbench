@@ -251,7 +251,22 @@ async function storedSet(db: DbClient, paperId: string): Promise<Record<string, 
   );
   if (!r.rows.length) return null;
   const [text_sha256, created_at, kept, coverage, model, proposed, prompt_version] = r.rows[0];
-  return { text_sha256, created_at, kept, coverage, model, proposed, prompt_version };
+  const rows = await db.execute('SELECT seq, start, "end", colour, quote, why, page FROM agent_highlights WHERE paper_id = ? ORDER BY seq', [paperId]);
+  const passages = passagesKey(
+    rows.rows.map(([seq, start, end, colour, quote, why, page]) => ({ seq, start, end, colour, quote, why, page }))
+  );
+  return { text_sha256, created_at, kept, coverage, model, proposed, prompt_version, passages };
+}
+
+/** The passages as one string, to see whether a (hand-edited) file differs from the stored rows. */
+function passagesKey(passages: Array<Record<string, unknown>>): string {
+  const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  const s = (v: unknown) => (v === null || v === undefined ? null : String(v));
+  return JSON.stringify(
+    [...passages]
+      .map((p) => [n(p.seq), n(p.start), n(p.end), s(p.colour), s(p.quote), s(p.why), n(p.page)])
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+  );
 }
 
 const setDiffers = (stored: Record<string, unknown> | null, f: FocusFile) =>
@@ -262,7 +277,8 @@ const setDiffers = (stored: Record<string, unknown> | null, f: FocusFile) =>
   Number(stored.proposed) !== f.proposed ||
   Math.abs(Number(stored.coverage) - f.coverage) > 1e-9 ||
   (stored.model ?? null) !== f.model ||
-  (stored.prompt_version ?? null) !== f.prompt_version;
+  (stored.prompt_version ?? null) !== f.prompt_version ||
+  stored.passages !== passagesKey(f.passages as unknown as Array<Record<string, unknown>>);
 
 function byColour(passages: Array<{ colour: string }>): Record<FocusColour, number> {
   const out = Object.fromEntries(FOCUS_COLOURS.map((c) => [c, 0])) as Record<FocusColour, number>;
