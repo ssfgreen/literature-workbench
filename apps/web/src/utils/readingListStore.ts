@@ -16,6 +16,28 @@ export const READING_STATUS_LABELS: Record<ReadingStatus, string> = {
   done: "Done",
 };
 
+/**
+ * How deeply the owner means to read an entry: the plan. Not the paper's read_depth, which records what
+ * was read and follows Zotero.
+ */
+export type ReadingDepth = "full_read" | "structured_skim" | "abstract";
+
+export const READING_DEPTHS: readonly ReadingDepth[] = ["full_read", "structured_skim", "abstract"];
+
+export const READING_DEPTH_LABELS: Record<ReadingDepth, string> = {
+  full_read: "Full read",
+  structured_skim: "Structured skim",
+  abstract: "Abstract",
+};
+
+export const READING_DEPTH_HINTS: Record<ReadingDepth, string> = {
+  full_read: "Read the whole paper",
+  structured_skim: "Abstract, introduction, figures and the one section the note names",
+  abstract: "The abstract only: enough to cite it for one sentence",
+};
+
+const DEPTHS = new Set<string>(READING_DEPTHS);
+
 /** Common starter project tags offered in tag pickers alongside tags already used on the list. */
 export const DEFAULT_PROJECT_TAGS = ["reading", "core"] as const;
 
@@ -27,6 +49,8 @@ export interface ReadingListItem {
   position: number;
   status: ReadingStatus;
   note?: string;
+  /** How deeply to read it; unset when not decided. */
+  depth?: ReadingDepth;
   /** Project tags such as "reading" or "core". */
   projects: string[];
 }
@@ -44,6 +68,7 @@ export type ReadingListOp =
   | { type: "remove"; id: string }
   | { type: "status"; id: string; status: ReadingStatus }
   | { type: "note"; id: string; note: string }
+  | { type: "depth"; id: string; depth: ReadingDepth | null }
   | { type: "projects"; id: string; projects: string[] }
   | { type: "move"; id: string; ref: string; side: "before" | "after" };
 
@@ -69,6 +94,8 @@ export interface ReadingList {
   remove: (id: string) => void;
   setStatus: (id: string, status: ReadingStatus) => void;
   setNote: (id: string, note: string) => void;
+  /** Set how deeply to read an entry; null clears it. */
+  setDepth: (id: string, depth: ReadingDepth | null) => void;
   setProjects: (id: string, projects: string[]) => void;
   /** Add a project tag to a paper (also adding the paper to the reading list if it isn't on it yet). */
   addProject: (id: string, project: string) => void;
@@ -131,6 +158,7 @@ function cleanItems(raw: unknown): ReadingListItem[] {
       position: Number(r.position) || 0,
       status: r.status as ReadingStatus,
       ...(typeof r.note === "string" && r.note ? { note: r.note } : {}),
+      ...(typeof r.depth === "string" && DEPTHS.has(r.depth) ? { depth: r.depth as ReadingDepth } : {}),
       projects: normalizeProjects(r.projects),
     });
   }
@@ -171,6 +199,7 @@ export function requestFor(items: ReadingListItem[], op: ReadingListOp): Record<
   if (op.type === "remove") return { remove: [op.id] };
   if (op.type === "status") return items[index].status === op.status ? null : { update: [{ item_id: op.id, status: op.status }] };
   if (op.type === "note") return (items[index].note ?? "") === op.note.trim() ? null : { update: [{ item_id: op.id, note: op.note.trim() }] };
+  if (op.type === "depth") return (items[index].depth ?? null) === op.depth ? null : { update: [{ item_id: op.id, depth: op.depth }] };
   if (op.type === "projects") {
     const cleaned = normalizeProjects(op.projects);
     return sameProjects(items[index].projects, cleaned) ? null : { update: [{ item_id: op.id, projects: cleaned }] };
@@ -226,6 +255,11 @@ export function applyRequest(items: ReadingListItem[], body: Record<string, unkn
     }
     if (u.projects !== undefined) {
       it.projects = normalizeProjects(u.projects);
+    }
+    const depth = (u as { depth?: ReadingDepth | null }).depth;
+    if (depth !== undefined) {
+      if (depth) it.depth = depth;
+      else delete it.depth;
     }
   }
   return next.sort(byPosition);
@@ -416,6 +450,7 @@ export function useReadingList(): ReadingList {
     remove: (id) => perform({ type: "remove", id }),
     setStatus: (id, status) => perform({ type: "status", id, status }),
     setNote: (id, note) => perform({ type: "note", id, note }),
+    setDepth: (id, depth) => perform({ type: "depth", id, depth }),
     setProjects: (id, projects) => perform({ type: "projects", id, projects }),
     addProject: (id, project) => {
       const cleaned = normalizeProjects([project]);
