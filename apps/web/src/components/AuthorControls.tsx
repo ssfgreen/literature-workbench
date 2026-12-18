@@ -1,6 +1,6 @@
 import React, { useId, useMemo, useState } from "react";
 import { normaliseName, type AuthorIndex } from "../utils/authorIdentity";
-import { LINKS_CHOICES, PAPERS_CHOICES, TOP_CHOICES, fmtCited, sizeValueOf, type AuthorCredit, type AuthorGraph, type AuthorSizeBy, type AuthorStat } from "../utils/authorGraph";
+import { CREDIT_CHOICES, LINKS_CHOICES, PAPERS_CHOICES, TOP_CHOICES, fmtCited, sizeValueOf, type AuthorCredit, type AuthorGraph, type AuthorSizeBy, type AuthorStat } from "../utils/authorGraph";
 import { sizeScale } from "./graph/authorSizes";
 import { linkStyle } from "./graph/authorDraw";
 
@@ -204,16 +204,18 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
           Credit
         </div>
         <div className="pill-group" role="group" aria-labelledby="ab-credit">
-          {(["full", "split"] as const).map((v) => (
+          {CREDIT_CHOICES.map((v) => (
             <button key={v} type="button" className={`pill ${p.credit === v ? "active" : ""}`} aria-pressed={p.credit === v} onClick={() => p.credit !== v && p.onCredit(v)}>
-              {v === "full" ? "Full to each author" : "Split among authors"}
+              {v === "full" ? "Full to each author" : v === "split" ? "Split among authors" : "Lead authors only"}
             </button>
           ))}
         </div>
         <div className="ab-caption">
           {p.credit === "split"
             ? "Each citation is shared out among the cited paper's authors, so a 50-author paper gives each of them 1/50"
-            : "Every author of a cited paper gets one full citation, so papers with long author lists count many times over"}
+            : p.credit === "lead"
+              ? "Each citation goes to the cited paper's first author, or to all its joint first authors where the paper marks equal contribution"
+              : "Every author of a cited paper gets one full citation, so papers with long author lists count many times over"}
         </div>
       </div>
       {!p.table && (
@@ -235,7 +237,7 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
         </div>
       </div>
       )}
-      {!p.table && <PillRow label="Show top" caption={`Ranked by citations from other authors in the works shown${p.credit === "split" ? ", split among co-authors" : ""}`} values={TOP_CHOICES} value={p.topN} onChange={p.onTopN} />}
+      {!p.table && <PillRow label="Show top" caption={`Ranked by citations from other authors in the works shown${p.credit === "split" ? ", split among co-authors" : p.credit === "lead" ? ", lead authors only" : ""}`} values={TOP_CHOICES} value={p.topN} onChange={p.onTopN} />}
       <PillRow
         label="Papers here, at least"
         caption="Hides people with a single paper here, who otherwise repeat their co-authors"
@@ -306,7 +308,8 @@ export const AuthorsBlock: React.FC<BlockProps> = (p) => {
           One citation is one paper citing another, both within the works shown. Every co-author is credited in full: if a paper by A and B cites
           a paper by C, both A and B cite C once. With split credit, each citation is shared out among the cited paper's authors for ranking,
           sizes and the table: if a paper cites a paper by C and D, C and D are each cited half a time. Links between authors still count whole
-          citations. Self citations, where an author is on both papers, are left out of links and sizes and listed
+          citations. With lead authors only, a citation goes to the cited paper's first author, or to each of its joint first authors when
+          the paper's title page marks them as equal contributors (read from the full text by <code>lit authors leads</code>). Self citations, where an author is on both papers, are left out of links and sizes and listed
           in the author panel.
         </p>
         <p>

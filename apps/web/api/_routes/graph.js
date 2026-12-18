@@ -370,6 +370,8 @@ export function buildGraphPayload(rows = {}, opts = {}) {
     return {
       ...p,
       authors: normalizeAuthors(p.authors),
+      // Joint first authors (lit authors leads), spelled like authors so the viewer can match them.
+      ...(Array.isArray(p.lead_authors) ? { lead_authors: normalizeAuthors(p.lead_authors) } : {}),
       local_in_degree: scored ? scored.cited_by_included : p.local_in_degree ?? 0,
       reading_tier: p.reading_tier === "excluded" ? "excluded" : scored ? tierFromScore(scored.relevance.score) : p.reading_tier,
       relevance: scored?.relevance ?? null,

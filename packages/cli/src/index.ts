@@ -48,6 +48,7 @@ import { applyCandidateDecisions, linkCandidates, listCandidates, readCandidateD
 import type { CandidateDecision } from "./candidates.ts";
 import { agentScreenStatus, importAgentScreens } from "./agentScreen.ts";
 import { checkGraph, syncGraph } from "./graphSync.ts";
+import { updateLeadAuthors } from "./leadAuthors.ts";
 import { loadAdmissionConfig, summariseAdmission } from "./admission.ts";
 import { hasUsableAbstract, isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
 import { runConfigPush, runDbCommand, runDbMarkApplied, runProjectsPush } from "./dbSync.ts";
@@ -181,6 +182,7 @@ Commands:
                                           the citation indexes hold no references for (theses, books, reports). By default
                                           reads every work with Markdown and no outgoing citation edge
   graph sync [--offline]                  Fetch citation edges for every catalogue work (OpenAlex + Markdown reference lists)
+  authors leads [--dry-run] [--paper <id>] [--verbose]  Find joint first authors from equal-contribution marks in the full texts
   graph check                             Report drift between the catalogue and graph.json (changes nothing)
   screening scores import|status          Agent screening scores (agent_draft) on screening records and catalogue works
   screening admission                     Which open candidates the admission rule shows in Screening (research/screening_admission.json)
@@ -1069,6 +1071,13 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
         return;
       }
       throw new Error("Usage: lit graph <sync [--offline] | check>");
+    }
+
+    case "authors": {
+      if (positional[0] !== "leads") throw new Error("Usage: lit authors leads [--dry-run] [--paper <id>] [--verbose]");
+      const r = updateLeadAuthors({ dryRun: Boolean(flags["dry-run"]), paperId: typeof flags.paper === "string" ? flags.paper : undefined });
+      console.log(JSON.stringify(flags.verbose ? r : { ...r, papers: r.papers.length }, null, 2));
+      return;
     }
 
     case "refs": {

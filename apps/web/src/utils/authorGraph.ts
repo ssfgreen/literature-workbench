@@ -14,6 +14,8 @@ export interface AuthorStat {
   cited: number;
   /** Like cited, but each citation is shared out among the cited paper's authors (1/n each). */
   citedSplit: number;
+  /** Like cited, but only the cited paper's lead authors are credited: its first author, or its joint first authors. */
+  citedLead: number;
   /** Sum of the global (OpenAlex or Semantic Scholar) citation counts of this author's works in scope. */
   globalCited: number;
   /** Paper pairs in which a paper of this author cites a paper they are not on. */
@@ -109,6 +111,17 @@ function workKey(w: PaperNode): string {
   return t ? `t:${t}|${w.year ?? ""}` : `id:${w.id}`;
 }
 
+/** A work's lead authors as identity ids: its joint first authors where it marks them, else its first author. */
+function leadIds(w: PaperNode, ids: string[], index: AuthorIndex): string[] {
+  const out: string[] = [];
+  for (const raw of w.lead_authors ?? []) {
+    const id = index.idOfRaw.get(raw);
+    if (id && ids.includes(id) && !out.includes(id)) out.push(id);
+  }
+  if (out.length === 0 && ids.length > 0) out.push(ids[0]);
+  return out;
+}
+
 /** Pass 1: per author totals for the works in scope. */
 export function authorStats(works: PaperNode[], edges: GraphEdge[], index: AuthorIndex): Map<string, AuthorStat> {
   const scope = scopeOf(works, edges);
@@ -127,6 +140,7 @@ export function authorStats(works: PaperNode[], edges: GraphEdge[], index: Autho
           papers: 0,
           cited: 0,
           citedSplit: 0,
+          citedLead: 0,
           globalCited: 0,
           citing: 0,
           selfCited: 0,
@@ -171,9 +185,12 @@ export function authorStats(works: PaperNode[], edges: GraphEdge[], index: Autho
     }
     if (best) stats.get(id)!.discipline = best;
   }
+  const leadsOf = new Map<string, string[]>();
   for (const [p, q] of scope.pairs) {
     const P = index.byWork.get(p) ?? NONE;
     const Q = index.byWork.get(q) ?? NONE;
+    let L = leadsOf.get(q);
+    if (!L) leadsOf.set(q, (L = leadIds(scope.byId.get(q)!, Q, index)));
     for (const b of Q) {
       const s = stats.get(b);
       if (!s) continue;
@@ -181,6 +198,7 @@ export function authorStats(works: PaperNode[], edges: GraphEdge[], index: Autho
       else {
         s.cited++;
         s.citedSplit += 1 / Q.length;
+        if (L.includes(b)) s.citedLead++;
       }
     }
     for (const a of P) {
@@ -192,10 +210,14 @@ export function authorStats(works: PaperNode[], edges: GraphEdge[], index: Autho
   return stats;
 }
 
-/** How a citation is credited to the cited paper's authors: one full citation each, or shared out among them. */
-export type AuthorCredit = "full" | "split";
+/**
+ * How a citation is credited to the cited paper's authors: one full citation each, shared out among
+ * them, or only to its lead authors (the first author, or the joint first authors a paper marks).
+ */
+export type AuthorCredit = "full" | "split" | "lead";
+export const CREDIT_CHOICES: AuthorCredit[] = ["full", "split", "lead"];
 
-const creditCache = new WeakMap<Map<string, AuthorStat>, Map<string, AuthorStat>>();
+const creditCache = new WeakMap<Map<string, AuthorStat>, Map<AuthorCredit, Map<string, AuthorStat>>>();
 
 /**
  * The stats with cited set by the credit choice. With split credit, cited becomes citedSplit, so the
@@ -203,11 +225,13 @@ const creditCache = new WeakMap<Map<string, AuthorStat>, Map<string, AuthorStat>
  */
 export function withCredit(stats: Map<string, AuthorStat>, credit: AuthorCredit): Map<string, AuthorStat> {
   if (credit === "full") return stats;
-  const hit = creditCache.get(stats);
+  let byCredit = creditCache.get(stats);
+  if (!byCredit) creditCache.set(stats, (byCredit = new Map()));
+  const hit = byCredit.get(credit);
   if (hit) return hit;
   const out = new Map<string, AuthorStat>();
-  for (const [id, s] of stats) out.set(id, { ...s, cited: s.citedSplit });
-  creditCache.set(stats, out);
+  for (const [id, s] of stats) out.set(id, { ...s, cited: credit === "lead" ? s.citedLead : s.citedSplit });
+  byCredit.set(credit, out);
   return out;
 }
 

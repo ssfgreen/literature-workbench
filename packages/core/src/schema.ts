@@ -331,6 +331,12 @@ export interface Paper {
   work_type: WorkType;
   title: string;
   authors: string[];
+  /** Equal-contribution group read from the full text's title page (lit authors leads), names as in authors. */
+  equal_contribution?: string[];
+  /** Joint first authors: the equal-contribution group when it starts with the first author. Absent: the first author leads. */
+  lead_authors?: string[];
+  /** The footnote the two fields above rest on. */
+  lead_authors_evidence?: string;
   year: number | null;
   venue?: string;
   doi?: string;
