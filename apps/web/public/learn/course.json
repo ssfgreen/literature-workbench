@@ -1,0 +1,539 @@
+{
+  "id": "critical-reading",
+  "title": "Reading a paper critically",
+  "summary": "Seven moves that take you from the abstract to notes you can write from. Two papers are walked through with you, and the third is yours to do alone.",
+  "method": [
+    {
+      "id": "orient",
+      "title": "Orient",
+      "lens": "purple",
+      "minutes": 3,
+      "question": "What kind of paper is this, and what is its one line claim?",
+      "how": "Read the title, the abstract and the conclusion before anything else. You are not reading to understand yet. You are deciding what the paper says it did, so that everything after can be checked against it."
+    },
+    {
+      "id": "question",
+      "title": "Gap and question",
+      "lens": "yellow",
+      "minutes": 4,
+      "question": "What problem do the authors say exists, and what exactly do they ask?",
+      "how": "In the introduction, find the sentence where the paper turns from what is known to what is missing (often 'Yet', 'However' or 'Despite'). Then find the research questions and the list of contributions. The gap is an argument, not a fact, so note how it is made."
+    },
+    {
+      "id": "knowledge",
+      "title": "What it builds on",
+      "lens": "blue",
+      "minutes": 5,
+      "question": "Which ideas and whose work does the paper need for its argument to hold?",
+      "how": "Skim the related work by its first and last sentences only. Slow down for definitions and for any theory or framework the study is built around, because that frame decides what the authors can see in their data."
+    },
+    {
+      "id": "method",
+      "title": "Method",
+      "lens": "orange",
+      "minutes": 6,
+      "question": "Who or what was studied, how, and what can that design support?",
+      "how": "Ask four things: who took part and how they were found, what they did, what was measured or recorded, and how it was analysed. Then ask the critical one: which kinds of claim can this design carry, and which can it not?"
+    },
+    {
+      "id": "evidence",
+      "title": "Evidence",
+      "lens": "green",
+      "minutes": 6,
+      "question": "What did they actually find, separate from what they say it means?",
+      "how": "Read the results for observations, not interpretations. For numbers, find the comparison each one rests on. For quotes and themes, ask how many people stand behind a word like 'many'. Write down the two or three findings the paper cannot do without."
+    },
+    {
+      "id": "claims",
+      "title": "Claims and limits",
+      "lens": "red",
+      "minutes": 5,
+      "question": "Do the claims in the discussion go further than the evidence?",
+      "how": "Put the discussion next to the method and results. Look for causal verbs, generalisations and comparisons that the design did not test. Read the limitations as the authors' own list of what not to conclude, then add what they left out."
+    },
+    {
+      "id": "use",
+      "title": "Use",
+      "lens": "magenta",
+      "minutes": 6,
+      "question": "What will I do with this in my own writing?",
+      "how": "Turn your reading into permanent notes: one idea each, in your own words, in full sentences that would make sense to you in a year with the paper closed, with the citation and page. Then say what each note connects to or argues with in your own project."
+    }
+  ],
+  "note_guide": [
+    "Write in your own words. If you can only quote it, you have not understood it yet.",
+    "Keep the page number with every point, so you can cite and check it later.",
+    "Separate what the authors found from what they claim and from what you think.",
+    "One idea per permanent note, written so it stands alone without the paper open.",
+    "End with a link: what does this support, extend or contradict in your own work?"
+  ],
+  "lessons": [
+    {
+      "id": "dangol-2026",
+      "mode": "guided",
+      "label": "Walkthrough 1",
+      "title": "Relief or displacement? How teachers are negotiating generative AI's role in their professional practice",
+      "authors": "Dangol, Kotiyal, Wolfe et al.",
+      "citation": "Dangol et al., 2026",
+      "year": 2026,
+      "venue": "CHI '26",
+      "doi": "10.1145/3772318.3791904",
+      "kind": "Qualitative interview study",
+      "intro": "A qualitative paper: 22 teacher interviews, analysed thematically. Every step shows you where to look and what an experienced reader notices, and you can compare each note with a worked example after you have written your own.",
+      "steps": [
+        {
+          "id": "orient",
+          "read": "Read the abstract on page 1, then jump straight to the conclusion on page 14. Skip everything in between for now.",
+          "look_for": [
+            "The type of study: the abstract names its data (semi-structured interviews, 22 teachers, one district).",
+            "The verbs used for findings. 'Reveal' and 'unpack' signal a descriptive, interpretive paper, not one that tests an effect.",
+            "Whether the conclusion says the same thing as the abstract. Here it adds detail (four findings, numbered) that the abstract only gestures at."
+          ],
+          "write": "In two or three sentences: what kind of study is this, and what does it claim to show? Add one thing you expect to be sceptical about.",
+          "passages": [
+            { "page": 1, "label": "Abstract", "from": "As generative AI (genAI) rapidly enters classrooms", "to": "navigate the promises and risks of these tools." },
+            { "page": 14, "label": "Conclusion", "from": "Our analysis offers a teacher-centered account", "to": "undermining their professional judgment or students’ learning." }
+          ],
+          "example": "Interview study (22 teachers, one large US district that adopted genAI early; p. 1). It claims teachers neither simply adopt nor resist genAI: they negotiate where it belongs, pulled between relief from routine work and worry about being displaced from the intellectual and relational parts of teaching (p. 14). To check: one district and volunteer participants, so how far do 'teachers' in the title stretch?",
+          "key_points": [
+            "It is a qualitative interview study of 22 teachers in a single US school district that adopted genAI early.",
+            "The central claim is that teachers actively negotiate genAI's role, in a tension between relief (less routine work, less burnout) and displacement (loss of intellectual and relational work).",
+            "The conclusion lists four findings: drivers of adoption, sources of reluctance, boundary setting, and conditions for sustainable integration.",
+            "A good note flags scope: one district, self-selected teachers, self-report."
+          ]
+        },
+        {
+          "id": "question",
+          "read": "On page 2, read from 'Because teachers sit at a pivotal intersection' to the two research questions, then the two paragraphs after them where the authors preview findings and state their contribution.",
+          "look_for": [
+            "The turn. 'Yet while existing scholarship has largely focused on...' is where the gap is asserted: research looks at applications and students, not at teachers' practices and labour.",
+            "How broad the research questions are. 'How do teachers perceive' is a question an interview study can answer. Note that neither question asks about effects on learning.",
+            "The contribution is framed as an account ('teacher-centered, sociotechnical account') plus design implications. That tells you what kind of evidence to expect."
+          ],
+          "write": "State the gap in one sentence, then the research questions in your own words. Is the gap shown or just asserted? What would you need to see to believe it?",
+          "passages": [
+            { "page": 2, "label": "Why teachers", "from": "Because teachers sit at a pivotal intersection", "to": "policymakers might otherwise miss." },
+            { "page": 2, "label": "The gap", "from": "Yet while existing scholarship has largely focused", "to": "bring genAI tools into their workflow." },
+            { "page": 2, "label": "Research questions", "from": "RQ1: How do teachers perceive", "to": "into teaching processes?" },
+            { "page": 2, "label": "Headline finding", "from": "Findings from our thematic analysis", "to": "were delegated to genAI systems." },
+            { "page": 2, "label": "Contribution", "from": "By surfacing how teachers navigate this tension", "to": "pedagogical commitments and practical realities." }
+          ],
+          "example": "Gap: genAI in education research has looked at what the tools can do and how students use them, with little on the practices, tensions and extra labour teachers take on (p. 2). RQ1 asks how teachers perceive genAI arriving in K to 12; RQ2 asks what opportunities and challenges come with it. The gap is asserted with five citations for the 'existing focus' and none showing the absence, and section 2.3 later cites several teacher studies, so 'far less is known' is a matter of degree. Both questions are about perceptions, which fits interviews.",
+          "key_points": [
+            "The gap: existing work focuses on genAI's applications and on students, with far less on teachers' practices, tensions and new forms of labour.",
+            "RQ1 is about how teachers perceive genAI's introduction; RQ2 about the opportunities and challenges as schools introduce it.",
+            "The questions concern perceptions and experiences, not measured outcomes, which matches the interview method.",
+            "The gap is asserted more than demonstrated; the related work itself cites emerging studies of teachers and genAI."
+          ]
+        },
+        {
+          "id": "knowledge",
+          "read": "Skim section 2 on pages 2 to 4. Read the first sentence of each subsection, the two passages marked on page 3, and slow down for section 2.4 and the three points T1 to T3 on page 4.",
+          "look_for": [
+            "The idea of amplification from earlier educational technology: tools magnify the strengths and weaknesses of the setting they land in. This is the history the paper leans on.",
+            "The sentence that says what this paper adds to that history ('Our work builds on...').",
+            "The Teacher Response Model. It is not background, it is the lens: the interview questions and the codes were built from it, so it shapes what counts as a finding."
+          ],
+          "write": "Name the two or three ideas this paper stands on, each in a sentence of your own. Then say what the Teacher Response Model commits the authors to noticing, and what it might make them miss.",
+          "passages": [
+            { "page": 3, "label": "Amplification", "from": "Scholars describe this pattern as one of amplification", "to": "contexts into which they are introduced" },
+            { "page": 3, "label": "What this paper adds", "from": "Our work builds on this prior insight", "to": "into their teaching practice." },
+            { "page": 3, "label": "Teachers as negotiators", "from": "Within HCI, recent scholarship in HAI argues", "to": "active negotiators of these systems" },
+            { "page": 3, "label": "Teacher Response Model", "from": "we specifically adapt the Teacher Response Model", "to": "in real time" },
+            { "page": 4, "label": "T1 to T3", "from": "Technology integration is value-driven", "to": "central to the integration process." }
+          ],
+          "example": "Three supports. (1) Amplification: educational technology tends to magnify existing strengths and inequities of a school, so outcomes depend on context, not the tool (p. 3). (2) Professionals negotiate with AI systems, they are not passive recipients (p. 3). (3) The Teacher Response Model: technology integration is an ongoing, situated decision process that is value driven, embedded in a changing system, and bounded by what teachers see as possible (pp. 3 to 4). Because the model already says integration is negotiated and value driven, a finding that teachers 'negotiate' is partly built in; it would be harder for this frame to show teachers who simply comply or do not think about it.",
+          "key_points": [
+            "Amplification (from prior edtech research): technologies magnify the strengths and limits of the contexts they enter, so benefits are uneven.",
+            "Human AI interaction work frames professionals, including teachers, as active negotiators of AI systems.",
+            "The Teacher Response Model (Kopcha et al.) treats integration as a fluid, situated decision process: value driven (T1), embedded in a dynamic system (T2), shaped by perceptions of what is possible (T3).",
+            "The framework shaped the interview protocol and coding, so the headline finding of 'negotiation' is partly presupposed by the lens."
+          ]
+        },
+        {
+          "id": "method",
+          "read": "Read section 3 on page 4, glance at Table 1 on page 5, and read the data analysis account at the top of page 6.",
+          "look_for": [
+            "The site: one district, an early adopter that encouraged genAI and bought MagicSchool AI. Interviews in spring 2025, before any formal policy.",
+            "Recruitment: an email sent by the district's Director of Educational Technology, then a screening survey, then purposive sampling. Ask who answers that email.",
+            "Table 1: almost every participant lists genAI tools they use. Where are the teachers who do not use it at all?",
+            "Analysis: Reflexive Thematic Analysis, but with two coders, a codebook and four rounds, and codes 'consistent with' the framework. Notice the mix of approaches.",
+            "What is missing: no classroom observation, no student or parent voices. Everything is what teachers say they do."
+          ],
+          "write": "Summarise who, how recruited, what they did and how it was analysed, in four short lines. Then finish this sentence: 'This design can support claims about ... but not about ...'.",
+          "passages": [
+            { "page": 4, "label": "The district", "from": "Our study was conducted at BPS", "to": "speaking more than 160 languages" },
+            { "page": 4, "label": "Timing and context", "from": "Since early 2023, BPS has actively encouraged", "to": "absence of centralized guidance." },
+            { "page": 4, "label": "Recruitment", "from": "We recruited participants in collaboration", "to": "a diverse group of educators" },
+            { "page": 4, "label": "Interviews", "from": "Each interview lasted approximately one hour", "to": "drawing on the TRM" },
+            { "page": 4, "label": "Analysis approach", "from": "We analyzed the teacher interview data using Reflexive Thematic", "to": "well suited to our aims." },
+            { "page": 6, "label": "Coding", "from": "The coding team, comprising the first and second authors", "to": "two randomly selected transcripts." },
+            { "page": 6, "label": "Codebook and framework", "from": "The final codebook consisted of 10 top-level codes", "to": "such as Future AI Use." }
+          ],
+          "example": "Who: 22 K to 12 teachers in one large, diverse US district that pushed genAI early (pp. 4 to 5). Recruitment: email from the district's edtech director, screening survey, purposive sample for variety of grade and subject (p. 4). What: one hour remote semi-structured interviews, protocol built from the Teacher Response Model, $75 (p. 4). Analysis: reflexive thematic analysis by two coders with an iterated codebook of 10 codes and 45 subcodes aligned to the model (p. 6). Supports claims about how these teachers describe and reason about their genAI use. Does not support claims about what teachers actually do in class, how common any view is, effects on students, or teachers in districts that discourage genAI. Recruitment through the edtech office probably favours engaged users: 21 of 22 name tools they use.",
+          "key_points": [
+            "22 teachers from one large urban and suburban US district that encouraged genAI (including MagicSchool AI) from 2023; interviews March to May 2025 before formal policy.",
+            "Recruitment was via the district's Director of Educational Technology, with a screening survey and purposive sampling; this risks self-selection towards teachers engaged with genAI.",
+            "Data are one hour remote semi-structured interviews; the protocol drew on the Teacher Response Model.",
+            "Analysis: reflexive thematic analysis, two coders, iterative codebook (10 top-level codes, 45 subcodes) shaped by the framework.",
+            "The design supports claims about teachers' accounts and perceptions; it cannot show actual practice, prevalence, student outcomes, or generalise beyond this district."
+          ]
+        },
+        {
+          "id": "evidence",
+          "read": "Read the opening of section 4 on page 6, then sample the findings: one driver (burnout, page 7), one boundary (professional voice, page 9) and one teacher's rule for students (page 10). Skim the other subsection headings.",
+          "look_for": [
+            "The four areas the findings are organised into, and which research question each answers.",
+            "The caveat that they are not comparing before and after genAI. Hold them to it later.",
+            "How each theme is evidenced: a claim about 'many' or 'several' teachers, then one or two quotes. There are no counts, so you cannot tell a majority view from a vivid one.",
+            "Quotes that carry numbers ('decreased my stress like 80 fold') are a teacher's feeling, not a measurement."
+          ],
+          "write": "List the three findings you think the paper most depends on, each with its page. For one of them, describe exactly what evidence is offered and how strong you find it.",
+          "passages": [
+            { "page": 6, "label": "Four areas", "from": "we organize our findings around four key areas", "to": "systemic opportunities they envision." },
+            { "page": 6, "label": "Not a before and after", "from": "rather than attempting to compare teachers’ work", "to": "social, and ethical constraints." },
+            { "page": 7, "label": "Burnout relief", "from": "For others, the motivation came from wanting relief", "to": "decrease in cognitive load." },
+            { "page": 9, "label": "Professional voice", "from": "Many teachers drew boundaries around genAI use", "to": "detached from students’ needs." },
+            { "page": 10, "label": "A boundary rule", "from": "Usually I start with, what am I measuring?", "to": "Those are my two big separators." }
+          ],
+          "example": "(1) Adoption is driven by district signals, peers, burnout relief, wider instructional options and multilingual support (pp. 6 to 8). (2) Reluctance comes from lack of time, stigma of 'cheating', habit and other concerns (pp. 8 to 9). (3) Teachers set boundaries: genAI as a starting point that they edit, check and keep away from student data and from mastery assessment (pp. 9 to 10). Evidence for (3): the claim 'many teachers drew boundaries' (p. 9) is backed by quotes from four or five named participants, such as P07's growth versus mastery rule (p. 10). That shows the practice exists and how teachers reason about it. It does not show how many of the 22 do it, or that they do it consistently, since no counts or observations are given.",
+          "key_points": [
+            "Findings are in four areas: drivers of adoption, reluctance, navigating boundaries, and conditions for sustainable integration.",
+            "Drivers include institutional incentives, peer sharing, burnout prevention, broader instructional approaches and support for multilingual learners.",
+            "Boundaries include preserving professional voice and judgement, verifying outputs, protecting student data, and limiting student use for mastery assessment.",
+            "Evidence is illustrative quotes with vague quantifiers ('many', 'several'); no counts, so prevalence is unknown.",
+            "The authors say they do not compare before and after adoption."
+          ]
+        },
+        {
+          "id": "claims",
+          "read": "Read the marked passages in the discussion on pages 11 and 12, then the limitations across pages 13 and 14. Keep your method note beside you.",
+          "look_for": [
+            "'genAI amplifies these negotiation processes'. Amplifies compared with what? The findings section said there was no before and after.",
+            "'genAI can produce within-district inequities'. What in the data shows inequity, as opposed to teachers reporting uneven access to training?",
+            "Design implications (section 5.3). These are proposals reasoned from the findings, not things the study tested.",
+            "The limitations name the single district and remote interviews. They do not name self-selection, reliance on self-report, or the framework shaping the themes."
+          ],
+          "write": "Pick the two biggest claims in the discussion. For each, say whether the evidence supports it fully, partly or not, and why. Then add one limitation the authors did not list.",
+          "passages": [
+            { "page": 11, "label": "'Amplifies'", "from": "Our findings reveal that genAI amplifies these negotiation", "to": "with their instructional objectives." },
+            { "page": 12, "label": "Hidden labour", "from": "While often overlooked in broader narratives", "to": "pedagogical values and intentions." },
+            { "page": 12, "label": "Inequity claim", "from": "Our findings extend this work by showing how genAI can", "to": "school-level resources." },
+            { "page": 13, "label": "Limitations", "from": "Our study recruited K–12 teachers from a single", "to": "all participants were drawn" },
+            { "page": 14, "label": "Limitations, continued", "from": "from within a single district context.", "to": "within a large public school system." }
+          ],
+          "example": "Claim 1: teachers experience a tension between relief and displacement and do hidden evaluative work to manage it (pp. 11 to 12). Supported as a description of these teachers' accounts; the quotes show both sides clearly. Claim 2: genAI 'amplifies' negotiation and 'can produce within-district inequities' (pp. 11 to 12). Only partly supported. 'Amplifies' is comparative but there is no earlier baseline (p. 6 says so), and the inequity claim rests on some teachers saying they knew of training and incentives while others did not, not on any comparison of schools or students. It is a reasonable hypothesis, worded as a finding. Unlisted limitation: participants came through the edtech director and nearly all already use genAI, so reluctant and non-using teachers are thin, which matters for a paper partly about reluctance.",
+          "key_points": [
+            "The relief versus displacement tension and the 'hidden labour' of evaluating outputs are well supported as descriptions of participants' accounts.",
+            "'genAI amplifies these negotiation processes' is a comparative claim without a comparison; the authors said they did not compare before and after.",
+            "The within-district inequity claim rests on teachers' reports of uneven access to professional development, not on measured differences between schools or students.",
+            "Design implications are speculative proposals, not tested.",
+            "Stated limitations: single district, remote interviews, not intended to generalise. Unstated: self-selection through the edtech director, self-report without observation, framework-shaped coding, no counts."
+          ]
+        },
+        {
+          "id": "use",
+          "read": "Close the paper, or at least stop reading it. Look back over your six notes instead.",
+          "look_for": [
+            "The one or two ideas you would actually cite. For this paper, candidates are the relief and displacement tension, evaluation as hidden labour, and boundary rules such as growth versus mastery.",
+            "The exact strength of claim you can honestly make when citing it: 'teachers in one early adopting district reported...' and not 'teachers do...'.",
+            "A connection to your own project. For work on cognitive offloading and metacognition, the boundary teachers draw around what should not be delegated is a professional's own theory of offloading."
+          ],
+          "write": "Write two permanent notes. Each is one idea in full sentences, in your own words, readable without the paper, ending with the citation and page. Under each, add one line starting 'Connects to:' or 'Argues with:'. Finish with the sentence you would write if you cited this paper in a related work section.",
+          "passages": [],
+          "example": "Note 1. Teachers treat checking and reworking genAI output as part of their professional identity, not as overhead. In interviews, teachers who used genAI described it as a starting point that had to be edited, verified and aligned to their own aims before it reached students, and framed this evaluative work as what keeps the result theirs (Dangol et al., 2026, pp. 9, 12). Connects to: offloading with retained monitoring; the task is delegated but the judgement is not.\n\nNote 2. Some teachers decide whether students may use genAI by what is being assessed: allowed while the aim is growth, withdrawn when the aim is to demonstrate mastery (Dangol et al., 2026, p. 10, one participant's rule). Connects to: scaffolding and fading; argues with blanket allow or ban policies.\n\nCitation sentence: Interviews with teachers in an early adopting US district suggest that teachers neither simply adopt nor reject generative AI but set boundaries around it, welcoming relief from routine work while guarding the judgement and relationships they see as central to teaching (Dangol et al., 2026).",
+          "key_points": [
+            "Permanent notes should each hold one idea, in the learner's own words, in full sentences that stand alone, with citation and page.",
+            "The claim strength should match the evidence: reported by teachers in one district, not a general fact about teachers.",
+            "Good candidates: the relief versus displacement tension; evaluation of AI output as hidden professional labour; boundary rules for student use (growth versus mastery); within-district unevenness as a hypothesis.",
+            "A link to the learner's own project (cognitive offloading, metacognition, what people choose not to delegate) makes the note usable for writing."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fernandes-2026",
+      "mode": "guided",
+      "label": "Walkthrough 2",
+      "title": "AI makes you smarter but none the wiser: The disconnect between performance and metacognition",
+      "authors": "Fernandes, Villa, Nicholls et al.",
+      "citation": "Fernandes et al., 2026",
+      "year": 2026,
+      "venue": "Computers in Human Behavior",
+      "doi": "10.1016/j.chb.2025.108779",
+      "kind": "Two quantitative studies",
+      "intro": "A quantitative paper with two studies, one of them not a true experiment. The same seven moves apply, but the weight shifts to design, comparisons and numbers. You get the passages and what to look for, with fewer worked examples, so more of the judgement is yours.",
+      "steps": [
+        {
+          "id": "orient",
+          "read": "Read the title and the abstract on page 1, then the numbered contributions on page 2.",
+          "look_for": [
+            "The title makes a causal statement ('AI makes you'). Does the abstract use causal words, or words like 'associated with'?",
+            "The numbers the abstract chooses to give: performance up three points against a 'norm population', estimates four points too high.",
+            "Two studies. Note what the abstract says about how the second relates to the first."
+          ],
+          "write": "In two or three sentences: what kind of study is this and what does it claim? Then note any gap you see between the strength of the title and the wording of the abstract.",
+          "passages": [
+            { "page": 1, "label": "Abstract", "from": "Optimizing human–AI interaction requires users to reflect", "to": "replicates these findings." },
+            { "page": 2, "label": "Contributions", "from": "Empirically examining associations between AI use", "to": "critically reflect on their performance." }
+          ],
+          "key_points": [
+            "Two online studies (N = 246 and N = 452) in which people solved 20 LSAT logical reasoning problems with ChatGPT.",
+            "Claims: AI use improves task performance, people overestimate their performance by about four points, the Dunning Kruger effect disappears with AI, and higher AI literacy goes with less accurate self-assessment.",
+            "The title is causal while the abstract speaks of association and of comparison to a norm population; a good note spots this mismatch."
+          ]
+        },
+        {
+          "id": "question",
+          "read": "On page 2, read the paragraph that sets up the two competing hypotheses, then the paragraph that states the three research questions.",
+          "look_for": [
+            "Two rival predictions: the 'rational' one (low performers stay badly calibrated with AI) and the 'augmentation' one (AI lifts everyone, so the link between skill and bias fades). A paper that sets up rivals is easier to evaluate.",
+            "The wording of each question. RQ2 says 'as compared to no-AI', so it needs a comparison group. Remember that for the method.",
+            "'Conceptually replicate Jansen et al. (2021)': the study borrows its task and its comparison from an earlier paper."
+          ],
+          "write": "State the gap and the three research questions in your own words. For each question, write what data you would need to answer it properly.",
+          "passages": [
+            { "page": 2, "label": "Rival hypotheses", "from": "For HAI, a DKE would suggest that low performers", "to": "may disappear (‘‘augmentation-hypothesis’’)." },
+            { "page": 2, "label": "Gap and questions", "from": "Despite expanding work on AI-assisted decision-making", "to": "reduce or amplify the DKE pattern?)." }
+          ],
+          "key_points": [
+            "Gap: few studies examine how people calibrate self-assessment while reasoning with AI.",
+            "RQ1: is AI use associated with reduced metacognitive accuracy; RQ2: does AI versus no AI change metacognitive sensitivity; RQ3: does AI reduce or amplify the Dunning Kruger pattern.",
+            "Two rival hypotheses: rational (low performers remain miscalibrated) versus augmentation (AI levels performance so the skill and bias link dissolves).",
+            "Each question implies a comparison between AI and no AI conditions, ideally randomised."
+          ]
+        },
+        {
+          "id": "knowledge",
+          "read": "In section 2.1 on page 2, read the definitions of sensitivity, accuracy, bias and noise, and the paragraph on the Dunning Kruger effect. On page 3, read the first hypothesis.",
+          "look_for": [
+            "Four terms you must be able to tell apart: metacognitive accuracy (estimate minus actual score), bias (consistent over or under estimation), noise, and sensitivity (does confidence track being right, item by item).",
+            "The admission that the Dunning Kruger effect may be a statistical artefact. The authors cite the debate and move on; note it, because their third question depends on the effect being real.",
+            "The mechanisms proposed in H1 to H3 (misattributing the AI's output to yourself, fluency). Ask later whether the studies test these mechanisms or only the outcomes."
+          ],
+          "write": "Define accuracy, bias and sensitivity in one plain sentence each, as you would explain them to a colleague. Then note which earlier work the paper most depends on and why that dependence matters.",
+          "passages": [
+            { "page": 2, "label": "Sensitivity", "from": "Metacognitive judgments primarily involve accuracy and sensitivity.", "to": "low confidence corresponding to incorrect judgments." },
+            { "page": 2, "label": "Accuracy, bias, noise", "from": "Metacognitive accuracy is shaped by metacognitive bias", "to": "low metacognitive sensitivity" },
+            { "page": 2, "label": "Dunning Kruger and its critics", "from": "The DKE appears in the connection between metacognitive accuracy and skill.", "to": "verbal and logical reasoning tasks." },
+            { "page": 3, "label": "Proposed mechanism", "from": "people often misattribute externally generated information", "to": "despite objective performance gains." }
+          ],
+          "key_points": [
+            "Metacognitive accuracy: how close estimated performance is to actual performance; bias: systematic over or under estimation; noise: random fluctuation in self-assessment.",
+            "Metacognitive sensitivity: whether confidence distinguishes correct from incorrect answers at trial level.",
+            "The Dunning Kruger effect (low performers overestimate, high performers underestimate) is contested as a possible statistical artefact; the paper relies on Jansen et al. (2021) for task, data and model.",
+            "Proposed mechanisms (source monitoring errors, fluency) are theorised but not directly tested."
+          ]
+        },
+        {
+          "id": "method",
+          "read": "Read the first paragraph of section 3 on page 3, the task description on page 5, the first analysis step on page 6, and the Study 2 method on page 11.",
+          "look_for": [
+            "Study 1 has no control group of its own. The AI group is compared with a dataset collected by other researchers at another time. The section heading says 'quasi-experimental'.",
+            "Participants were required to prompt ChatGPT at least once per problem. This is forced use, not the choice to use AI that people have in real life.",
+            "Study 2 adds what Study 1 lacks: random assignment to AI or no AI, and a payment for accurate self-estimates.",
+            "Exclusions in Study 2: 500 recruited, 452 analysed, 245 in the AI group and 207 without. Ask whether losing more people from one group could matter.",
+            "The task: 20 LSAT items. Could a language model have seen them in training?"
+          ],
+          "write": "Describe each study in two lines: who, what they did, what was compared with what. Then say which of the two studies can support a causal claim about AI, and what still limits it.",
+          "passages": [
+            { "page": 3, "label": "Two studies", "from": "Study 1 compares a group of participants using AI", "to": "replicates and extends Study 1." },
+            { "page": 5, "label": "Task and forced use", "from": "Participants were required to interact with ChatGPT", "to": "on a 100-step slider" },
+            { "page": 6, "label": "Comparison used", "from": "First, we compared our sample performance to that of Jansen", "to": "interaction outperforms AI)." },
+            { "page": 11, "label": "Study 2 design", "from": "We recruited 500 English-speaking participants", "to": "with AI assistance (AI group)." },
+            { "page": 11, "label": "Incentive", "from": "To motivate accurate self-assessment, participants in both groups", "to": "closely matched their actual score)." },
+            { "page": 11, "label": "Exclusions", "from": "From 500 participants, we analyzed 452 participants", "to": "too low completion times." }
+          ],
+          "example": "Study 1: 246 Prolific participants solved 20 LSAT problems, each with at least one ChatGPT prompt, then estimated their score; compared with Jansen et al.'s (2021) earlier no AI dataset of 3,543 people (pp. 3, 5 to 7). Study 2: 500 US participants randomly split into AI and no AI groups, same task, paid for accurate estimates; 452 analysed (p. 11). Only Study 2 supports causal claims, because of random assignment. Limits that remain: AI use was compulsory, the task is one narrow reasoning test that the model may have seen, and 43 of the 250 no AI participants were dropped against 5 with AI, mostly for fast completion, which could change who is left in each group.",
+          "key_points": [
+            "Study 1 is quasi-experimental: an AI group (N = 246) compared with a historical no AI dataset (Jansen et al., 2021, N = 3543) collected at a different time, without random assignment.",
+            "Participants had to prompt ChatGPT at least once per item (forced use); 20 LSAT logical reasoning items; confidence rated per item and overall score estimated afterwards.",
+            "Study 2 randomly assigned 500 participants to AI or no AI and paid for accurate estimates; 452 analysed (245 AI, 207 no AI), with far more exclusions in the no AI group.",
+            "Only Study 2 supports causal inference; remaining limits include forced use, a single task type, possible training data overlap, differential exclusion, and self-reported AI literacy."
+          ]
+        },
+        {
+          "id": "evidence",
+          "read": "Read the Study 1 accuracy result on page 7. Then read the same result for Study 2 on page 11, the model result on page 12, and the sentence comparing the two groups on page 13. Put the AI and no AI numbers side by side.",
+          "look_for": [
+            "Study 1: the AI group overestimates by about four points. The older no AI sample also overestimates, less strongly. The authors themselves say a true experiment is needed.",
+            "Study 2, the randomised one: work out the overestimate in each group from the means given (estimate minus actual score). Are they different?",
+            "The model result on page 12: does the bias 'distinguish clearly' between AI and no AI?",
+            "So what does differ between the groups in Study 2? Performance, and the pattern across skill levels. Keep those apart from the overestimation claim."
+          ],
+          "write": "Make a small table in your note: for each study and group, actual score, estimated score and the gap. Then write what the randomised study shows about (a) performance and (b) overestimation.",
+          "passages": [
+            { "page": 7, "label": "Study 1: AI group overestimates", "from": "Our data shows that participants were inaccurate in assessing", "to": "This overestimation of about 4 points" },
+            { "page": 7, "label": "Study 1: no AI also overestimates", "from": "To test whether AI use amplifies overestimation", "to": "a true experiment is needed" },
+            { "page": 11, "label": "Study 2: performance", "from": "Participants in the AI group performed on average slightly worse", "to": "but better than the no-AI group" },
+            { "page": 11, "label": "Study 2: both groups overestimate", "from": "Investigating metacognitive accuracy for each sample", "to": "The same was found for the no-AI group" },
+            { "page": 12, "label": "Study 2: bias does not differ", "from": "show a metacognitive bias without distinguishing clearly", "to": "as compared to the no-AI group" },
+            { "page": 13, "label": "Similar margins", "from": "Both the AI and no-AI groups continued to overestimate", "to": "slightly larger for the no-AI group in our sample" }
+          ],
+          "example": "Study 1 (p. 7): AI group scored 12.98 and estimated 16.50, a gap of about 3.5; the historical no AI sample also overestimated but with a much smaller effect size (d = 0.29 against 0.93). Study 2 (p. 11): AI group scored 13.31 and estimated 17.13, a gap of 3.8; no AI group scored 9.71 and estimated 13.62, a gap of 3.9. So in the randomised study AI raised performance by about 3.6 points (d = 1.18), but overestimation was the same size with and without AI; the model finds no clear difference in bias (p. 12) and the authors note it was slightly larger without AI (p. 13). What AI changed is the score, and the flattening of the usual skill related pattern, not how much people overestimate.",
+          "key_points": [
+            "Study 1: AI group mean score about 13 of 20 with estimates about 16.5, an overestimate of roughly 3.5 to 4 points; the historical no AI sample also overestimated, with a smaller effect size.",
+            "Study 2 (randomised): AI group scored about 13.3 and estimated 17.1; no AI group scored about 9.7 and estimated 13.6. Both overestimate by nearly four points.",
+            "In Study 2 the model shows no clear difference in metacognitive bias between AI and no AI, and the authors note overestimation was slightly larger without AI.",
+            "AI clearly improved performance (about 3.6 points). Metacognitive sensitivity (AUC about .62 versus .61) was similar in both groups.",
+            "What differs with AI is the absence of the Dunning Kruger pattern (noise parameter near 1) and the AI literacy correlations, not the size of overestimation."
+          ]
+        },
+        {
+          "id": "claims",
+          "read": "Read the marked discussion passages on pages 13 and 14 and the first two limitations on page 14. Then reread the title.",
+          "look_for": [
+            "'AI improves performance but leads to highly biased self-assessments.' Compare 'leads to' with your table from the last step.",
+            "A more careful reading of the title: with AI you score higher but your self-knowledge does not improve to match. Is that the same as AI making self-assessment worse?",
+            "The AI literacy finding. Check its size in Table 2 or Table 5 (correlations around 0.2) and that literacy was self-rated.",
+            "The second limitation: the authors concede the Dunning Kruger effect may not be 'eliminated' so much as everyone being equally unaware."
+          ],
+          "write": "Write the strongest version of the paper's claim that you think the evidence supports, in one or two sentences. Then list what the paper claims beyond that, and one alternative explanation the authors should have ruled out.",
+          "passages": [
+            { "page": 13, "label": "'Leads to'", "from": "suggests that AI improves performance but leads to", "to": "highly biased self-assessments." },
+            { "page": 13, "label": "Reply to the sceptic", "from": "A skeptic might attribute the observed metacognitive distortion", "to": "still shows robust overestimation." },
+            { "page": 14, "label": "AI literacy", "from": "We have also found an unexpected link between AI literacy", "to": "improves metacognitive monitoring and calibration." },
+            { "page": 14, "label": "Limitation: not an experiment", "from": "As Study 1 contrasted two independent datasets", "to": "rather than causal effects." },
+            { "page": 14, "label": "Limitation: what vanished?", "from": "Secondly, the apparent absence of the DKE", "to": "rather than eliminating the DKE." }
+          ],
+          "example": "Supported: when people must use ChatGPT on LSAT style reasoning items they score markedly higher, yet they overestimate their score about as much as people working alone, and the usual link between skill and miscalibration is not seen (Study 2, pp. 11 to 13). So performance improves without self-assessment improving. Beyond the evidence: that AI 'leads to' biased self-assessment (pp. 13), since the randomised no AI group was just as biased; the title's 'none the wiser' reads as harm when the data show no change; and the AI literacy 'paradox' rests on small correlations (about 0.2) with self-rated literacy. Alternative to rule out: overestimation on this task is simply a general better than average effect that AI neither causes nor cures, and the vanished Dunning Kruger pattern reflects scores being compressed towards the model's own level, which leaves less variation in skill to relate to bias.",
+          "key_points": [
+            "Well supported: AI use raises performance on this task; people using AI still overestimate by about four points; calibration does not improve alongside performance.",
+            "Not supported as AI specific: that AI causes or increases overestimation. In the randomised Study 2 the no AI group overestimated just as much.",
+            "The title and phrases like 'leads to' are causal and stronger than the evidence; Study 1 comparisons are descriptive associations, as the limitations admit.",
+            "The disappearance of the Dunning Kruger pattern may reflect performance being levelled towards the AI's own score, not improved self-insight; the authors concede this.",
+            "The AI literacy link is a small correlation with self-reported literacy, itself open to overconfidence."
+          ]
+        },
+        {
+          "id": "use",
+          "read": "Stop reading. Work from your notes.",
+          "look_for": [
+            "How you would cite this precisely. The safe claim concerns a disconnect between performance and self-assessment, not AI damaging metacognition.",
+            "A methodological lesson worth its own note: always find the no AI number before accepting an 'AI causes' claim.",
+            "Links to your own project on offloading and metacognition, including a contrast with the first paper, where teachers described actively monitoring AI output."
+          ],
+          "write": "Write two permanent notes, one on a finding and one on a methodological lesson. Each should be one idea in your own words, standing alone, with citation and page, followed by a 'Connects to:' or 'Argues with:' line. Finish with the sentence you would use to cite this paper.",
+          "passages": [],
+          "key_points": [
+            "Permanent notes should each hold one idea, in the learner's own words, in full sentences that stand alone, with citation and page.",
+            "The finding should be stated at the strength the evidence allows: performance rose with AI while overestimation stayed about the same as without AI.",
+            "A methodological note might record that Study 1 lacked a randomised control, or that the control group's bias must be checked before attributing bias to AI.",
+            "Useful links: cognitive offloading, metacognitive monitoring, calibration, and the contrast with teachers' reported monitoring in Dangol et al."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lee-2025",
+      "mode": "solo",
+      "label": "Solo practice",
+      "title": "The Impact of Generative AI on Critical Thinking: Self-Reported Reductions in Cognitive Effort and Confidence Effects From a Survey of Knowledge Workers",
+      "authors": "Lee, Sarkar, Tankelevitch, Drosos, Rintel, Banks, Wilson",
+      "citation": "Lee et al., 2025",
+      "year": 2025,
+      "venue": "CHI '25",
+      "doi": "10.1145/3706598.3713778",
+      "kind": "Survey study",
+      "intro": "Your turn. The same seven moves, with only a one line reminder for each and nothing highlighted. If you are stuck on a step you can ask to see where to look, but try without first. When all seven notes are written, ask for feedback on the whole set.",
+      "steps": [
+        {
+          "id": "orient",
+          "write": "What kind of study is this, and what does it claim? What will you be sceptical about?",
+          "passages": [
+            { "page": 1, "label": "Abstract", "from": "The rise of Generative AI (GenAI) in knowledge workflows", "to": "developing GenAI tools for knowledge work." }
+          ],
+          "key_points": [
+            "A survey of 319 knowledge workers who shared 936 examples of using genAI at work.",
+            "Claims: confidence in genAI is associated with less critical thinking, self-confidence with more; genAI shifts critical thinking towards verification, integration and task stewardship.",
+            "The title says 'impact' while the data are self-reported perceptions from a cross-sectional survey."
+          ]
+        },
+        {
+          "id": "question",
+          "write": "What gap do the authors argue for, and what are the research questions in your own words?",
+          "passages": [
+            { "page": 2, "label": "The gap", "from": "However, we lack direct empirical evidence", "to": "and a flawed one." },
+            { "page": 2, "label": "Research questions", "from": "When and how do knowledge workers perceive the enaction", "to": "effort for critical thinking due to GenAI?" }
+          ],
+          "key_points": [
+            "Gap: the effect of genAI on critical thinking had not been studied directly, especially in knowledge work as opposed to education; output diversity is only a proxy.",
+            "RQ1: when and how knowledge workers perceive they enact critical thinking with genAI. RQ2: when and why they perceive more or less effort for critical thinking.",
+            "Both questions are explicitly about perceptions."
+          ]
+        },
+        {
+          "id": "knowledge",
+          "write": "Which definitions and prior work does the argument stand on? What does that choice let the authors see and miss?",
+          "passages": [
+            { "page": 3, "label": "Definition used", "from": "We adopt the definition of critical thinking developed by Bloom", "to": "judging ideas through criteria" },
+            { "page": 3, "label": "Definition is contested", "from": "This definition of critical thinking is not uncontested.", "to": "not all scholars conflate them." }
+          ],
+          "key_points": [
+            "Critical thinking is defined through Bloom's taxonomy (knowledge, comprehension, application, analysis, synthesis, evaluation), which the authors admit is contested.",
+            "The work builds on ideas of cognitive offloading, overreliance, the ironies of automation and 'mechanised convergence'.",
+            "Using Bloom makes critical thinking measurable as six one item effort ratings, but treats it as a set of activities and may miss disposition or quality of thinking."
+          ]
+        },
+        {
+          "id": "method",
+          "write": "Who took part, what did they do, what was measured and how was it analysed? What can this design support and not support?",
+          "passages": [
+            { "page": 4, "label": "Survey and priming", "from": "we conducted an online survey on the Prolific", "to": "participants’ daily GenAI use." },
+            { "page": 5, "label": "How critical thinking was measured", "from": "Perceived enaction of critical thinking. A key dependent variable", "to": "a binary yes/no" },
+            { "page": 5, "label": "Who was recruited", "from": "We recruited participants through the Prolific platform", "to": "day-to-day work tasks." },
+            { "page": 6, "label": "Models", "from": "To model the relationship between task and user factors", "to": "linear regression" }
+          ],
+          "key_points": [
+            "319 Prolific participants who use genAI at work at least weekly each described up to three recent task examples (936 in total).",
+            "Critical thinking was measured by self-report: a yes or no on whether they did it, and five point ratings of effort for six Bloom activities compared with not using genAI; confidence in self, in AI and in evaluation were also self-rated.",
+            "Participants were shown examples of critical thinking first, which the authors call priming.",
+            "Analysis: mixed effects logistic and linear regressions, plus open coding of free text.",
+            "The design supports claims about associations between self-reported perceptions; it cannot show causal impact, actual critical thinking, or changes over time."
+          ]
+        },
+        {
+          "id": "evidence",
+          "write": "What are the two or three findings the paper depends on? What evidence stands behind each?",
+          "passages": [
+            { "page": 9, "label": "How often", "from": "Over 936 GenAI tool use examples, participants self-reported", "to": "in Table 4)." },
+            { "page": 12, "label": "Effort", "from": "In the majority of examples, knowledge workers perceive decreased effort", "to": "Evaluation dataset" },
+            { "page": 12, "label": "Confidence in AI", "from": "We found that knowledge workers’ confidence in AI doing the tasks", "to": "(all except Application)." }
+          ],
+          "key_points": [
+            "Participants reported enacting critical thinking in about 60% of examples (555 of 936).",
+            "Higher confidence in genAI was associated with less reported critical thinking and less perceived effort; higher self-confidence with more.",
+            "Most examples were rated as less effort with genAI across the six activities (55% to 79%).",
+            "Qualitatively, effort shifts from gathering to verifying information, from problem solving to integrating responses, and from doing to stewarding the task.",
+            "Coefficients are modest and all measures are self-reported and correlational."
+          ]
+        },
+        {
+          "id": "claims",
+          "write": "Which claims go beyond the evidence? What do the limitations admit, and what do they leave out?",
+          "passages": [
+            { "page": 15, "label": "Limitations", "from": "Firstly, we observed that participants occasionally conflated", "to": "potentially leading to inaccurate self-reporting." },
+            { "page": 15, "label": "Sample", "from": "Fourthly, our sample was biased towards younger", "to": "less tech-oriented professionals." }
+          ],
+          "key_points": [
+            "The title's 'impact' and phrases about genAI reducing critical thinking imply causation that a cross-sectional self-report survey cannot establish.",
+            "Reduced perceived effort is not the same as reduced critical thinking; the authors admit participants conflated less effort with less critical thinking.",
+            "Confidence and critical thinking may be related in either direction, or both may reflect task difficulty or expertise.",
+            "Stated limitations: self-report conflation, subjective confidence, English only, young and tech skilled weekly users, tools changing over time.",
+            "Unstated or underplayed: priming with examples, recall of past tasks, a single binary item for critical thinking, no comparison with non-users."
+          ]
+        },
+        {
+          "id": "use",
+          "write": "Write two permanent notes and the sentence you would use to cite this paper. How does it sit beside the other two papers?",
+          "passages": [],
+          "key_points": [
+            "Permanent notes should each hold one idea, in the learner's own words, in full sentences that stand alone, with citation and page.",
+            "The claim strength should match a self-report survey: knowledge workers report, or perceive, and not genAI reduces.",
+            "Useful connections: Fernandes et al. on confidence and calibration with AI; Dangol et al. on professionals' verification work; cognitive offloading and metacognition."
+          ]
+        }
+      ]
+    }
+  ]
+}

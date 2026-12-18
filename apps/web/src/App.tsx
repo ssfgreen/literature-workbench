@@ -1,6 +1,6 @@
 import { HighlightsView } from "./components/HighlightsView";
 import { tidyPayload } from "./utils/tidyText";
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { SIZE_THRESHOLDS, SIZE_TIERS, type SizeBy } from "./components/graph/layout";
 import { FilterSection, FilterToggle, SearchBox, useFilterSidebar } from "./components/FilterSidebar";
 import { UnifiedFilterSections } from "./components/UnifiedFilters";
@@ -120,7 +120,10 @@ export interface ScreeningSync {
   applyMessage?: string;
 }
 
-/** Read: the reading list, or its highlights, chosen by the switch above them. */
+// The Learn view brings pdf.js with it, so it is loaded only when opened.
+const LearnView = lazy(() => import("./components/learn/LearnView"));
+
+/** Read: the reading list, its highlights, or the critical reading lessons, chosen by the switch above them. */
 const ReadLayout: React.FC<{ tab: TabKey; onTab: (t: TabKey) => void; children: React.ReactNode }> = ({ tab, onTab, children }) => (
   <div className="read-layout">
     <div className="read-switch">
@@ -130,6 +133,9 @@ const ReadLayout: React.FC<{ tab: TabKey; onTab: (t: TabKey) => void; children: 
         </button>
         <button type="button" className={tab === "highlights" ? "active" : ""} aria-pressed={tab === "highlights"} onClick={() => onTab("highlights")}>
           Highlights
+        </button>
+        <button type="button" className={tab === "learn" ? "active" : ""} aria-pressed={tab === "learn"} onClick={() => onTab("learn")} title="Practise reading a paper critically, step by step">
+          Learn
         </button>
       </div>
     </div>
@@ -165,6 +171,7 @@ export const App: React.FC = () => {
     | { kind: "error"; message: string; retryMode: "all" | "candidates"; coreSnapshot?: GraphPayload }
   >({ kind: "none" });
   const [tab, setTab] = useState<TabKey>(initial.tab);
+  const [lesson, setLesson] = useState<string | null>(initial.lesson ?? null);
   // The tab the paper page was opened from, for its Back button.
   const [pageFrom, setPageFrom] = useState<TabKey>("graph");
   const openPaperPage = (id: string) => {
@@ -249,6 +256,7 @@ export const App: React.FC = () => {
       setALinks(next.alinks);
       setAMinW(next.aminw);
       setTab(next.tab);
+      setLesson(next.lesson ?? null);
       setSelectedId(next.paper);
       setActiveRunId(next.run);
       // Only a graph entry carries filters and the graph search. Back to another view keeps the
@@ -278,6 +286,7 @@ export const App: React.FC = () => {
       live: initial.live,
       tab,
       paper: selectedId,
+      lesson,
       run: activeRunId,
       filters: uf,
       depth: selectedDepths,
@@ -304,7 +313,7 @@ export const App: React.FC = () => {
     const replaceNext = replaceNextRef.current;
     replaceNextRef.current = false;
     lastNavKeyRef.current = syncBrowserHistory(state, lastNavKeyRef.current, replaceNext);
-  }, [tab, selectedId, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW]);
+  }, [tab, lesson, selectedId, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW]);
 
   const [screeningSync, setScreeningSync] = useState<ScreeningSync>({ mode: "loading", status: "saved", unsaved: 0 });
   // Decisions the database has not confirmed yet (null withdraws one). Kept in localStorage too.
@@ -1270,6 +1279,19 @@ export const App: React.FC = () => {
             onSelectPaper={setSelectedId}
             onOpenInGraph={showInGraph}
           />
+        </ReadLayout>
+      ) : tab === "learn" ? (
+        <ReadLayout tab={tab} onTab={setTab}>
+          <Suspense fallback={<div className="learn-loading">Loading the lessons...</div>}>
+            <LearnView
+              lessonId={lesson}
+              onOpenLesson={setLesson}
+              findPaper={(id) => {
+                const n = allNodesMap.get(id);
+                return n ? { title: n.title, doi: n.doi, zoteroPdfKey: n.zotero_pdf_key, zoteroPdfSynced: n.zotero_pdf_synced, authors: n.authors, year: n.year } : undefined;
+              }}
+            />
+          </Suspense>
         </ReadLayout>
       ) : tab === "evidence" ? (
         <EvidenceTable nodes={libraryNodes} onOpenPage={openPaperPage} />

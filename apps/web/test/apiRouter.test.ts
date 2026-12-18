@@ -12,6 +12,9 @@ const EXPECTED_ROUTES = [
   "extractions",
   "graph",
   "jobs",
+  "learn-notes",
+  "note-review",
+  "paper-marks",
   "projects",
   "reading-list",
   "reading-list-sync",
@@ -20,6 +23,7 @@ const EXPECTED_ROUTES = [
   "search",
   "search-run-hits",
   "thesis-idea",
+  "zotero-pdf",
   "zotero-resync",
   "zotero-state",
 ];
@@ -45,8 +49,8 @@ function mockRes() {
   return { res, result: () => ({ statusCode, payload, headers }) };
 }
 
-test("resolveRoute resolves all 16 routes across plain, query-string, and trailing-slash URLs", () => {
-  assert.equal(EXPECTED_ROUTES.length, 16);
+test("resolveRoute resolves all 20 routes across plain, query-string, and trailing-slash URLs", () => {
+  assert.equal(EXPECTED_ROUTES.length, 20);
   assert.deepEqual(Object.keys(ROUTES).sort(), [...EXPECTED_ROUTES].sort());
 
   for (const route of EXPECTED_ROUTES) {
