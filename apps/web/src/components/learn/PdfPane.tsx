@@ -2,7 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayo
 import { GlobalWorkerOptions, TextLayer, getDocument, type PDFDocumentProxy, type PDFPageProxy, type PageViewport } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { findRange, rangeRects, rangeText, type Anchor, type PdfTextItem } from "../../utils/learnAnchors";
-import { condense, pageBlocks, type MarkedRange, type TextBlock } from "../../utils/learnText";
+import { condenseWithContext, pageBlocks, type CondensedBlock, type Context, type MarkedRange, type TextBlock } from "../../utils/learnText";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -206,6 +206,40 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, mark
   );
 
   const [textReady, setTextReady] = useState(0);
+
+  // The page being read: the one a third of the way down the view.
+  const [current, setCurrent] = useState(1);
+  const topsRef = useRef(tops);
+  topsRef.current = tops;
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !doc) return;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      const line = el.scrollTop + el.clientHeight / 3;
+      let page = 1;
+      if (view === "pdf") {
+        const all = topsRef.current;
+        for (let i = 0; i < all.length && all[i] <= line; i++) page = i + 1;
+      } else {
+        for (const block of el.querySelectorAll<HTMLElement>("[data-page]")) {
+          if (block.offsetTop > line) break;
+          page = Number(block.dataset.page) || page;
+        }
+      }
+      setCurrent(page);
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(read);
+    };
+    read();
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [doc, view, tops, textReady]);
   const latest = useRef({ highlights, scrollTo });
   latest.current = { highlights, scrollTo };
   // A new step: bring its first passage into view (once the document, or its text, is there).
@@ -327,6 +361,11 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(({ url, highlights, mark
           </div>
         )}
       </div>
+      {doc && (
+        <span className="learn-pdf-page" role="status" aria-label={`Page ${current} of ${sizes.length}`}>
+          {current} / {sizes.length}
+        </span>
+      )}
     </div>
   );
 });
@@ -527,10 +566,21 @@ interface PageItems {
  */
 const TextView: React.FC<TextViewProps> = ({ doc, pageText, highlights, marking, condensed, keepHeadings, fontScale, onReady }) => {
   const [pages, setPages] = useState<PageItems[]>([]);
+  // Context opened around passages in the condensed text, by the passage block's place in the full text.
+  const [context, setContext] = useState<ReadonlyMap<number, Context>>(new Map());
+  const openMore = (source: number, side: keyof Context, by: number) =>
+    setContext((was) => {
+      const next = new Map(was);
+      const c = { before: 0, after: 0, ...next.get(source) };
+      c[side] = by === 0 ? 0 : c[side] + by;
+      next.set(source, c);
+      return next;
+    });
 
   useEffect(() => {
     let live = true;
     setPages([]);
+    setContext(new Map());
     (async () => {
       const got: PageItems[] = [];
       for (let n = 1; n <= doc.numPages; n++) {
@@ -562,8 +612,8 @@ const TextView: React.FC<TextViewProps> = ({ doc, pageText, highlights, marking,
       }
       all.push(...pageBlocks(p.items, i + 1, p.height, ranges));
     });
-    return condensed ? condense(all, keepHeadings) : all;
-  }, [pages, highlights, condensed, keepHeadings]);
+    return condensed ? condenseWithContext(all, keepHeadings, context) : all;
+  }, [pages, highlights, condensed, keepHeadings, context]);
 
   const dim = marking === "focus" && highlights.length > 0;
   if (!pages.length) return <p className="learn-pdf-msg">Reading the paper's text...</p>;
@@ -573,10 +623,12 @@ const TextView: React.FC<TextViewProps> = ({ doc, pageText, highlights, marking,
         <p className="learn-text-note">{highlights.length ? "Looking for the passages..." : "No passages are marked for this step, so there is nothing to condense to."}</p>
       )}
       {blocks.map((b, i) => {
-        const Tag = b.kind === "heading" ? "h3" : "p";
+        const Tag = b.kind === "heading" ? "h3" : "div";
+        const passage = condensed && (b as CondensedBlock).role === "passage" ? (b as CondensedBlock) : null;
+        const open = passage ? { before: 0, after: 0, ...context.get(passage.source) } : null;
         const newPage = i === 0 || blocks[i - 1].page !== b.page;
         return (
-          <Tag key={i} className={b.kind === "heading" ? "learn-text-h" : "learn-text-p"} data-starts={b.starts.length ? b.starts.join(" ") : undefined}>
+          <Tag key={i} className={`${b.kind === "heading" ? "learn-text-h" : "learn-text-p"} ${condensed && (b as CondensedBlock).role === "context" ? "is-context" : ""}`} data-page={b.page} data-starts={b.starts.length ? b.starts.join(" ") : undefined}>
             {newPage && (
               <span className="learn-text-page" aria-label={`Page ${b.page}`}>
                 p. {b.page}
@@ -599,6 +651,30 @@ const TextView: React.FC<TextViewProps> = ({ doc, pageText, highlights, marking,
                   {s.text}
                 </span>
               )
+            )}
+            {passage && open && (
+              <>
+                <span className="learn-more is-before">
+                  <button type="button" title="Show the paragraph before this passage" aria-label="Show the paragraph before this passage" onClick={() => openMore(passage.source, "before", 1)}>
+                    +
+                  </button>
+                  {open.before > 0 && (
+                    <button type="button" title="Hide the text opened before this passage" aria-label="Hide the text opened before this passage" onClick={() => openMore(passage.source, "before", 0)}>
+                      −
+                    </button>
+                  )}
+                </span>
+                <span className="learn-more is-after">
+                  {open.after > 0 && (
+                    <button type="button" title="Hide the text opened after this passage" aria-label="Hide the text opened after this passage" onClick={() => openMore(passage.source, "after", 0)}>
+                      −
+                    </button>
+                  )}
+                  <button type="button" title="Show the paragraph after this passage" aria-label="Show the paragraph after this passage" onClick={() => openMore(passage.source, "after", 1)}>
+                    +
+                  </button>
+                </span>
+              </>
             )}
           </Tag>
         );

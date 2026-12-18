@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findRange, type PdfTextItem } from "../src/utils/learnAnchors.ts";
-import { condense, pageBlocks, type TextBlock } from "../src/utils/learnText.ts";
+import { condense, condenseWithContext, pageBlocks, type TextBlock } from "../src/utils/learnText.ts";
 
 const H = 800;
 /** One line of text at (x, y); `size` is its type size and `font` its face. */
@@ -65,4 +65,23 @@ test("condensed, only the passages stay, with the headings when they are kept", 
   );
   assert.deepEqual(condense(blocks, false).map(text), ["… We interviewed 22 teachers."]);
   assert.deepEqual(condense(pageBlocks(page, 4, H), false), [], "nothing marked, nothing kept");
+});
+
+test("context can be opened before and after a condensed passage, a paragraph at a time", () => {
+  const range = findRange(page, { from: "Recruitment went", to: "district office," })!;
+  const blocks = pageBlocks(page, 4, H, [{ id: "method-1", colour: "#f19837", range }]);
+  const at = blocks.findIndex((b) => b.segments.some((s) => s.marks.length));
+  const shown = (before: number, after: number) => condenseWithContext(blocks, false, new Map([[at, { before, after }]])).map((b) => [b.role, text(b)]);
+
+  assert.deepEqual(shown(0, 0), [["passage", "Recruitment went through the district office, …"]]);
+  assert.deepEqual(shown(1, 0), [
+    ["context", "Our study was conducted in one large district. We interviewed 22 teachers."],
+    ["passage", "Recruitment went through the district office, which sent an email to all teachers."],
+  ]);
+  assert.deepEqual(shown(0, 2).map(([role]) => role), ["passage", "heading", "context"], "a heading in the opened text shows as a heading");
+  assert.equal(shown(9, 9).length, blocks.length, "opening stops at the ends of the text");
+  // Context asked for on a block that holds no passage is ignored.
+  assert.deepEqual(condenseWithContext(blocks, false, new Map([[0, { before: 0, after: 3 }]])).map((b) => b.role), ["passage"]);
+  // Without any context it is condense() with each block's place added.
+  assert.deepEqual(condenseWithContext(blocks, true, new Map()).map(text), condense(blocks, true).map(text));
 });

@@ -62,7 +62,8 @@
 .learn-pdf-missing { padding: 40px 28px; color: var(--ink-muted); max-width: 52ch; }
 
 /* ---- The PDF ---- */
-.learn-pdf { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.learn-pdf { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.learn-pdf-page { position: absolute; right: 18px; bottom: 12px; z-index: 5; padding: 3px 9px; font-size: 12px; font-variant-numeric: tabular-nums; color: #fff; background: rgb(30 28 24 / 0.78); border-radius: 999px; pointer-events: none; }
 .learn-pdf-bar { flex: none; display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; align-items: center; padding: 4px 12px; font-size: 12px; color: var(--ink-faint); border-bottom: 1px solid var(--border); background: var(--panel-alt); }
 .learn-pdf-zoom button { font: inherit; background: var(--panel); border: 1px solid var(--border); padding: 1px 8px; cursor: pointer; min-width: 28px; }
 .learn-pdf-zoom button + button { border-left: none; }
@@ -88,6 +89,12 @@
 .learn-text.is-dim .learn-rest { opacity: calc(1 - var(--learn-fade, 0.66)); }
 .learn-text.is-highlight .learn-key { background: color-mix(in srgb, var(--learn-hl, #ffd400) 40%, transparent); border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .learn-text.is-dim .learn-text-h .learn-rest { opacity: max(0.6, calc(1 - var(--learn-fade, 0.66))); }
+.learn-more { position: absolute; left: 100%; margin-left: 8px; display: inline-flex; flex-direction: column; gap: 2px; }
+.learn-more.is-before { top: 0.2em; }
+.learn-more.is-after { bottom: 0.2em; }
+.learn-more button { width: 20px; height: 20px; padding: 0; font: 14px/1 var(--sans, system-ui, sans-serif); color: var(--ink-muted); background: var(--panel); border: 1px solid var(--border); border-radius: 50%; cursor: pointer; }
+.learn-more button:hover, .learn-more button:focus-visible { color: var(--ink); border-color: var(--ink-muted); }
+.learn-text-p.is-context { border-left: 2px solid var(--border); padding-left: 12px; margin-left: -14px; }
 .learn-text-dots { position: absolute; right: 100%; top: 0.55em; margin-right: 8px; display: inline-flex; gap: 3px; }
 .learn-text-dot { width: 8px; height: 8px; border-radius: 50%; }
 .learn-text-page { position: absolute; right: 100%; top: -1.3em; margin-right: 8px; font: 10px/1 var(--sans, system-ui, sans-serif); color: var(--ink-faint); white-space: nowrap; }

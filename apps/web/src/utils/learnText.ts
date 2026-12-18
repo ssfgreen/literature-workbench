@@ -231,3 +231,46 @@ export function condense(blocks: TextBlock[], keepHeadings: boolean): TextBlock[
   }
   return out;
 }
+
+/** How many blocks of context are opened before and after a passage's block (0: none). */
+export interface Context {
+  before: number;
+  after: number;
+}
+
+/** A block of the condensed text: where it is in the full text, and what it is there for. */
+export interface CondensedBlock extends TextBlock {
+  /** Its place among the page blocks the condensed text was made from. */
+  source: number;
+  /** "passage": holds marked text. "context": opened around a passage. "heading": a kept heading. */
+  role: "passage" | "context" | "heading";
+  /** A passage block shown whole, because context around it is open. */
+  whole?: boolean;
+}
+
+/**
+ * condense(), with context that can be opened around a passage: `context` says, by a passage block's
+ * place in `blocks`, how many blocks before and after it to show in full. Opening either side also
+ * shows the passage's own paragraph whole. Context never repeats a block that is already shown.
+ */
+export function condenseWithContext(blocks: TextBlock[], keepHeadings: boolean, context: ReadonlyMap<number, Context>): CondensedBlock[] {
+  const marked = (b: TextBlock) => b.segments.some((s) => s.marks.length);
+  const opened = new Set<number>();
+  const whole = new Set<number>();
+  for (const [i, c] of context) {
+    if (!blocks[i] || !marked(blocks[i]) || (c.before <= 0 && c.after <= 0)) continue;
+    whole.add(i);
+    for (let k = 1; k <= c.before && i - k >= 0; k++) opened.add(i - k);
+    for (let k = 1; k <= c.after && i + k < blocks.length; k++) opened.add(i + k);
+  }
+  const out: CondensedBlock[] = [];
+  blocks.forEach((b, i) => {
+    const has = marked(b);
+    // A neighbour that is itself a passage is shown whole too: that is its context.
+    if (has && (whole.has(i) || opened.has(i))) out.push({ ...b, source: i, role: "passage", whole: true });
+    else if (has) out.push({ ...condense([b], keepHeadings)[0], source: i, role: "passage" });
+    else if (opened.has(i)) out.push({ ...b, source: i, role: b.kind === "heading" ? "heading" : "context" });
+    else if (b.kind === "heading" && keepHeadings) out.push({ ...b, source: i, role: "heading" });
+  });
+  return out;
+}
