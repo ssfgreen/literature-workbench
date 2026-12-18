@@ -1,0 +1,695 @@
+// Focus reading: a paper's full text (the reader text from /api/focus-reading) with the passages an
+// agent picked at full strength and the rest dimmed, a coloured dot in the left margin beside the line
+// where each passage starts, a switch for the dimming and a legend that filters the colours.
+//
+// The highlights are an agent draft (provenance "agent_draft"): read-only reading aids, never the
+// owner's own highlights, and labelled as such in the toolbar and in every pop-up.
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { FOCUS_COLOURS, type FocusColour } from "@lit-workbench/core/focusReading";
+import type { PaperNode } from "../types";
+import { COLOUR_BY_CLASS } from "../utils/highlights";
+import { cutRuns, parseReaderBlocksCached, type Block, type FocusHighlight, type Piece, type Run } from "../utils/readerBlocks";
+import { loadFocusPrefs, saveFocusPrefs, useFocusPaper, type FocusHighlightSet, type FocusIndexRow, type FocusPrefs, type FocusText } from "../utils/focusReadingStore";
+import "./focusReading.css";
+
+/** The four colours the agent may use, with the abstract palette's labels. */
+export const FOCUS_LABELS: Record<FocusColour, { label: string; meaning: string }> = {
+  purple: { label: "Heading", meaning: "Section heading" },
+  yellow: { label: "Claim", meaning: "Important claim by the authors" },
+  orange: { label: "Definition", meaning: "Definition of a term or measure" },
+  blue: { label: "Citation", meaning: "Citation to other work" },
+};
+
+const hexOf = (c: FocusColour): string => COLOUR_BY_CLASS.get(c)?.hex ?? "#aaaaaa";
+const colourVar = (c: FocusColour) => ({ ["--fr" as string]: hexOf(c) }) as React.CSSProperties;
+
+const COARSE = "(pointer: coarse)";
+const REDUCED = "(prefers-reduced-motion: reduce)";
+
+function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => typeof matchMedia === "function" && matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const m = matchMedia(query);
+    const sync = () => setOn(m.matches);
+    sync();
+    if (m.addEventListener) m.addEventListener("change", sync);
+    else m.addListener(sync);
+    return () => (m.removeEventListener ? m.removeEventListener("change", sync) : m.removeListener(sync));
+  }, [query]);
+  return on;
+}
+
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia(REDUCED).matches;
+
+export const isTyping = (t: EventTarget | null): boolean => {
+  const el = t as HTMLElement | null;
+  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+};
+
+const shortDate = (iso: string | null): string => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+};
+
+const percent = (x: number): string => {
+  const p = x * 100;
+  return p > 0 && p < 1 ? p.toFixed(1) : String(Math.round(p));
+};
+
+// ---------------------------------------------------------------------------------------------
+// Rendering blocks
+// ---------------------------------------------------------------------------------------------
+
+const NO_HIGHLIGHTS: FocusHighlight[] = [];
+
+function wrapMarks(run: Run, content: React.ReactNode, key: React.Key): React.ReactNode {
+  let node = content;
+  for (let i = run.marks.length - 1; i >= 0; i--) {
+    const m = run.marks[i];
+    node = m === "strong" ? <strong>{node}</strong> : m === "em" ? <em>{node}</em> : m === "code" ? <code>{node}</code> : m === "sup" ? <sup>{node}</sup> : <sub>{node}</sub>;
+  }
+  if (run.href) {
+    node = (
+      <a href={run.href} target="_blank" rel="noreferrer noopener">
+        {node}
+      </a>
+    );
+  }
+  return <React.Fragment key={key}>{node}</React.Fragment>;
+}
+
+function pieceNode(p: Piece, key: React.Key): React.ReactNode {
+  if (p.run.text === "\n" && p.text === "\n") return <br key={key} />;
+  return wrapMarks(p.run, p.text, key);
+}
+
+/** The runs of one block, cut at the highlights; text outside a highlight is dimmable unless `steady`. */
+function Inline({ runs, hls, steady }: { runs: Run[]; hls: FocusHighlight[]; steady?: boolean }): React.ReactElement {
+  const pieces = cutRuns(runs, hls);
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  while (i < pieces.length) {
+    const h = pieces[i].hl;
+    let j = i + 1;
+    while (j < pieces.length && pieces[j].hl?.seq === h?.seq && !!pieces[j].hl === !!h) j++;
+    const group = pieces.slice(i, j).map((p, k) => pieceNode(p, k));
+    if (h) {
+      out.push(
+        <mark key={i} className={`fr-hl fr-${h.colour}`} data-seq={h.seq} tabIndex={pieces[i].first ? 0 : -1} style={colourVar(h.colour)}>
+          {group}
+        </mark>
+      );
+    } else if (steady) out.push(<React.Fragment key={i}>{group}</React.Fragment>);
+    else
+      out.push(
+        <span key={i} className="fr-rest">
+          {group}
+        </span>
+      );
+    i = j;
+  }
+  return <>{out}</>;
+}
+
+const BlockView = React.memo(function BlockView({ block, hls, marker }: { block: Block; hls: FocusHighlight[]; marker?: string }) {
+  switch (block.kind) {
+    case "page":
+      return (
+        <div className="fr-page" role="separator" aria-label={`Page ${block.page}`}>
+          <span>p. {block.page}</span>
+        </div>
+      );
+    case "heading": {
+      const Tag = `h${Math.min(6, block.level + 1)}` as "h2";
+      // Headings are never dimmed: they keep the reader oriented.
+      return (
+        <Tag className={`fr-h fr-h${Math.min(block.level, 4)}`}>
+          <Inline runs={block.runs} hls={hls} steady />
+        </Tag>
+      );
+    }
+    case "paragraph":
+      return (
+        <p className="fr-p">
+          <Inline runs={block.runs} hls={hls} />
+        </p>
+      );
+    case "quote":
+      return (
+        <blockquote className="fr-quote">
+          <Inline runs={block.runs} hls={hls} />
+        </blockquote>
+      );
+    case "list_item":
+      return (
+        <div className={`fr-li ${block.ordered ? "fr-ol" : ""}`}>
+          <span className="fr-li-marker fr-rest" aria-hidden="true">
+            {marker}
+          </span>
+          <span>
+            <Inline runs={block.runs} hls={hls} />
+          </span>
+        </div>
+      );
+    case "table":
+      return (
+        <div className="fr-table-wrap" tabIndex={0} role="region" aria-label="Table">
+          <table className="fr-table">
+            <tbody>
+              {block.rows.map((row, r) => (
+                <tr key={r} className={r === 0 ? "fr-thead" : undefined}>
+                  {row.map((cell, c) => (
+                    <td key={c}>
+                      <Inline runs={cell} hls={hls} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    case "code":
+      return (
+        <pre className="fr-code">
+          <span className="fr-rest">{block.text}</span>
+        </pre>
+      );
+    case "figure":
+      // Always faint, so never dimmed again inside.
+      return (
+        <figure className="fr-figure" aria-label={block.label}>
+          <figcaption>{block.label}</figcaption>
+          {block.inner.map((b, i) => (
+            <BlockView key={i} block={b} hls={NO_HIGHLIGHTS} />
+          ))}
+        </figure>
+      );
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Margin dots
+// ---------------------------------------------------------------------------------------------
+
+interface DotRow {
+  y: number;
+  items: FocusHighlight[];
+}
+
+/** Highlights whose first lines are within this many pixels sit on one line in the margin. */
+const SAME_LINE = 4;
+const MAX_DOTS = 3;
+
+function measureDots(body: HTMLElement, col: HTMLElement, visible: FocusHighlight[]): DotRow[] {
+  // Read pass: the first mark of each passage, then its first line box.
+  const first = new Map<number, HTMLElement>();
+  for (const el of col.querySelectorAll<HTMLElement>("mark[data-seq]")) {
+    const s = Number(el.dataset.seq);
+    if (!first.has(s)) first.set(s, el);
+  }
+  const base = body.getBoundingClientRect().top;
+  const placed: Array<{ h: FocusHighlight; y: number }> = [];
+  for (const h of visible) {
+    const r = first.get(h.seq)?.getClientRects()[0];
+    if (r) placed.push({ h, y: r.top + r.height / 2 - base });
+  }
+  placed.sort((a, b) => a.y - b.y || a.h.start - b.h.start);
+  const rows: DotRow[] = [];
+  for (const p of placed) {
+    const last = rows[rows.length - 1];
+    if (last && Math.abs(p.y - last.y) <= SAME_LINE) last.items.push(p.h);
+    else rows.push({ y: Math.round(p.y * 10) / 10, items: [p.h] });
+  }
+  return rows;
+}
+
+const rowsKey = (rows: DotRow[]) => rows.map((r) => `${r.y}:${r.items.map((h) => h.seq).join(",")}`).join("|");
+
+// ---------------------------------------------------------------------------------------------
+// The pop-up
+// ---------------------------------------------------------------------------------------------
+
+interface Pop {
+  seq: number;
+  el: HTMLElement;
+  pinned: boolean;
+}
+
+function FocusPopover({ h, anchor, sheet, model, onClose }: { h: FocusHighlight; anchor: HTMLElement; sheet: boolean; model: string | null; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const place = useCallback(() => {
+    const el = ref.current;
+    if (!el || sheet) return;
+    if (!document.contains(anchor)) return onClose();
+    const rect = anchor.getClientRects()[0] ?? anchor.getBoundingClientRect();
+    const w = el.offsetWidth;
+    const hgt = el.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let top = rect.bottom + 8;
+    if (top + hgt > vh - 8 && rect.top - hgt - 8 > 8) top = rect.top - hgt - 8;
+    top = Math.max(8, Math.min(top, vh - hgt - 8));
+    const left = Math.max(8, Math.min(vw - w - 8, rect.left));
+    setPos((p) => (p && p.top === top && p.left === left ? p : { top, left }));
+  }, [anchor, sheet, onClose]);
+  useLayoutEffect(place, [place, h.seq]);
+  useEffect(() => {
+    if (sheet) return;
+    let frame = 0;
+    const follow = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(place);
+    };
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+    };
+  }, [place, sheet]);
+  const { label, meaning } = FOCUS_LABELS[h.colour];
+  return createPortal(
+    <div
+      ref={ref}
+      id="fr-pop"
+      className={`fr-pop ${sheet ? "fr-sheet" : ""}`}
+      role={sheet ? "dialog" : "tooltip"}
+      aria-label={sheet ? `${label}: why this passage` : undefined}
+      style={sheet ? undefined : pos ? { top: pos.top, left: pos.left } : { top: -9999, left: -9999 }}
+    >
+      <div className="fr-pop-head">
+        <span className="fr-swatch" style={colourVar(h.colour)} aria-hidden="true" />
+        <strong title={meaning}>{label}</strong>
+        {h.page !== null && <span className="fr-pop-page">p. {h.page}</span>}
+        {sheet && (
+          <button type="button" className="proj-focus-quiet fr-pop-close" onClick={onClose}>
+            Close
+          </button>
+        )}
+      </div>
+      {h.why && <p className="fr-pop-why">{h.why}</p>}
+      <p className="fr-pop-prov">
+        Picked by {model ?? "an AI model"}. Agent draft, not your highlight.
+      </p>
+    </div>,
+    document.body
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The reader
+// ---------------------------------------------------------------------------------------------
+
+interface ReaderProps {
+  text: FocusText;
+  set: FocusHighlightSet | null;
+  keysPaused?: boolean;
+}
+
+function Reader({ text, set, keysPaused }: ReaderProps) {
+  const [prefs, setPrefsState] = useState<FocusPrefs>(loadFocusPrefs);
+  const setPrefs = useCallback((f: (p: FocusPrefs) => FocusPrefs) => {
+    setPrefsState((p) => {
+      const next = f(p);
+      saveFocusPrefs(next);
+      return next;
+    });
+  }, []);
+  const items = useMemo(() => (set && !set.stale ? set.items : []), [set]);
+  const has = items.length > 0;
+  const hidden = useMemo(() => new Set<FocusColour>(prefs.hidden), [prefs.hidden]);
+  const visible = useMemo(() => items.filter((h) => !hidden.has(h.colour)), [items, hidden]);
+  const byColour = useMemo(() => {
+    const m = new Map<FocusColour, number>(FOCUS_COLOURS.map((c) => [c, 0]));
+    for (const h of items) m.set(h.colour, (m.get(h.colour) ?? 0) + 1);
+    return m;
+  }, [items]);
+  const blocks = useMemo(() => parseReaderBlocksCached(text.sha256, text.body), [text.sha256, text.body]);
+  // Each block gets the visible highlights that touch it; a block with none keeps one shared empty
+  // array, so changing the filter re-renders only the blocks it affects.
+  const perBlock = useMemo(() => {
+    let k = 0;
+    return blocks.map((b) => {
+      while (k < visible.length && visible[k].end <= b.start) k++;
+      const touch: FocusHighlight[] = [];
+      for (let i = k; i < visible.length && visible[i].start < b.end; i++) if (visible[i].end > b.start) touch.push(visible[i]);
+      return touch.length ? touch : NO_HIGHLIGHTS;
+    });
+  }, [blocks, visible]);
+  const markers = useMemo(
+    () => blocks.map((b) => (b.kind === "list_item" ? (text.body.slice(b.start, b.runs[0]?.start ?? b.end).trim().replace(/^[-*+]$/, "•") || "•") : undefined)),
+    [blocks, text.body]
+  );
+
+  const coarse = useMedia(COARSE);
+  const body = useRef<HTMLDivElement>(null);
+  const col = useRef<HTMLDivElement>(null);
+  const [rows, setRows] = useState<DotRow[]>([]);
+  const [pop, setPop] = useState<Pop | null>(null);
+  const popRef = useRef(pop);
+  popRef.current = pop;
+
+  // Margin dots: one read pass and one write pass, after layout, on resize, once fonts load and when
+  // the filter changes.
+  const measure = useCallback(() => {
+    if (!body.current || !col.current) return;
+    const next = measureDots(body.current, col.current, visible);
+    setRows((prev) => (rowsKey(prev) === rowsKey(next) ? prev : next));
+  }, [visible]);
+  useLayoutEffect(measure, [measure, perBlock]);
+  useEffect(() => {
+    const el = col.current;
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const ro = typeof ResizeObserver !== "undefined" && el ? new ResizeObserver(later) : null;
+    if (el) ro?.observe(el);
+    let live = true;
+    void document.fonts?.ready.then(() => live && later());
+    return () => {
+      live = false;
+      cancelAnimationFrame(frame);
+      ro?.disconnect();
+    };
+  }, [measure]);
+
+  const bySeq = useMemo(() => new Map(items.map((h) => [h.seq, h])), [items]);
+  const closePop = useCallback(() => setPop(null), []);
+  // A hidden colour's pop-up goes with it.
+  useEffect(() => {
+    if (pop && !visible.some((h) => h.seq === pop.seq)) setPop(null);
+  }, [visible, pop]);
+
+  const firstMark = (seq: number) => col.current?.querySelector<HTMLElement>(`mark[data-seq="${seq}"]`) ?? null;
+
+  const flash = (seq: number) => {
+    const marks = col.current?.querySelectorAll<HTMLElement>(`mark[data-seq="${seq}"]`);
+    marks?.forEach((m) => {
+      m.classList.remove("fr-flash");
+      void m.offsetWidth;
+      m.classList.add("fr-flash");
+    });
+    window.setTimeout(() => marks?.forEach((m) => m.classList.remove("fr-flash")), 1000);
+  };
+
+  const goTo = (h: FocusHighlight, open: boolean) => {
+    const m = firstMark(h.seq);
+    if (!m) return;
+    m.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+    flash(h.seq);
+    if (open) {
+      m.focus({ preventScroll: true });
+      setPop({ seq: h.seq, el: m, pinned: true });
+    }
+  };
+
+  const onDot = (h: FocusHighlight, el: HTMLElement) => {
+    goTo(h, false);
+    // A tap has no hover: it opens the pop-up as a sheet.
+    if (coarse) setPop({ seq: h.seq, el, pinned: true });
+    else setPop(null);
+  };
+
+  // Keys: d dims, ] and [ step through the visible passages, Esc closes the pop-up.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (keysPaused || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      if (e.key === "Escape" && popRef.current) {
+        e.preventDefault();
+        setPop(null);
+        return;
+      }
+      if (!has) return;
+      if (e.key === "d") {
+        e.preventDefault();
+        setPrefs((p) => ({ ...p, dim: !p.dim }));
+      } else if ((e.key === "]" || e.key === "[") && visible.length) {
+        e.preventDefault();
+        const cur = popRef.current ? bySeq.get(popRef.current.seq) : undefined;
+        let target: FocusHighlight | undefined;
+        if (cur) target = e.key === "]" ? visible.find((h) => h.start > cur.start) : [...visible].reverse().find((h) => h.start < cur.start);
+        else {
+          const below = nextBelow(visible, col.current);
+          const at = below ? visible.indexOf(below) : 0;
+          target = e.key === "]" ? below : visible[Math.max(0, at - 1)];
+        }
+        if (target) goTo(target, true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // A press outside the pop-up, a passage and a dot closes a pinned pop-up.
+  useEffect(() => {
+    if (!pop?.pinned) return;
+    const down = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest?.(".fr-pop, mark.fr-hl, .fr-dot")) return;
+      setPop(null);
+    };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, [pop?.pinned]);
+
+  const target = (t: EventTarget | null) => (t as HTMLElement | null)?.closest?.<HTMLElement>("mark.fr-hl[data-seq], .fr-dot[data-seq]") ?? null;
+  const seqOf = (el: HTMLElement) => Number(el.dataset.seq);
+
+  const handlers = {
+    onMouseOver: (e: React.MouseEvent) => {
+      if (coarse || popRef.current?.pinned) return;
+      const el = target(e.target);
+      if (el && popRef.current?.el !== el) setPop({ seq: seqOf(el), el, pinned: false });
+    },
+    onMouseOut: (e: React.MouseEvent) => {
+      if (coarse || popRef.current?.pinned) return;
+      const el = target(e.target);
+      if (el && !el.contains(e.relatedTarget as Node | null)) setPop(null);
+    },
+    onFocus: (e: React.FocusEvent) => {
+      const el = target(e.target);
+      if (el && !(popRef.current?.pinned && popRef.current.seq === seqOf(el))) setPop({ seq: seqOf(el), el, pinned: false });
+    },
+    onBlur: (e: React.FocusEvent) => {
+      if (popRef.current?.pinned) return;
+      if (target(e.target)) setPop(null);
+    },
+    onClick: (e: React.MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest("a[href]")) return;
+      const el = t.closest<HTMLElement>("mark.fr-hl[data-seq]");
+      if (!el) return;
+      const seq = seqOf(el);
+      setPop((p) => (p?.pinned && p.seq === seq ? null : { seq, el, pinned: true }));
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      // Enter or Space on a passage pins its pop-up, as a click does.
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const el = (e.target as HTMLElement).closest<HTMLElement>("mark.fr-hl[data-seq]");
+      if (!el || e.target !== el) return;
+      e.preventDefault();
+      const seq = seqOf(el);
+      setPop((p) => (p?.pinned && p.seq === seq ? null : { seq, el, pinned: true }));
+    },
+  };
+
+  const popH = pop ? bySeq.get(pop.seq) : undefined;
+  const dimmed = has && prefs.dim;
+  const model = set?.model ?? null;
+  const when = shortDate(set?.created_at ?? null);
+
+  return (
+    <div className={`fr-reader ${dimmed ? "fr-dimmed" : ""}`} {...handlers}>
+      <div className="fr-toolbar" role="toolbar" aria-label="Focus reading">
+        {has ? (
+          <>
+            <span
+              className="fr-prov"
+              title={`Picked by ${model ?? "an AI model"}${when ? ` on ${when}` : ""}. An agent draft: these are not your highlights and are never sent to Zotero.`}
+            >
+              <FourDots />
+              AI focus · agent draft
+            </span>
+            <button
+              type="button"
+              className="fr-switch"
+              aria-pressed={prefs.dim}
+              onClick={() => setPrefs((p) => ({ ...p, dim: !p.dim }))}
+              title="Dim the text outside the passages (d)"
+            >
+              <span className="fr-switch-track" aria-hidden="true" />
+              Dim the rest
+            </button>
+            <div className="fr-legend" role="group" aria-label="Colours shown">
+              {FOCUS_COLOURS.map((c) => {
+                const shown = !hidden.has(c);
+                const { label, meaning } = FOCUS_LABELS[c];
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    className="fr-chip"
+                    aria-pressed={shown}
+                    style={colourVar(c)}
+                    title={`${meaning}. ${shown ? "Click to hide these" : "Click to show these"}.`}
+                    onClick={() => setPrefs((p) => ({ ...p, hidden: shown ? [...p.hidden, c] : p.hidden.filter((x) => x !== c) }))}
+                  >
+                    <span className="fr-chip-dot" aria-hidden="true" />
+                    <span className="fr-chip-label">{label}</span>
+                    <span className="fr-chip-n">{byColour.get(c) ?? 0}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="fr-stats">
+              {items.length} passages, {percent(set?.coverage ?? 0)}% of the text
+            </span>
+          </>
+        ) : (
+          <span className="fr-none">{set?.stale ? "No AI focus highlights for this version of the text yet" : "No AI focus highlights for this paper yet"}</span>
+        )}
+      </div>
+      <div className="fr-body" ref={body}>
+        <div className="fr-text" ref={col}>
+          {blocks.map((b, i) => (
+            <BlockView key={`${b.start}:${b.kind}`} block={b} hls={perBlock[i]} marker={markers[i]} />
+          ))}
+        </div>
+        {has && (
+          <div className="fr-gutter" aria-label="Passages in the margin">
+            {rows.map((r) => {
+              const shown = r.items.length > MAX_DOTS ? r.items.slice(0, MAX_DOTS - 1) : r.items;
+              const more = r.items.length - shown.length;
+              return (
+                <div key={`${r.y}:${r.items[0].seq}`} className="fr-dots" style={{ top: r.y }}>
+                  {more > 0 && (
+                    <button
+                      type="button"
+                      className="fr-more"
+                      data-seq={r.items[shown.length].seq}
+                      aria-label={`${more} more passages start on this line`}
+                      onClick={(e) => onDot(r.items[shown.length], e.currentTarget)}
+                    >
+                      +{more}
+                    </button>
+                  )}
+                  {shown.map((h) => (
+                    <button
+                      key={h.seq}
+                      type="button"
+                      className={`fr-dot fr-${h.colour}`}
+                      data-seq={h.seq}
+                      style={colourVar(h.colour)}
+                      aria-label={`${FOCUS_LABELS[h.colour].label}: ${h.quote.slice(0, 60)}`}
+                      onClick={(e) => onDot(h, e.currentTarget)}
+                    />
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      {pop && popH && <FocusPopover h={popH} anchor={pop.el} sheet={coarse} model={model} onClose={closePop} />}
+    </div>
+  );
+}
+
+/** The first visible passage at or below the top of the visible part of the text. */
+function nextBelow(visible: FocusHighlight[], col: HTMLElement | null): FocusHighlight | undefined {
+  if (!col) return visible[0];
+  const marks = new Map<number, HTMLElement>();
+  for (const el of col.querySelectorAll<HTMLElement>("mark[data-seq]")) {
+    const s = Number(el.dataset.seq);
+    if (!marks.has(s)) marks.set(s, el);
+  }
+  for (const h of visible) {
+    const r = marks.get(h.seq)?.getBoundingClientRect();
+    if (r && r.top >= 60) return h;
+  }
+  return visible[0];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Public components
+// ---------------------------------------------------------------------------------------------
+
+/** The reader itself: toolbar, margin, text and pop-up, for one paper. */
+export const FocusReadingText: React.FC<{ paperId: string; keysPaused?: boolean }> = ({ paperId, keysPaused }) => {
+  const data = useFocusPaper(paperId);
+  if (data.state === "error")
+    return (
+      <p className="fr-status fr-error" role="alert">
+        {data.message}{" "}
+        <button type="button" className="tab-btn" onClick={data.retry}>
+          Try again
+        </button>
+      </p>
+    );
+  if (data.state !== "ok") return <p className="fr-status">{data.state === "loading" ? "Loading the full text…" : "No full text loaded for this work."}</p>;
+  return <Reader key={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} />;
+};
+
+/** The four-dot glyph that marks agent highlights. */
+const FourDots = () => (
+  <span className="fr-prov-glyph" aria-hidden="true">
+    {FOCUS_COLOURS.map((c) => (
+      <i key={c} style={colourVar(c)} />
+    ))}
+  </span>
+);
+
+/** The Reading list's "Full text" chip: opens focus reading; the four dots when there are agent highlights. */
+export const FullTextChip: React.FC<{ row: FocusIndexRow; onOpen: () => void }> = ({ row, onOpen }) => {
+  const ai = (row.kept ?? 0) > 0;
+  return (
+    <button
+      type="button"
+      className="pp-chip fr-open-chip"
+      onClick={onOpen}
+      title={ai ? "AI focus highlights available" : "Read the full text"}
+      aria-label={ai ? "Full text, with AI focus highlights" : "Full text"}
+    >
+      {ai && <FourDots />}
+      Full text
+    </button>
+  );
+};
+
+/** The focus reading page (?tab=paper&paper=<id>&reader=1): title block, back button and the reader. */
+export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | null; backLabel: string; onBack: () => void }> = ({ paperId, paper, backLabel, onBack }) => {
+  const shell = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    shell.current?.scrollTo?.(0, 0);
+  }, [paperId]);
+  return (
+    <div className="pp-shell fr-page-shell" ref={shell}>
+      <header className="pp-head fr-page-head">
+        <div className="pp-toolbar">
+          <button type="button" className="tab-btn" onClick={onBack}>
+            ← {backLabel}
+          </button>
+        </div>
+        <h2 className="pp-title">{paper?.title ?? paperId}</h2>
+        {paper && (
+          <div className="pp-muted">
+            {paper.authors.join(", ") || "Unknown authors"}
+            {paper.year ? ` · ${paper.year}` : ""}
+            {paper.venue ? ` · ${paper.venue}` : ""}
+          </div>
+        )}
+      </header>
+      <main className="fr-page-main">
+        <FocusReadingText paperId={paperId} />
+      </main>
+    </div>
+  );
+};

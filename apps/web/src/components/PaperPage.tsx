@@ -31,6 +31,7 @@ import { classifyGet, describeFailure } from "../utils/storeStatus";
 import { timeoutSignal } from "../utils/timeoutSignal";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 import { ReadingNote } from "./ReadingNote";
+import { useFocusIndex } from "../utils/focusReadingStore";
 
 interface Props {
   paper: PaperNode;
@@ -39,6 +40,8 @@ interface Props {
   onBack: () => void;
   backLabel: string;
   onOpenPaper: (id: string) => void;
+  /** Opens focus reading (the paper's full text); shown only when the paper has reader text. */
+  onOpenReader?: () => void;
   onOpenHighlights: () => void;
   onOpenInGraph: () => void;
   /** Present for a candidate: records a screening decision (the Screening tab's write path). */
@@ -459,6 +462,7 @@ export const PaperPage: React.FC<Props> = ({
   onBack,
   backLabel,
   onOpenPaper,
+  onOpenReader,
   onOpenHighlights,
   onOpenInGraph,
   onDecide,
@@ -469,6 +473,8 @@ export const PaperPage: React.FC<Props> = ({
 }) => {
   const viewerConfig = useViewerConfig();
   const id = paper.id;
+  const focusIndex = useFocusIndex();
+  const fullText = onOpenReader ? focusIndex.papers.get(id) : undefined;
   const [reveal, setReveal] = useState(false);
   const [art, setArt] = useState<Load<{ artifacts: ArtifactRow[] }>>({ state: "loading" });
   const [reading, setReading] = useState<Load<{ annotations: Annotation[]; state: ReadingState | null }>>({ state: "loading" });
@@ -526,9 +532,14 @@ export const PaperPage: React.FC<Props> = ({
   const counts = reading.state === "ok" ? colourCounts(reading.data.annotations ?? []) : null;
   const readState = reading.state === "ok" ? reading.data.state : null;
   const disc = DISCIPLINE_COLORS[paper.discipline];
-  const jump = (k: string) => document.getElementById(`pp-${k}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const jump = (k: string) => {
+    // Full text is a page of its own (focus reading), not a section of this one.
+    if (k === "fulltext") return onOpenReader?.();
+    document.getElementById(`pp-${k}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const nav: Array<[string, string]> = [["abstract", "Abstract"]];
+  if (fullText) nav.push(["fulltext", "Full text"]);
   if (readingList?.byId.has(paper.id)) nav.push(["reading-note", "Reading note"]);
   if (x) {
     nav.push(["glance", "At a glance"], ["claims", "Claims"]);
@@ -567,6 +578,15 @@ export const PaperPage: React.FC<Props> = ({
           <button className="tab-btn" onClick={onOpenHighlights}>
             Highlights
           </button>
+          {fullText && (
+            <button
+              className="tab-btn"
+              onClick={onOpenReader}
+              title={fullText.kept ? "Read the full text with the AI focus highlights (an agent draft)" : "Read the full text"}
+            >
+              Read full text
+            </button>
+          )}
         </div>
         <div className="pp-tags">
           <span className="badge" style={{ background: `${disc}18`, color: disc, borderColor: `${disc}44` }}>

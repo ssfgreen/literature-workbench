@@ -8,6 +8,7 @@ import abstractHighlights from "./_routes/abstract-highlights.js";
 import annotations from "./_routes/annotations.js";
 import config from "./_routes/config.js";
 import extractions from "./_routes/extractions.js";
+import focusReading from "./_routes/focus-reading.js";
 import graph from "./_routes/graph.js";
 import jobs from "./_routes/jobs.js";
 import projects from "./_routes/projects.js";
@@ -26,6 +27,7 @@ export const ROUTES = {
   annotations,
   config,
   extractions,
+  "focus-reading": focusReading,
   graph,
   jobs,
   projects,

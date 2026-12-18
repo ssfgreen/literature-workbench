@@ -30,6 +30,7 @@ test("parseUrlState returns clean defaults on empty query string", () => {
   assert.equal(s.live, true);
   assert.equal(s.tab, "reading");
   assert.equal(s.paper, null);
+  assert.equal(s.reader, false);
   assert.equal(s.run, null);
   assert.equal(s.filters, null);
   assert.equal(s.depth.size, 0);
@@ -88,6 +89,7 @@ test("round-trips unified filters, depth, venues, stage, size, and graph search"
     live: false,
     tab: "graph",
     paper: "p1",
+    reader: false,
     run: "S02-20261201",
     filters: {
       ...EMPTY_UNIFIED_FILTERS,
@@ -216,4 +218,20 @@ test("Library and Graph are one view with two displays", () => {
   const s = parseUrlState("?tab=library&view=authors&author=a1");
   assert.equal(s.view, "authors");
   assert.equal(buildSearchString(s, { phone: false }), "?tab=library&view=authors&author=a1");
+});
+
+test("reader=1 round-trips on the paper page and is ignored on other tabs", () => {
+  const s = parseUrlState("?tab=paper&paper=doe2025bridge&reader=1");
+  assert.equal(s.tab, "paper");
+  assert.equal(s.paper, "doe2025bridge");
+  assert.equal(s.reader, true);
+  const search = buildSearchString(s, { phone: false });
+  assert.ok(search.includes("reader=1"), search);
+  assert.deepEqual(canonicalizeState(parseUrlState(search)), canonicalizeState(s));
+  // The paper page without it, and another tab with it, have no reader.
+  assert.equal(parseUrlState("?tab=paper&paper=doe2025bridge").reader, false);
+  assert.equal(parseUrlState("?tab=reading&reader=1").reader, false);
+  assert.equal(buildSearchString({ ...parseUrlState("?tab=reading"), reader: true }, { phone: false }).includes("reader"), false);
+  // Leaving the reader is a different history entry from the reader itself.
+  assert.notEqual(navKeyOf(s, { phone: false }), navKeyOf({ ...s, reader: false }, { phone: false }));
 });

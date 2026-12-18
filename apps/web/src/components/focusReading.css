@@ -1,0 +1,289 @@
+/* Focus reading (FocusReading.tsx): a paper's full text with the agent's key passages at full strength,
+   the rest dimmed, and a dot in the left margin beside the line where each passage starts. Colours are
+   Zotero's palette hexes (set per element as --fr); everything else uses the app's variables. */
+
+.fr-reader {
+  --fr-gutter: 28px;
+  --fr-dot: 8px;
+  --fr-dim: 0.32;
+  position: relative;
+  color: var(--ink);
+}
+
+/* The toolbar stays at the top of the pane the reader scrolls in. */
+.fr-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0 0 18px;
+  padding: 8px 0 8px var(--fr-gutter);
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+.fr-prov { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink-muted); cursor: help; white-space: nowrap; }
+.fr-prov-glyph { display: inline-grid; grid-template-columns: repeat(2, 5px); gap: 1px; }
+.fr-prov-glyph i { width: 5px; height: 5px; border-radius: 50%; background: var(--fr); }
+.fr-none { color: var(--ink-faint); font-style: italic; }
+.fr-stats { color: var(--ink-faint); white-space: nowrap; margin-left: auto; }
+
+/* The dim switch: a small track with a knob, pressed when dimming is on. */
+.fr-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: none;
+  padding: 4px 2px;
+  font: inherit;
+  color: var(--ink-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fr-switch:hover { color: var(--ink); }
+.fr-switch-track {
+  position: relative;
+  width: 26px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--border);
+  transition: background-color 150ms ease;
+}
+.fr-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.25);
+  transition: transform 150ms ease;
+}
+.fr-switch[aria-pressed="true"] .fr-switch-track { background: var(--ink); }
+.fr-switch[aria-pressed="true"] .fr-switch-track::after { transform: translateX(11px); }
+
+/* The legend is the colour filter. */
+.fr-legend { display: flex; gap: 4px; min-width: 0; }
+.fr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 999px;
+  padding: 2px 8px 2px 6px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fr-chip:hover { border-color: var(--ink-faint); }
+.fr-chip-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fr); box-shadow: 0 0 0 1px rgba(28, 25, 23, 0.12); }
+.fr-chip-n { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.fr-chip[aria-pressed="false"] { background: transparent; color: var(--ink-faint); border-style: dashed; }
+.fr-chip[aria-pressed="false"] .fr-chip-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--fr); }
+.fr-chip[aria-pressed="false"] .fr-chip-label { text-decoration: line-through; }
+
+/* Gutter and text column. */
+.fr-body {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--fr-gutter) minmax(0, 68ch);
+}
+.fr-text {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  font-family: var(--focus-font, "Helvetica Neue", Helvetica, Arial, Calibri, "Segoe UI", sans-serif);
+  font-size: clamp(16px, 1.4vw, 18.5px);
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+.fr-gutter { grid-column: 1; grid-row: 1; position: relative; }
+.fr-dots {
+  position: absolute;
+  right: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1px;
+  transform: translateY(-50%);
+}
+.fr-dot {
+  position: relative;
+  width: var(--fr-dot);
+  height: var(--fr-dot);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--fr);
+  box-shadow: 0 0 0 1px var(--bg);
+  cursor: pointer;
+}
+/* A larger target than the dot itself. */
+.fr-dot::after { content: ""; position: absolute; inset: -8px -1px; }
+.fr-dot:hover { transform: scale(1.35); }
+.fr-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fr-more {
+  border: none;
+  background: none;
+  padding: 0 2px 0 0;
+  font: 600 9.5px/1 var(--font-sans);
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+
+/* Blocks. */
+.fr-text p, .fr-quote, .fr-li { margin: 0 0 0.9em; }
+.fr-h { font-family: inherit; font-weight: 700; line-height: 1.3; margin: 1.5em 0 0.55em; letter-spacing: -0.005em; }
+.fr-h1 { font-size: 1.32em; }
+.fr-h2 { font-size: 1.16em; }
+.fr-h3 { font-size: 1.04em; }
+.fr-h4 { font-size: 1em; font-style: italic; }
+.fr-text > .fr-h:first-child { margin-top: 0.2em; }
+.fr-quote { padding-left: 1em; border-left: 3px solid var(--border); color: var(--ink-muted); }
+.fr-li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr); }
+.fr-li-marker { color: var(--ink-faint); }
+.fr-text code, .fr-code { font-family: var(--font-mono); font-size: 0.86em; }
+.fr-code { margin: 0 0 1em; padding: 10px 12px; background: var(--panel-alt); border-radius: 6px; overflow-x: auto; white-space: pre; line-height: 1.5; }
+.fr-text a { color: var(--accent); }
+.fr-text sup, .fr-text sub { font-size: 0.72em; line-height: 0; }
+.fr-table-wrap { margin: 0 0 1em; overflow-x: auto; max-width: 100%; }
+.fr-table { border-collapse: collapse; font-size: 0.86em; line-height: 1.45; }
+.fr-table td { padding: 3px 10px 3px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.fr-table .fr-thead td { font-weight: 600; border-bottom-color: var(--ink-faint); }
+.fr-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Page dividers and figures are always faint. */
+.fr-page {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 1.4em 0;
+  font: 11px var(--font-sans);
+  color: var(--ink-faint);
+  opacity: 0.8;
+}
+.fr-page::before, .fr-page::after { content: ""; flex: 1; border-top: 1px dashed var(--border); }
+.fr-text > .fr-page:first-child { margin-top: 0; }
+.fr-figure {
+  margin: 0 0 1em;
+  padding: 8px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  font-size: 0.85em;
+  line-height: 1.5;
+  opacity: 0.6;
+}
+.fr-figure figcaption { font: 600 11.5px var(--font-sans); color: var(--ink-muted); }
+.fr-figure > :not(figcaption) { margin-top: 6px; }
+.fr-figure .fr-text p:last-child, .fr-figure > :last-child { margin-bottom: 0; }
+
+/* Highlights: the same tint as an abstract highlight, without the owner's letter chip. */
+.fr-hl {
+  color: inherit;
+  border-radius: 2px;
+  padding: 0.05em 0;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  background: color-mix(in srgb, var(--fr) 38%, transparent);
+}
+.fr-hl:hover { background: color-mix(in srgb, var(--fr) 60%, transparent); }
+.fr-hl:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fr-hl.fr-flash { animation: fr-flash 1s ease-out; }
+@keyframes fr-flash {
+  0%, 30% { background: color-mix(in srgb, var(--fr) 85%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fr) 45%, transparent); }
+  100% { background: color-mix(in srgb, var(--fr) 38%, transparent); box-shadow: none; }
+}
+
+/* Dimming: everything outside a visible passage. Headings are never wrapped, so never dimmed. */
+.fr-rest { transition: opacity 150ms ease; }
+.fr-dimmed .fr-rest { opacity: var(--fr-dim); }
+
+.fr-status { color: var(--ink-faint); font-style: italic; }
+.fr-error { color: var(--danger); font-style: normal; }
+
+/* The pop-up, after .ah-pop. */
+.fr-pop {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(360px, calc(100vw - 16px));
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(28, 25, 23, 0.16);
+  padding: 8px 10px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  pointer-events: none;
+}
+.fr-pop-head { display: flex; align-items: center; gap: 6px; }
+.fr-swatch { width: 10px; height: 10px; border-radius: 50%; background: var(--fr); flex: none; }
+.fr-pop-page { color: var(--ink-faint); font-size: 11.5px; }
+.fr-pop-why { margin: 4px 0 0; }
+.fr-pop-prov { margin: 6px 0 0; font-size: 11px; color: var(--ink-faint); }
+.fr-pop-close { margin-left: auto; }
+
+/* Touch screens: a sheet at the bottom of the screen. */
+.fr-pop.fr-sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: none;
+  border-width: 1px 0 0;
+  border-radius: 14px 14px 0 0;
+  box-shadow: 0 -6px 24px rgba(28, 25, 23, 0.16);
+  padding: 12px max(16px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  font-size: 14px;
+  pointer-events: auto;
+}
+.fr-sheet .fr-pop-prov { font-size: 12px; }
+.fr-sheet .fr-pop-close { min-height: 36px; padding: 0 4px; }
+
+/* The Full text chip in the Reading list. */
+.fr-open-chip { gap: 5px; }
+.fr-open-chip .fr-prov-glyph { grid-template-columns: repeat(2, 4px); }
+.fr-open-chip .fr-prov-glyph i { width: 4px; height: 4px; }
+
+/* The focus reading page. */
+.fr-page-main { padding: 18px 22px 64px; max-width: calc(68ch + 120px); }
+.fr-page-main .fr-reader { font-size: 17px; }
+
+/* Focus mode's paper pane: the reader takes the abstract's place. The pane makes room for the margin,
+   so the text lines up with the title and the dots sit to its left. */
+.proj-focus-paper.is-full { padding-left: 28px; }
+.proj-focus-paper.is-full .fr-reader { margin-left: -28px; }
+.proj-focus-full { white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .fr-reader { --fr-gutter: 18px; --fr-dot: 6px; }
+  .fr-toolbar { flex-wrap: nowrap; overflow-x: auto; gap: 10px; padding-right: 4px; scrollbar-width: none; }
+  .fr-toolbar::-webkit-scrollbar { display: none; }
+  .fr-legend { flex: none; }
+  .fr-stats { margin-left: 0; }
+  .fr-text { font-size: 16.5px; line-height: 1.6; }
+  .fr-dots { right: 2px; }
+  .fr-dot::after { inset: -10px -2px; }
+  .fr-hl:hover { background: color-mix(in srgb, var(--fr) 38%, transparent); }
+  .fr-page-main { padding: 12px 16px 48px 12px; }
+  .proj-focus-paper.is-full { padding-left: 18px; }
+  .proj-focus-paper.is-full .fr-reader { margin-left: -18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fr-rest, .fr-switch-track, .fr-switch-track::after { transition: none; }
+  .fr-dot:hover { transform: none; }
+  .fr-hl.fr-flash { animation: none; outline: 2px solid var(--fr); outline-offset: 1px; }
+}

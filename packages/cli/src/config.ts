@@ -60,6 +60,8 @@ export const PATHS = {
   cardsDir: path.join(REPO_ROOT, "library/cards"),
   /** Unsealed agent artifacts, written once by `lit export` (sealed ones live only in the database). */
   extractionsDir: path.join(REPO_ROOT, "library/extractions"),
+  /** Focus reading highlights, one agent_draft file per paper (`lit focus put`; focus.ts). */
+  focusDir: path.join(REPO_ROOT, "library/focus"),
   /** The owner's Zotero annotations and child notes, and the read depth derived from them (zoteroReading.ts). */
   zoteroAnnotationsJsonl: path.join(REPO_ROOT, "data/zotero_annotations.jsonl"),
   zoteroNotesJsonl: path.join(REPO_ROOT, "data/zotero_notes.jsonl"),

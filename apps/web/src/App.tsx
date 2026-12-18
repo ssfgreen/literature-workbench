@@ -24,6 +24,7 @@ import { LibraryTable } from "./components/LibraryTable";
 import { AuthorTable } from "./components/AuthorTable";
 import { PaperInspector } from "./components/PaperInspector";
 import { PaperPage } from "./components/PaperPage";
+import { FocusReadingPage } from "./components/FocusReading";
 import { PrismaView } from "./components/PrismaView";
 import { EvidenceTable } from "./components/EvidenceTable";
 import { QueueTable } from "./components/QueueTable";
@@ -168,7 +169,23 @@ export const App: React.FC = () => {
     if (tab !== "paper") setPageFrom(tab);
     setSelectedId(id);
     setTab("paper");
+    setReader(false);
   };
+  // Focus reading: the paper's full text with the agent's key passages (?tab=paper&reader=1).
+  const [reader, setReader] = useState(initial.reader);
+  // Whether focus reading was opened from the paper page, so its Back returns there.
+  const [readerFromPage, setReaderFromPage] = useState(false);
+  const openReader = (id: string) => {
+    setReaderFromPage(tab === "paper" && !reader);
+    if (tab !== "paper") setPageFrom(tab);
+    setSelectedId(id);
+    setTab("paper");
+    setReader(true);
+  };
+  // Focus reading belongs to the paper page: leaving that page leaves it too.
+  useEffect(() => {
+    if (tab !== "paper") setReader(false);
+  }, [tab]);
   const [search, setSearch] = useState(initial.q);
   // The input updates at once; filtering and the graph follow the deferred value.
   const deferredSearch = useDeferredValue(search);
@@ -247,6 +264,7 @@ export const App: React.FC = () => {
       setAMinW(next.aminw);
       setTab(next.tab);
       setSelectedId(next.paper);
+      setReader(next.reader);
       setActiveRunId(next.run);
       // Only a graph entry carries filters and the graph search. Back to another view keeps the
       // shared filters and the graph search as they are, so edits made off the graph are not undone.
@@ -275,6 +293,7 @@ export const App: React.FC = () => {
       live: initial.live,
       tab,
       paper: selectedId,
+      reader,
       run: activeRunId,
       filters: uf,
       depth: selectedDepths,
@@ -301,7 +320,7 @@ export const App: React.FC = () => {
     const replaceNext = replaceNextRef.current;
     replaceNextRef.current = false;
     lastNavKeyRef.current = syncBrowserHistory(state, lastNavKeyRef.current, replaceNext);
-  }, [tab, selectedId, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW]);
+  }, [tab, selectedId, reader, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW]);
 
   const [screeningSync, setScreeningSync] = useState<ScreeningSync>({ mode: "loading", status: "saved", unsaved: 0 });
   // Decisions the database has not confirmed yet (null withdraws one). Kept in localStorage too.
@@ -1272,6 +1291,16 @@ export const App: React.FC = () => {
         <EvidenceTable nodes={libraryNodes} onOpenPage={openPaperPage} />
       ) : tab === "thesis" ? (
         <ThesisIdeaView />
+      ) : tab === "paper" && reader && selectedId ? (
+        <FocusReadingPage
+          paperId={selectedId}
+          paper={selectedPaper}
+          backLabel={readerFromPage ? "Paper" : TAB_LABELS[pageFrom]}
+          onBack={() => {
+            setReader(false);
+            if (!readerFromPage) setTab(pageFrom);
+          }}
+        />
       ) : tab === "paper" ? (
         selectedPaper ? (
           <PaperPage
@@ -1281,6 +1310,7 @@ export const App: React.FC = () => {
             backLabel={TAB_LABELS[pageFrom]}
             onBack={() => setTab(pageFrom)}
             onOpenPaper={openPaperPage}
+            onOpenReader={() => openReader(selectedPaper.id)}
             onOpenHighlights={() => setTab("highlights")}
             onOpenInGraph={() => showInGraph(selectedPaper.id)}
             onDecide={selectedPaper.candidate ? (choice) => decideCandidate(selectedPaper.id, choice) : undefined}
@@ -1310,6 +1340,7 @@ export const App: React.FC = () => {
         <ReadLayout tab={tab} onTab={setTab}>
           <ReadingListTable
             onOpenPage={openPaperPage}
+            onOpenReader={openReader}
             list={readingList}
             nodes={allNodesMap}
             lensNames={lensNames}

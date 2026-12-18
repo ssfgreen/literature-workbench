@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from "react-dom";
 import { FindItButtons } from "../FindItLinks";
 import { HighlightableAbstract } from "../HighlightableAbstract";
+import { FocusReadingText } from "../FocusReading";
+import { useFocusIndex } from "../../utils/focusReadingStore";
 import { VenueTierBadge } from "../VenueTier";
 import type { PaperNode } from "../../types";
 import type { RichNotesHandle } from "./RichNotes";
@@ -106,6 +108,11 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   exit.current = onExit;
 
   const id = work?.id;
+  // Full text (focus reading) in place of the abstract; the choice is kept while moving through the list.
+  const focusIndex = useFocusIndex();
+  const [full, setFull] = useState(false);
+  const hasText = !!work?.paperId && focusIndex.papers.has(work.paperId);
+  const canFull = hasText || full;
 
   // The app under the overlay takes no focus or clicks (Tab stays in focus mode); and leaving the
   // browser's full screen (Esc, which the page never sees) leaves focus mode too.
@@ -182,7 +189,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // A highlight's pop-up has Esc and the arrows of its own; a passcode prompt takes the keys.
-      if (keysPaused || document.querySelector(".ah-pop")) return;
+      if (keysPaused || document.querySelector(".ah-pop, .fr-pop")) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyJ" || e.code === "KeyK")) {
         e.preventDefault();
         go(e.code === "KeyJ" ? nextId : prevId);
@@ -197,10 +204,14 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
         e.preventDefault();
         editor.current?.focus();
       } else if (k === "o") zotero.current?.click();
+      else if (k === "f" && canFull) {
+        e.preventDefault();
+        setFull((f) => !f);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, nextId, prevId, keysPaused]);
+  }, [go, nextId, prevId, keysPaused, canFull]);
 
   if (!work)
     return createPortal(
@@ -224,7 +235,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
         ✕
       </button>
       <div className="proj-focus-body">
-        <article className="proj-focus-paper" ref={page} aria-label="The abstract">
+        <article className={`proj-focus-paper ${full && hasText ? "is-full" : ""}`} ref={page} aria-label={full && hasText ? "The full text" : "The abstract"}>
           <h1 className="proj-focus-title">{work.title}</h1>
           <p className="proj-focus-cite">
             {work.authors}
@@ -239,10 +250,17 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
               </>
             ) : null}
           </p>
-          {work.abstract && work.paperId ? (
-            <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" />
+          {full && hasText && work.paperId ? (
+            <FocusReadingText paperId={work.paperId} keysPaused={keysPaused} />
           ) : (
-            <p className="proj-focus-none">{work.noAbstract}</p>
+            <>
+              {full && <p className="proj-focus-none">No full text loaded for this work.</p>}
+              {work.abstract && work.paperId ? (
+                <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" />
+              ) : (
+                <p className="proj-focus-none">{work.noAbstract}</p>
+              )}
+            </>
           )}
         </article>
         <div
@@ -285,6 +303,17 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
             </>
           )}
         </div>
+        {canFull && (
+          <button
+            type="button"
+            className="proj-focus-quiet proj-focus-full"
+            aria-pressed={full}
+            onClick={() => setFull((f) => !f)}
+            title={full ? "Back to the abstract (f)" : "Read the full text, with the AI focus highlights where there are some (f)"}
+          >
+            {full ? "Abstract" : "Full text"}
+          </button>
+        )}
         <span className="proj-focus-faint proj-focus-pos" title={positionTitle}>
           {position}
         </span>

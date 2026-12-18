@@ -64,8 +64,13 @@ import type { BudgetMeasurement, Paper, ReadDepth, TaskType, WorkType } from "@l
 const NOTES_RENDER_REFUSED_EXIT = 3;
 
 const BOOLEAN_FLAGS = new Set(["db"]);
+/** `lit focus` switches, kept apart so they cannot swallow a paper id (see FOCUS_BOOLEAN_FLAGS in focus.ts). */
+const FOCUS_BOOLEAN_FLAGS = new Set([...BOOLEAN_FLAGS, "estimate", "replace", "dry-run", "no-db", "text-only", "pending", "all"]);
 
-function parseFlags(args: string[]): { positional: string[]; flags: Record<string, string | boolean> } {
+function parseFlags(
+  args: string[],
+  booleans: ReadonlySet<string> = BOOLEAN_FLAGS
+): { positional: string[]; flags: Record<string, string | boolean> } {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
   for (let i = 0; i < args.length; i++) {
@@ -74,7 +79,7 @@ function parseFlags(args: string[]): { positional: string[]; flags: Record<strin
       const key = a.slice(2);
       const next = args[i + 1];
       // Switches that never take a value, so they cannot swallow the next argument.
-      if (BOOLEAN_FLAGS.has(key)) {
+      if (booleans.has(key)) {
         flags[key] = true;
         continue;
       }
@@ -145,6 +150,15 @@ Commands:
          [--model m] [--schema-version v] examiner_questions); prints counts only, never the body. [--replace] a sealed one
   sealed status                           Sealed / unsealed / exported counts per kind
   sealed export                           Write unsealed artifacts once to library/extractions/ (also part of lit export)
+  focus prompt <paper_id> [--out f]       Print the focus reading prompt (instructions and reader text) for one paper;
+         [--max-tokens N]                 prompt --estimate <selection> gives the token estimate for a list instead
+  focus put <paper_id> <file.json|->      Anchor a model's key passages on the paper and write library/focus/<id>.json and
+         [--model m] [--replace]          the database (agent_draft reading aids); [--min-kept 0.5] [--dry-run] [--no-db]
+  focus push [<selection>] [--text-only]  Bring the database in step with library/focus/ and the Markdown (re-anchors
+                                          after a reconversion); [--dry-run]
+  focus status [<selection>] [--pending]  Focus reading state per paper; --pending: ids with Markdown and no focus file
+  focus rm <paper_id>                     Delete a paper's focus file and highlights (the reader text stays)
+                                          (selection: ids, --list <manifest.json>, --project <tag> or --all)
   disciplines [--apply]                   List works whose discipline their venue corrects (an ACL paper found by the
                                           AIEd lens is NLP); --apply saves them. Every corpus save applies the same rule
   search <query> [--limit N]              Zero-token local FTS5 search over papers & critiques
@@ -327,7 +341,7 @@ async function main() {
     printHelp();
     return;
   }
-  const { positional, flags } = parseFlags(rest);
+  const { positional, flags } = parseFlags(rest, cmd === "focus" ? FOCUS_BOOLEAN_FLAGS : BOOLEAN_FLAGS);
   // "s2" is the old name for Semantic Scholar; keep accepting it.
   if (typeof flags.source === "string") {
     flags.source = flags.source.replace(/\b(s2|semanticscholar|semantic_scholar)\b/gi, "semantic-scholar");
@@ -1114,6 +1128,11 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
     case "sealed": {
       const { runSealedCommand } = await import("./sealed.ts");
       return runSealedCommand(positional, flags);
+    }
+
+    case "focus": {
+      const { runFocusCommand } = await import("./focus.ts");
+      return runFocusCommand(positional, flags);
     }
 
     case "export": {
