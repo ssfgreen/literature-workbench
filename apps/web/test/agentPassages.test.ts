@@ -72,6 +72,32 @@ test("pages are tried from the hint outwards, then all of them", () => {
   assert.deepEqual(pageOrder(1, 3), [1, 2, 3]);
   assert.deepEqual(pageOrder(null, 3), [1, 2, 3]);
   assert.deepEqual(pageOrder(9, 2), [1, 2]);
+  assert.deepEqual(pageOrder(3, 5, true), [3, 2, 4]);
+});
+
+test("a short passage is looked for only on its page and the ones beside it", () => {
+  // "Results" is on page 3; a heading said to be on page 1 is not taken from two pages away.
+  const far = placePassages([passage(0, "## 3 Results", 1, "purple")], pages, { colourOf });
+  assert.equal(far.placed, 0);
+  const near = placePassages([passage(0, "## 3 Results", 2, "purple")], pages, { colourOf });
+  assert.deepEqual(near.highlights.map((h) => h.page), [3]);
+});
+
+test("a long passage across a page break the reader text did not have is placed on both pages", () => {
+  const split = [
+    lines("Intro.", "Players who placed ponds early in the game won more often than"),
+    lines("those who waited for sprouts, across every board size that we tried.", "Next part."),
+  ];
+  const q = "Players who placed ponds early in the game won more often than those who waited for sprouts, across every board size that we tried.";
+  const got = placePassages([passage(3, q, 1)], split, { colourOf });
+  assert.deepEqual(
+    got.highlights.map((h) => [h.id, h.page]),
+    [
+      ["agent:3", 1],
+      ["agent:3:1", 2],
+    ],
+  );
+  assert.equal(got.placed, 1);
 });
 
 test("a passage on its page is placed there, across a hyphenated line break", () => {
@@ -161,6 +187,17 @@ test("the text's own abstract is left out when the owner's abstract is shown abo
 test("an abstract run into its heading word is left out too", () => {
   const blocks = [block("paragraph", 1, `Abstract. ${ABSTRACT}`), block("paragraph", 1, "Games about gardens are common.")];
   assert.deepEqual(dropLeadingAbstract(blocks, ABSTRACT).map((b) => b.segments[0].text), ["Games about gardens are common."]);
+});
+
+test("text run into the end of the abstract's paragraph is kept", () => {
+  const blocks = [
+    block("paragraph", 1, `Abstract ${ABSTRACT} Keywords: games, gardens.`),
+    block("paragraph", 1, "Games about gardens are common."),
+  ];
+  assert.deepEqual(dropLeadingAbstract(blocks, ABSTRACT).map((b) => b.segments.map((s) => s.text).join("")), [
+    "Keywords: games, gardens.",
+    "Games about gardens are common.",
+  ]);
 });
 
 test("the text is kept whole when it does not clearly start with the abstract", () => {

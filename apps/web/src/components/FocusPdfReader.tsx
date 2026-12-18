@@ -101,9 +101,13 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
     [bySeq, placement, model],
   );
 
-  // d turns the dimming on and off, as in the Markdown reader.
+  // A PDF without a text layer (a scan) has nothing to read here.
+  const noText = pages.done && pages.list.length > 0 && pages.list.every((p) => !p || p.every((it) => !it.str.trim()));
+  const showFallback = (unavailable || noText) && !!fallback;
+
+  // d turns the dimming on and off, as in the Markdown reader (which has its own d when it is shown).
   useEffect(() => {
-    if (!has) return;
+    if (!has || showFallback) return;
     const onKey = (e: KeyboardEvent) => {
       if (keysPaused || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || e.key !== "d") return;
       e.preventDefault();
@@ -111,11 +115,9 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [has, keysPaused, setPrefs]);
+  }, [has, showFallback, keysPaused, setPrefs]);
 
-  // A PDF without a text layer (a scan) has nothing to read here.
-  const noText = pages.done && pages.list.length > 0 && pages.list.every((p) => !p || p.every((it) => !it.str.trim()));
-  if ((unavailable || noText) && fallback) return <>{fallback}</>;
+  if (showFallback) return <>{fallback}</>;
 
   const status = !pages.done
     ? `${items.length} passages, placing them on the PDF...`

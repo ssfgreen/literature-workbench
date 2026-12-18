@@ -220,8 +220,8 @@
 /* Set into another page (focus mode): the text on that page's own background, in its type, in a scroll view. */
 .learn-pdf.is-embedded { min-height: 0; }
 .learn-pdf.is-embedded .learn-pdf-bar { display: none; }
-/* The page being read, quietly at the top right of the text. */
-.learn-pdf.is-embedded .learn-pdf-page { top: 6px; right: 14px; bottom: auto; padding: 1px 7px; font-size: 11px; color: var(--ink-faint); background: color-mix(in srgb, var(--bg, #fff) 88%, transparent); }
+/* The page being read, quietly at the top right, on a line of its own above the text (not over it). */
+.learn-pdf.is-embedded .learn-pdf-page { position: static; order: -1; align-self: flex-end; flex: none; margin: 0 14px 2px 0; padding: 1px 0; font-size: 11px; line-height: 1.4; color: var(--ink-faint); background: none; border-radius: 0; }
 .learn-pdf.is-embedded .learn-pdf-scroll { scrollbar-width: thin; }
 .learn-pdf.is-embedded .learn-text { max-width: none; margin: 0; padding: 18px 18px 60px 36px; background: transparent; box-shadow: none; min-height: 0; color: inherit; font-family: var(--focus-font, var(--serif, Georgia, serif)); font-size: clamp(16px, 1.4vw, 18.5px) !important; line-height: 1.7; }
 .learn-pdf.is-embedded .learn-text-page { position: static; display: block; margin: 0 0 0.3em; }

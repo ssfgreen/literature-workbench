@@ -86,12 +86,18 @@ export function anchorsFor(text: string): Array<Pick<Anchor, "from" | "to">> {
   return out;
 }
 
-/** Pages to try for a piece on page `hint` of `n`: that page, the ones either side, then the rest. */
-export function pageOrder(hint: number | null, n: number): number[] {
+/** Letters and digits a piece needs before it is looked for beyond its own page and the ones beside it. */
+export const MIN_ROAM = 30;
+
+/**
+ * Pages to try for a piece on page `hint` of `n`: that page, the ones either side, then the rest. With
+ * `near` only, the rest are left out (a short piece, a heading say, would be found by chance elsewhere).
+ */
+export function pageOrder(hint: number | null, n: number, nearOnly = false): number[] {
   const all = Array.from({ length: n }, (_, i) => i + 1);
   if (!hint || hint < 1 || hint > n) return all;
   const near = [hint, hint - 1, hint + 1].filter((p) => p >= 1 && p <= n);
-  return [...near, ...all.filter((p) => !near.includes(p))];
+  return nearOnly ? near : [...near, ...all.filter((p) => !near.includes(p))];
 }
 
 export interface Placement {
@@ -118,22 +124,33 @@ export function placePassages(
   let placed = 0;
   for (const h of passages) {
     let pieces = 0;
-    passagePieces(h, opts.body).forEach((piece, k) => {
-      const tries = anchorsFor(piece.text).map((a) => ({ a, from: squash(a.from), to: a.to ? squash(a.to) : "" }));
-      for (const p of pageOrder(piece.page, pages.length)) {
-        const items = pages[p - 1];
-        const flat = squashed[p - 1];
-        if (!items || !flat) continue;
-        for (const { a, from, to } of tries) {
-          // A cheap test first: the words must be on the page before their place is worked out.
-          if (!flat.includes(from) || (to && !flat.includes(to))) continue;
-          if (!findRange(items, a)) continue;
-          highlights.push({ id: agentId(h.seq, k), page: p, from: a.from, ...(a.to ? { to: a.to } : {}), colour: opts.colourOf(h), label: opts.labelOf?.(h) });
-          pieces++;
-          return;
+    const add = (page: number, a: Pick<Anchor, "from" | "to">) => {
+      highlights.push({ id: agentId(h.seq, pieces), page, from: a.from, ...(a.to ? { to: a.to } : {}), colour: opts.colourOf(h), label: opts.labelOf?.(h) });
+      pieces++;
+    };
+    const found = (p: number, a: Pick<Anchor, "from" | "to">) => {
+      const items = pages[p - 1];
+      const flat = squashed[p - 1];
+      if (!items || !flat) return false;
+      // A cheap test first: the words must be on the page before their place is worked out.
+      if (!flat.includes(squash(a.from)) || (a.to && !flat.includes(squash(a.to)))) return false;
+      return !!findRange(items, a);
+    };
+    for (const piece of passagePieces(h, opts.body)) {
+      const tries = anchorsFor(piece.text);
+      const order = pageOrder(piece.page, pages.length, squash(piece.text).length < MIN_ROAM);
+      search: for (const p of order) {
+        for (const [t, a] of tries.entries()) {
+          if (!found(p, a)) continue;
+          add(p, a);
+          // Found by its first words alone: the rest may run on to the next page (a page break the
+          // reader text puts elsewhere), so its last words are looked for there.
+          const tail = tries[1]?.to;
+          if (t === 2 && tail && found(p + 1, { from: tail })) add(p + 1, { from: tail });
+          break search;
         }
       }
-    });
+    }
     if (pieces) placed++;
     else missing.push(h.seq);
   }
@@ -150,6 +167,9 @@ export function dropLeadingAbstract<T extends Pick<TextBlock, "kind" | "page" | 
   const whole = squash(abstract);
   if (whole.length < 80) return blocks;
   const drop = new Set<number>();
+  // A paragraph that is the abstract and then more (keywords, the first lines of the introduction
+  // run into it): only the abstract is left out, the rest is kept.
+  const trim = new Map<number, T>();
   let covered = 0;
   let heading = -1;
   for (let i = 0; i < blocks.length && i < 60; i++) {
@@ -162,12 +182,48 @@ export function dropLeadingAbstract<T extends Pick<TextBlock, "kind" | "page" | 
     }
     if (b.kind !== "paragraph") continue;
     const words = t.replace(/^abstract/, "");
-    if (words.length >= 30 && (whole.includes(words) || (words.includes(whole) && words.length < whole.length * 1.3))) {
+    if (words.length >= 30 && (whole.includes(words) || (words.endsWith(whole) && words.length - whole.length <= 12))) {
+      // Part of the abstract, or all of it after a word such as "Summary".
       drop.add(i);
       covered += Math.min(words.length, whole.length);
+    } else if (words.startsWith(whole) && words.length < whole.length * 1.3) {
+      const segments = segmentsAfter(b.segments, t.length - words.length + whole.length);
+      const left = new Set(segments.flatMap((s) => s.marks));
+      const starts = (b as { starts?: string[] }).starts;
+      trim.set(i, { ...b, segments, ...(starts ? { starts: starts.filter((id) => left.has(id)) } : {}) });
+      covered += whole.length;
+      break;
     } else if (drop.size) break;
   }
   if (covered < whole.length * 0.6) return blocks;
   if (heading >= 0) drop.add(heading);
-  return blocks.filter((_, i) => !drop.has(i));
+  return blocks.flatMap((b, i) => (drop.has(i) ? [] : [trim.get(i) ?? b]));
+}
+
+/** The segments after their first `letters` letters and digits, without the space that starts them. */
+function segmentsAfter<S extends { text: string }>(segments: S[], letters: number): S[] {
+  const out: S[] = [];
+  let left = letters;
+  for (const s of segments) {
+    if (left <= 0) {
+      out.push(s);
+      continue;
+    }
+    let cut = 0;
+    while (cut < s.text.length && left > 0) {
+      left -= squash(s.text[cut]).length;
+      cut++;
+    }
+    if (cut < s.text.length) out.push({ ...s, text: s.text.slice(cut) });
+  }
+  // The full stop that ends the abstract, and the space after it, go with it.
+  while (out.length) {
+    const text = out[0].text.replace(/^[.,;:!?\s]+/, "");
+    if (text) {
+      out[0] = { ...out[0], text };
+      break;
+    }
+    out.shift();
+  }
+  return out;
 }

@@ -553,9 +553,14 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
           aria-label={`PDF of ${title}`}
         >
           {error ? (
-            <p className="learn-pdf-msg" role="alert">
-              The PDF could not be opened: {error}
-            </p>
+            <>
+              {view === "text" && lead && (
+                <div className="learn-text learn-lead-only">{lead}</div>
+              )}
+              <p className="learn-pdf-msg" role="alert">
+                The PDF could not be opened: {error}
+              </p>
+            </>
           ) : !doc ? (
             <>
               {view === "text" && lead && (
@@ -912,6 +917,11 @@ const MarkEditor: React.FC<{
       style={{ left: x, top: y }}
       onMouseUp={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        save();
+        onClose();
+      }}
     >
       <HighlightHead p={paletteOf(mark.color)} />
       <div className="learn-mark-colours" role="group" aria-label="Colour">
@@ -1024,6 +1034,17 @@ const TextView: React.FC<TextViewProps> = ({
     x: number;
     y: number;
   } | null>(null);
+  // Esc closes the highlight bar and the mark's editor (focus mode leaves Esc to them while they are open).
+  useEffect(() => {
+    if (!picked) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      window.getSelection()?.removeAllRanges();
+      setPicked(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picked]);
   const place = (r: DOMRect) => {
     const box = root.current!.getBoundingClientRect();
     return {
@@ -1081,7 +1102,21 @@ const TextView: React.FC<TextViewProps> = ({
     (async () => {
       const got: PageItems[] = [];
       for (let n = 1; n <= doc.numPages; n++) {
-        const [items, page] = await Promise.all([pageText(n), doc.getPage(n)]);
+        let items: PdfTextItem[];
+        let page: Awaited<ReturnType<typeof doc.getPage>>;
+        try {
+          [items, page] = await Promise.all([pageText(n), doc.getPage(n)]);
+        } catch {
+          // A page that cannot be read ends the reading: what was read so far is all there is.
+          if (!live) return;
+          setPages([...got]);
+          onReady(got.length);
+          pageTexts.current?.(
+            Array.from({ length: doc.numPages }, (_, i) => got[i]?.items),
+            true,
+          );
+          return;
+        }
         if (!live) return;
         got.push({ items, height: page.getViewport({ scale: 1 }).height });
         // The first pages show at once; the rest arrive in a few steps, not one render per page.
@@ -1192,6 +1227,7 @@ const TextView: React.FC<TextViewProps> = ({
         <div
           className="learn-passage-pop"
           role="dialog"
+          aria-label="About this passage"
           style={{ left: openPassage.x, top: openPassage.y }}
           onMouseUp={(e) => e.stopPropagation()}
         >
@@ -1332,13 +1368,33 @@ const TextView: React.FC<TextViewProps> = ({
               </span>
             )}
             {b.starts.length > 0 && (
-              <span className="learn-text-dots" aria-hidden="true">
+              <span
+                className="learn-text-dots"
+                aria-hidden={describePassage ? undefined : "true"}
+              >
                 {b.starts.map((id) => (
                   <span
                     key={id}
                     className="learn-text-dot"
                     title={labels.get(id)}
                     data-hl={describePassage ? id : undefined}
+                    // With pop-ups, a dot opens its passage's from the keyboard too (Enter or Space).
+                    role={describePassage ? "button" : undefined}
+                    tabIndex={describePassage ? 0 : undefined}
+                    aria-label={
+                      describePassage
+                        ? `${labels.get(id) ?? "Passage"}: about this passage`
+                        : undefined
+                    }
+                    onKeyDown={
+                      describePassage
+                        ? (e) => {
+                            if (e.key !== "Enter" && e.key !== " ") return;
+                            e.preventDefault();
+                            (e.currentTarget as HTMLElement).click();
+                          }
+                        : undefined
+                    }
                     style={{ background: colours.get(id) }}
                   />
                 ))}
