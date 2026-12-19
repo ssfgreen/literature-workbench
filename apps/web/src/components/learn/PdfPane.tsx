@@ -999,6 +999,29 @@ interface PageItems {
  * The paper's text set as headings and paragraphs (learnText.ts), with the same passages marked as on
  * the PDF. Condensed, only the passages are left, under their headings when those are kept.
  */
+/**
+ * Puts each `.learn-text-dots` beside the line where the passage after it starts: the passage's first
+ * line box with any width (a segment can begin with the space that ends the line before).
+ */
+function placeTextDots(root: HTMLElement | null) {
+  if (!root) return;
+  const dots = root.querySelectorAll<HTMLElement>(".learn-text-dots");
+  // Read every position first, then write, so the browser lays out once.
+  const tops = [...dots].map((d) => {
+    const next = d.nextElementSibling;
+    const para = d.offsetParent;
+    if (!next || !para) return null;
+    const line = [...next.getClientRects()].find((r) => r.width > 1);
+    if (!line) return null;
+    const mid = line.top + line.height / 2 - para.getBoundingClientRect().top;
+    return `${Math.round(mid - d.offsetHeight / 2)}px`;
+  });
+  dots.forEach((d, i) => {
+    const top = tops[i];
+    if (top && d.style.top !== top) d.style.top = top;
+  });
+}
+
 const TextView: React.FC<TextViewProps> = ({
   doc,
   pageText,
@@ -1016,6 +1039,23 @@ const TextView: React.FC<TextViewProps> = ({
   describePassage,
 }) => {
   const root = useRef<HTMLElement>(null);
+  // Each passage's dots sit just before its first words: line them up with the line those words are
+  // on, after every render and whenever the text reflows (a resize, the fonts arriving).
+  useLayoutEffect(() => placeTextDots(root.current));
+  useEffect(() => {
+    const el = root.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => placeTextDots(el));
+    });
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
+  });
   const pageTexts = useRef(onPageTexts);
   pageTexts.current = onPageTexts;
   // The highlight whose pop-up is open (describePassage), and where.
@@ -1369,6 +1409,50 @@ const TextView: React.FC<TextViewProps> = ({
           ? { before: 0, after: 0, ...context.get(passage.source) }
           : null;
         const newPage = i === 0 || blocks[i - 1].page !== b.page;
+        const segs = owned(b);
+        // Each passage's dot goes beside the line where its words begin, not the paragraph's first line.
+        const starts = new Map<number, string[]>();
+        for (const id of b.starts) {
+          const at = Math.max(
+            0,
+            segs.findIndex((s) => s.marks.includes(id)),
+          );
+          starts.set(at, [...(starts.get(at) ?? []), id]);
+        }
+        const textDots = (ids: string[], at: number) => (
+          <span
+            key={`dots${at}`}
+            className="learn-text-dots"
+            aria-hidden={describePassage ? undefined : "true"}
+          >
+            {ids.map((id) => (
+              <span
+                key={id}
+                className="learn-text-dot"
+                title={labels.get(id)}
+                data-hl={describePassage ? id : undefined}
+                // With pop-ups, a dot opens its passage's from the keyboard too (Enter or Space).
+                role={describePassage ? "button" : undefined}
+                tabIndex={describePassage ? 0 : undefined}
+                aria-label={
+                  describePassage
+                    ? `${labels.get(id) ?? "Passage"}: about this passage`
+                    : undefined
+                }
+                onKeyDown={
+                  describePassage
+                    ? (e) => {
+                        if (e.key !== "Enter" && e.key !== " ") return;
+                        e.preventDefault();
+                        (e.currentTarget as HTMLElement).click();
+                      }
+                    : undefined
+                }
+                style={{ background: colours.get(id) }}
+              />
+            ))}
+          </span>
+        );
         return (
           <Tag
             key={i}
@@ -1385,40 +1469,9 @@ const TextView: React.FC<TextViewProps> = ({
                 p. {b.page}
               </span>
             )}
-            {b.starts.length > 0 && (
-              <span
-                className="learn-text-dots"
-                aria-hidden={describePassage ? undefined : "true"}
-              >
-                {b.starts.map((id) => (
-                  <span
-                    key={id}
-                    className="learn-text-dot"
-                    title={labels.get(id)}
-                    data-hl={describePassage ? id : undefined}
-                    // With pop-ups, a dot opens its passage's from the keyboard too (Enter or Space).
-                    role={describePassage ? "button" : undefined}
-                    tabIndex={describePassage ? 0 : undefined}
-                    aria-label={
-                      describePassage
-                        ? `${labels.get(id) ?? "Passage"}: about this passage`
-                        : undefined
-                    }
-                    onKeyDown={
-                      describePassage
-                        ? (e) => {
-                            if (e.key !== "Enter" && e.key !== " ") return;
-                            e.preventDefault();
-                            (e.currentTarget as HTMLElement).click();
-                          }
-                        : undefined
-                    }
-                    style={{ background: colours.get(id) }}
-                  />
-                ))}
-              </span>
-            )}
-            {owned(b).map((s, j) => {
+            {segs.map((s, j) => {
+              const startHere = starts.get(j);
+              const dots = startHere ? textDots(startHere, j) : null;
               const mine = s.own.length
                 ? markById.get(s.own[s.own.length - 1])
                 : undefined;
@@ -1434,9 +1487,8 @@ const TextView: React.FC<TextViewProps> = ({
               ) : (
                 s.text
               );
-              return s.marks.length ? (
+              const piece = s.marks.length ? (
                 <span
-                  key={j}
                   className="learn-key"
                   data-hl={describePassage ? s.marks[0] : undefined}
                   style={{ ["--learn-hl" as string]: colours.get(s.marks[0]) }}
@@ -1444,9 +1496,13 @@ const TextView: React.FC<TextViewProps> = ({
                   {body}
                 </span>
               ) : (
-                <span key={j} className="learn-rest">
-                  {body}
-                </span>
+                <span className="learn-rest">{body}</span>
+              );
+              return (
+                <React.Fragment key={j}>
+                  {dots}
+                  {piece}
+                </React.Fragment>
               );
             })}
             {passage && open && (

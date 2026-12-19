@@ -99,6 +99,8 @@
 .learn-figure-img { display: block; width: 100%; height: auto; }
 .learn-figure figcaption { margin-top: 8px; font: 0.82em/1.45 var(--sans, system-ui, sans-serif); color: var(--ink-muted); }
 .learn-figure-page { color: var(--ink-faint); }
+/* A passage's dots, in the paragraph's left margin. They come just before the passage's first words, and
+   placeTextDots (PdfPane.tsx) sets their top to that line; 0.55em is the first line, until it runs. */
 .learn-text-dots { position: absolute; right: 100%; top: 0.55em; margin-right: 8px; display: inline-flex; gap: 3px; }
 .learn-text-dot { width: 8px; height: 8px; border-radius: 50%; }
 .learn-text-page { position: absolute; right: 100%; top: -1.3em; margin-right: 8px; font: 10px/1 var(--sans, system-ui, sans-serif); color: var(--ink-faint); white-space: nowrap; }
