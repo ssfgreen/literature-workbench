@@ -807,7 +807,8 @@ const dbStr = (v: unknown): string | null => (typeof v === "string" && v !== "" 
 const dbInt = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : null);
 const dbHasAbstract = (v: unknown): number => (typeof v === "string" && hasUsableAbstract(v) ? 1 : 0);
 
-function paperWrite(p: Paper, fallbackNow: string, prior: string | null): GuardedWrite {
+/** A guarded write of a whole `papers` row, mirrored columns included (shared with `lit graph sync --db`). */
+export function paperWrite(p: Paper, fallbackNow: string, prior: string | null, opts: { touch?: boolean } = {}): GuardedWrite {
   return {
     table: "papers",
     key: [["id", p.id]],
@@ -827,7 +828,7 @@ function paperWrite(p: Paper, fallbackNow: string, prior: string | null): Guarde
       ["markdown_path", dbStr(p.markdown_path)],
       ["citation_count", dbInt(p.citation_count)],
       ["has_abstract", dbHasAbstract(p.abstract)],
-      ["updated_at", dbStr(p.updated_at) ?? fallbackNow],
+      ["updated_at", opts.touch ? fallbackNow : dbStr(p.updated_at) ?? fallbackNow],
     ],
     data: JSON.stringify(p),
     prior,

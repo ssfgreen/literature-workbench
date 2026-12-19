@@ -47,7 +47,7 @@ import { reclassifyDisciplines } from "./discipline.ts";
 import { applyCandidateDecisions, applyCandidateDecisionsDb, linkCandidates, linkCandidatesDb, listCandidates, readCandidateDecisions } from "./candidates.ts";
 import type { CandidateDecision } from "./candidates.ts";
 import { agentScreenStatus, importAgentScreens } from "./agentScreen.ts";
-import { checkGraph, syncGraph } from "./graphSync.ts";
+import { checkGraph, syncGraph, syncGraphDb } from "./graphSync.ts";
 import { loadAdmissionConfig, summariseAdmission } from "./admission.ts";
 import { hasUsableAbstract, isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
 import { openDb } from "./db.ts";
@@ -136,7 +136,7 @@ function printHelp(): void {
   console.log(`
 lit — Deep-Research Literature CLI
 
---db (on candidates apply, candidates link, zotero sync, search-job and prisma backfill) reads and writes the database instead of the corpus files: no corpus file changes, the
+--db (on candidates apply, candidates link, graph sync, zotero sync, search-job and prisma backfill) reads and writes the database instead of the corpus files: no corpus file changes, the
 works tables stay in step, and \`lit db pull\` exports the result to files.
 
 Commands:
@@ -181,7 +181,8 @@ Commands:
                                           Citation edges from the reference list in each work's own Markdown, for works
                                           the citation indexes hold no references for (theses, books, reports). By default
                                           reads every work with Markdown and no outgoing citation edge
-  graph sync [--offline]                  Fetch citation edges for every catalogue work (OpenAlex + Markdown reference lists)
+  graph sync [--offline] [--db]           Fetch citation edges for every catalogue work (OpenAlex + Markdown reference lists);
+                                          with --db, reads and writes the database (Markdown still from the corpus)
   graph check                             Report drift between the catalogue and graph.json (changes nothing)
   screening scores import|status          Agent screening scores (agent_draft) on screening records and catalogue works
   screening admission                     Which open candidates the admission rule shows in Screening (research/screening_admission.json)
@@ -373,7 +374,7 @@ async function main() {
     for (const line of report) console.log(line);
     return;
   }
-  if (flags.db && !["candidates apply", "candidates link", "zotero sync"].includes(sessionKey)) {
+  if (flags.db && !["candidates apply", "candidates link", "zotero sync"].includes(sessionKey) && !(cmd === "graph" && positional[0] === "sync")) {
     throw new Error(`\`lit ${sessionKey}\` does not run against the database yet: leave out --db (or run \`lit db pull\`, the command, then \`lit db push\`).`);
   }
   return dispatch(cmd, positional, flags);
@@ -1045,6 +1046,11 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
         return;
       }
       if (positional[0] === "sync") {
+        if (flags.db) {
+          if (typeof flags.db === "string") throw new Error("`--db` takes no value.");
+          console.log(JSON.stringify(await syncGraphDb(openDb(), { offline: Boolean(flags.offline) }), null, 2));
+          return;
+        }
         const r = await syncGraph({ offline: Boolean(flags.offline) });
         console.log(JSON.stringify({ ...r, check: { ...r.check, missing_from_graph: r.check.missing_from_graph.length, missing_from_viewer: r.check.missing_from_viewer.length } }, null, 2));
         return;
