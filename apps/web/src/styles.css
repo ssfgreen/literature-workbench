@@ -3207,37 +3207,28 @@ button.pp-chip {
   font-weight: 600;
 }
 
-/* Reading list projects, each with its tags indented beneath it. */
-.project-tree {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
+/* Reading list projects in one row, and the chosen project's tags in a second, indented row. */
+.project-bar {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  margin-bottom: 10px;
 }
-.project-tree-head {
+.project-bar-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: 5px;
 }
-.project-tree-caret {
-  width: 18px;
-  flex: none;
-  border: 0;
-  background: none;
-  padding: 0;
-  color: var(--ink-faint);
+.project-bar-tags {
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  margin-left: 4px;
+}
+.project-bar-label {
   font-size: 11px;
-  cursor: pointer;
-}
-.project-tree-caret:disabled {
-  cursor: default;
-}
-.project-tree-children {
-  margin: 4px 0 4px 20px;
-  padding-left: 8px;
-  border-left: 1px solid var(--border);
+  color: var(--ink-faint);
+  margin-right: 2px;
 }
 .reading-chapter-line td {
   padding: 5px 6px;

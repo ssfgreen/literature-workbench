@@ -354,8 +354,6 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     setProjectFilterRaw(p);
     setTagFilter(null);
   };
-  // Projects opened in the sidebar to show their tags (the chosen one is always open).
-  const [openProjects, setOpenProjects] = useState<Set<string>>(() => new Set());
   // Sections per tag in the chosen project (per project when none is chosen); remembered in this browser.
   const [groupByTag, setGroupByTag] = useState(() => {
     try {
@@ -430,12 +428,12 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   const listNodes = useMemo(() => list.items.map((it) => nodes.get(it.item_id)).filter((n): n is PaperNode => !!n), [list.items, nodes]);
   const sidebar = useFilterSidebar();
   const unified = useUnifiedCount("reading", filters, setFilters);
-  const activeFilterCount = unified.count + statuses.length + depths.length + (projectFilter !== "__all__" ? 1 : 0) + (tagFilter ? 1 : 0);
+  // The project and tag rows sit above the table, outside the filter panel, so they are not counted here.
+  const activeFilterCount = unified.count + statuses.length + depths.length;
   const clearFilters = () => {
     unified.clear();
     setStatuses([]);
     setDepths([]);
-    setProjectFilter("__all__");
   };
 
   // Projects, and the tags inside each: see utils/projectTags.ts for how the two levels are told apart.
@@ -960,6 +958,62 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
         </div>
       )}
 
+      {/* Projects, then the tags inside the chosen one: two rows above the table, not a sidebar. */}
+      <div className="project-bar" role="group" aria-label="Project">
+        <div className="project-bar-row">
+          <button className={`pill ${projectFilter === "__all__" ? "active" : ""}`} aria-pressed={projectFilter === "__all__"} onClick={() => setProjectFilter("__all__")}>
+            All {list.items.length}
+          </button>
+          {tagTree.projects.map((g) => {
+            const active = projectFilter.toLowerCase() === g.tag.toLowerCase();
+            return (
+              <button
+                key={g.tag}
+                className={`pill ${active ? "active" : ""}`}
+                aria-pressed={active}
+                style={active ? projectTagStyle(g.tag) : undefined}
+                onClick={() => setProjectFilter(active ? "__all__" : g.tag)}
+              >
+                {g.tag} {g.count}
+              </button>
+            );
+          })}
+          {tagTree.untagged > 0 && (
+            <button
+              className={`pill ${projectFilter === "__untagged__" ? "active" : ""}`}
+              aria-pressed={projectFilter === "__untagged__"}
+              onClick={() => setProjectFilter(projectFilter === "__untagged__" ? "__all__" : "__untagged__")}
+            >
+              Untagged {tagTree.untagged}
+            </button>
+          )}
+        </div>
+        {(() => {
+          const g = chosenProject ? tagTree.projects.find((p) => p.tag.toLowerCase() === chosenProject.toLowerCase()) : undefined;
+          if (!g || g.children.length === 0) return null;
+          return (
+            <div className="project-bar-row project-bar-tags" role="group" aria-label={`Tags in ${g.tag}`}>
+              <span className="project-bar-label">Tags</span>
+              {g.children.map((c) => {
+                const on = !!tagFilter && tagFilter.toLowerCase() === c.tag.toLowerCase();
+                return (
+                  <button
+                    key={c.tag}
+                    className={`pill ${on ? "active" : ""}`}
+                    aria-pressed={on}
+                    style={on ? projectTagStyle(c.tag) : undefined}
+                    title={c.tag}
+                    onClick={() => setTagFilter(on ? null : c.tag)}
+                  >
+                    {childLabel(c.tag, g.tag)} {c.count}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
+      </div>
+
       <div className="fs-toolbar">
         <FilterToggle state={sidebar} activeCount={activeFilterCount} />
         <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />
@@ -984,87 +1038,6 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
             relevanceWeights={relevanceWeights}
             before={
               <>
-                <FilterSection id="reading-project" title="Project" count={(projectFilter !== "__all__" ? 1 : 0) + (tagFilter ? 1 : 0)}>
-                  <div className="pill-group">
-                    <button className={`pill ${projectFilter === "__all__" ? "active" : ""}`} aria-pressed={projectFilter === "__all__"} onClick={() => setProjectFilter("__all__")}>
-                      All {list.items.length}
-                    </button>
-                    {tagTree.untagged > 0 && (
-                      <button
-                        className={`pill ${projectFilter === "__untagged__" ? "active" : ""}`}
-                        aria-pressed={projectFilter === "__untagged__"}
-                        onClick={() => setProjectFilter(projectFilter === "__untagged__" ? "__all__" : "__untagged__")}
-                      >
-                        Untagged {tagTree.untagged}
-                      </button>
-                    )}
-                  </div>
-                  <ul className="project-tree" aria-label="Projects and their tags">
-                    {tagTree.projects.map((g) => {
-                      const active = projectFilter.toLowerCase() === g.tag.toLowerCase();
-                      const open = active || openProjects.has(g.tag.toLowerCase());
-                      return (
-                        <li key={g.tag} className="project-tree-node">
-                          <div className="project-tree-head">
-                            {g.children.length > 0 ? (
-                              <button
-                                type="button"
-                                className="project-tree-caret"
-                                aria-expanded={open}
-                                disabled={active}
-                                title={open ? `Hide the tags in ${g.tag}` : `Show the tags in ${g.tag}`}
-                                aria-label={open ? `Hide the tags in ${g.tag}` : `Show the tags in ${g.tag}`}
-                                onClick={() =>
-                                  setOpenProjects((prev) => {
-                                    const next = new Set(prev);
-                                    const k = g.tag.toLowerCase();
-                                    if (next.has(k)) next.delete(k);
-                                    else next.add(k);
-                                    return next;
-                                  })
-                                }
-                              >
-                                {open ? "▾" : "▸"}
-                              </button>
-                            ) : (
-                              <span className="project-tree-caret" aria-hidden="true" />
-                            )}
-                            <button
-                              className={`pill ${active && !tagFilter ? "active" : ""}`}
-                              aria-pressed={active && !tagFilter}
-                              style={active ? projectTagStyle(g.tag) : undefined}
-                              onClick={() => setProjectFilter(active && !tagFilter ? "__all__" : g.tag)}
-                            >
-                              {g.tag} {g.count}
-                            </button>
-                          </div>
-                          {open && g.children.length > 0 && (
-                            <div className="pill-group project-tree-children">
-                              {g.children.map((c) => {
-                                const on = active && !!tagFilter && tagFilter.toLowerCase() === c.tag.toLowerCase();
-                                return (
-                                  <button
-                                    key={c.tag}
-                                    className={`pill ${on ? "active" : ""}`}
-                                    aria-pressed={on}
-                                    style={on ? projectTagStyle(c.tag) : undefined}
-                                    title={c.tag}
-                                    onClick={() => {
-                                      setProjectFilterRaw(g.tag);
-                                      setTagFilter(on ? null : c.tag);
-                                    }}
-                                  >
-                                    {childLabel(c.tag, g.tag)} {c.count}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </FilterSection>
                 <FilterSection id="reading-status" title="Status" count={statuses.length}>
                   <div className="pill-group">
                     {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((st) => (
