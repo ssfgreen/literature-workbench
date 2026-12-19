@@ -15,6 +15,11 @@ import { PATHS } from "./config.ts";
 import { loadEdges, loadPapers } from "./store.ts";
 import { runOpenAlexEnrich } from "./enrich.ts";
 import { extractMarkdownCitations } from "./localRefs.ts";
+import { paperWrite } from "./candidates.ts";
+import type { DbClient } from "./db.ts";
+import { describeGuardedWrite, writeGuarded } from "./guardedWrite.ts";
+import { backfillUnifiedWorks } from "./migrations.ts";
+import type { Edge, Paper } from "@lit-workbench/core/schema";
 
 export interface GraphCheck {
   papers: number;
@@ -104,5 +109,83 @@ export async function syncGraph(opts: { offline?: boolean } = {}): Promise<Graph
     openalex,
     markdown: { works_read: md.works_read, edges_added: md.edges_added },
     check: checkGraph(),
+  };
+}
+
+export interface GraphSyncDbResult {
+  database: true;
+  edges_before: number;
+  edges_after: number;
+  papers_updated: number;
+  openalex: GraphSyncResult["openalex"];
+  markdown: { works_read: number; edges_added: number };
+}
+
+/**
+ * `lit graph sync --db`: the same two edge sources, run over the catalogue as the database holds it.
+ * The Markdown reference lists are still read from the corpus checkout (they are not in the database).
+ * New edges are inserted (never duplicated), and papers whose OpenAlex id, citation count or in-degree
+ * changed are written back only while they still hold what was read, so a change made meanwhile by the
+ * site or another worker is kept; the rows that lost that race are reported and left for the next run.
+ * The drift check stays with `lit graph check`, which compares graph.json from `lit export`.
+ */
+export async function syncGraphDb(db: DbClient, opts: { offline?: boolean } = {}): Promise<GraphSyncDbResult> {
+  const [paperRows, edgeRows] = await Promise.all([db.selectAll("papers", ["id", "data"], 150), db.selectAll("edges", ["data"], 2000)]);
+  const paperRaw = new Map(paperRows.map((r) => [String(r.id), String(r.data)]));
+  const papers = paperRows.map((r) => JSON.parse(String(r.data)) as Paper);
+  const before = new Map(papers.map((p) => [p.id, JSON.stringify(p)]));
+  const edges = edgeRows.map((r) => JSON.parse(String(r.data)) as Edge);
+  const edgesBefore = edges.length;
+  const state = { papers, edges };
+
+  let openalex: GraphSyncResult["openalex"] = { skipped: "offline" };
+  if (!opts.offline) {
+    try {
+      openalex = await runOpenAlexEnrich({ edgesOnly: true, state });
+    } catch (err) {
+      openalex = { skipped: `OpenAlex failed: ${(err as Error).message}` };
+      process.stderr.write(`[graph sync] ${openalex.skipped}\n`);
+    }
+  }
+  const md = extractMarkdownCitations({ all: true, state });
+  // Both steps raise local_in_degree only when they add edges; do it here every time, so a paper whose
+  // write lost a race on an earlier run is brought up to date by the next one.
+  const inDeg = new Map<string, number>();
+  for (const e of edges) if (e.edge_type === "cites") inDeg.set(e.target_id, (inDeg.get(e.target_id) ?? 0) + 1);
+  for (const p of papers) {
+    const n = inDeg.get(p.id) ?? 0;
+    if (n > (p.local_in_degree ?? 0)) p.local_in_degree = n;
+  }
+
+  const now = new Date().toISOString();
+  const changed = papers.filter((p) => JSON.stringify(p) !== before.get(p.id));
+  const newEdges = edges.slice(edgesBefore);
+  const raced = await writeGuarded(
+    db,
+    changed.map((p) => paperWrite(p, now, paperRaw.get(p.id) ?? null, { touch: true })),
+    newEdges.map((e) => ({
+      sql: "INSERT INTO edges (source_id, target_id, edge_type, origin, data) VALUES (?, ?, ?, ?, ?) ON CONFLICT(source_id, target_id, edge_type) DO NOTHING",
+      args: [e.source_id, e.target_id, e.edge_type, e.origin ?? null, JSON.stringify(e)],
+    }))
+  );
+
+  const worksTable = await db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'works'");
+  if (worksTable.rows.length > 0 && changed.length > 0) {
+    await backfillUnifiedWorks(db, { paperIds: changed.map((p) => p.id) });
+  }
+  if (raced.length > 0) {
+    throw new Error(
+      `The edges landed, but these papers changed in the database during the sync and were not overwritten: ${raced
+        .map(describeGuardedWrite)
+        .join(", ")}. Run \`lit graph sync --db\` again to update them.`
+    );
+  }
+  return {
+    database: true,
+    edges_before: edgesBefore,
+    edges_after: edges.length,
+    papers_updated: changed.length,
+    openalex,
+    markdown: { works_read: md.works_read, edges_added: md.edges_added },
   };
 }
