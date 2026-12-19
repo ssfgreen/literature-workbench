@@ -45,43 +45,42 @@ jobs:
         working-directory: workbench
         run: npm ci --workspace=packages/cli --no-audit --no-fund
 
-      - name: Pull state from the database
-        working-directory: corpus
+      - name: Check database secrets
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: |
           if [ -z "$TURSO_DATABASE_URL" ] || [ -z "$TURSO_AUTH_TOKEN" ]; then
-            echo "TURSO_DATABASE_URL / TURSO_AUTH_TOKEN not set; skipping 'lit db pull'."
-            exit 0
+            echo "::error::TURSO_DATABASE_URL and TURSO_AUTH_TOKEN must be set: the screening decisions live in the database."
+            exit 1
           fi
-          node --no-warnings ../workbench/packages/cli/src/index.ts db pull
 
-      - name: Apply decisions, re-rank candidates and export
+      # Each step reads and writes the database directly: no scratch pull/push. Apply marks the
+      # decisions it applied; graph sync reads the Markdown reference lists from the corpus checkout.
+      - name: Apply decisions, sync the graph and re-rank candidates in the database
         working-directory: corpus
         env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
         run: |
           LIT="node --no-warnings ../workbench/packages/cli/src/index.ts"
-          $LIT candidates apply
-          $LIT graph sync
-          $LIT candidates link
-          $LIT export
+          $LIT candidates apply --db
+          $LIT graph sync --db
+          $LIT candidates link --db
 
-      - name: Push state to the database
+      # One way only: the corpus files become a snapshot of the database for the export and the commit
+      # below. Nothing is pushed back.
+      - name: Snapshot the database into the corpus and export
         working-directory: corpus
         env:
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: |
-          if [ -z "$TURSO_DATABASE_URL" ] || [ -z "$TURSO_AUTH_TOKEN" ]; then
-            echo "TURSO_DATABASE_URL / TURSO_AUTH_TOKEN not set; skipping 'lit db push / lit db mark-applied'."
-            exit 0
-          fi
           LIT="node --no-warnings ../workbench/packages/cli/src/index.ts"
-          $LIT db push
-          $LIT db mark-applied
+          $LIT db pull
+          $LIT export
 
       - name: Commit & push corpus updates
         working-directory: corpus
