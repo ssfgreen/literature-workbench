@@ -44,7 +44,7 @@ import { runZoteroFix, runZoteroRestore } from "./zoteroFix.ts";
 import { runImportList } from "./importList.ts";
 import { PATHS, loadEnv } from "./config.ts";
 import { reclassifyDisciplines } from "./discipline.ts";
-import { applyCandidateDecisions, applyCandidateDecisionsDb, linkCandidates, listCandidates, readCandidateDecisions } from "./candidates.ts";
+import { applyCandidateDecisions, applyCandidateDecisionsDb, linkCandidates, linkCandidatesDb, listCandidates, readCandidateDecisions } from "./candidates.ts";
 import type { CandidateDecision } from "./candidates.ts";
 import { agentScreenStatus, importAgentScreens } from "./agentScreen.ts";
 import { checkGraph, syncGraph } from "./graphSync.ts";
@@ -187,7 +187,8 @@ Commands:
   screening admission                     Which open candidates the admission rule shows in Screening (research/screening_admission.json)
   candidates link                         Look up every screening candidate in OpenAlex: citation links to and from
                                           included works, subject keywords, the query terms that found it, and a
-                                          0 to 100 relevance score (writes data/candidate_links.json)
+                                          0 to 100 relevance score (writes data/candidate_links.json; with --db,
+                                          the candidate_links and paper_keywords tables)
   candidates list [--top N] [--lens <id>] Show the highest-ranked candidates awaiting title/abstract screening
   candidates apply [decisions.json] [--dry-run]
                                           Apply include/exclude decisions made in the viewer's Screening tab (by default
@@ -353,8 +354,8 @@ async function main() {
   }
 
   // --db: run the command against the database instead of the corpus files (dbSession.ts). The
-  // commands listed here are safe to run again after a push that stopped partway; `candidates apply`
-  // and `zotero sync` handle --db themselves.
+  // commands listed here are safe to run again after a push that stopped partway; `candidates apply`,
+  // `candidates link` and `zotero sync` handle --db themselves.
   const sessionKey = ["prisma", "candidates", "zotero"].includes(cmd) ? `${cmd} ${positional[0] ?? ""}`.trim() : cmd;
   if (flags.db && DATABASE_SESSION_COMMANDS.has(sessionKey)) {
     // The command's report is held back until the push has landed, so a failed push never leaves a
@@ -372,7 +373,7 @@ async function main() {
     for (const line of report) console.log(line);
     return;
   }
-  if (flags.db && !["candidates apply", "zotero sync"].includes(sessionKey)) {
+  if (flags.db && !["candidates apply", "candidates link", "zotero sync"].includes(sessionKey)) {
     throw new Error(`\`lit ${sessionKey}\` does not run against the database yet: leave out --db (or run \`lit db pull\`, the command, then \`lit db push\`).`);
   }
   return dispatch(cmd, positional, flags);
@@ -381,11 +382,10 @@ async function main() {
 /**
  * Commands that run unchanged inside a database session when given --db: each is safe to run again on
  * top of a push that stopped partway. search-job derives its run id from the job id, and a push writes a
- * run's row after its hits and screening records, so a recorded run is a complete one; candidates link
- * recomputes the links; PRISMA backfill only adds missing provenance. Commands that append or reset on
+ * run's row after its hits and screening records, so a recorded run is a complete one; PRISMA backfill only adds missing provenance. Commands that append or reset on
  * every run (prisma sweep, run-protocol, run-entries) are left to the file workflow for now.
  */
-const DATABASE_SESSION_COMMANDS = new Set(["search-job", "candidates link", "prisma backfill"]);
+const DATABASE_SESSION_COMMANDS = new Set(["search-job", "prisma backfill"]);
 
 async function dispatch(cmd: string, positional: string[], flags: Record<string, string | boolean>): Promise<void> {
   switch (cmd) {
@@ -974,6 +974,11 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
     case "candidates": {
       const sub = positional[0] || "list";
       if (sub === "link") {
+        if (flags.db) {
+          if (typeof flags.db === "string") throw new Error("`--db` takes no value.");
+          console.log(JSON.stringify(await linkCandidatesDb(openDb(), { dryRun: Boolean(flags["dry-run"]) }), null, 2));
+          return;
+        }
         console.log(JSON.stringify(await linkCandidates(), null, 2));
         return;
       }
