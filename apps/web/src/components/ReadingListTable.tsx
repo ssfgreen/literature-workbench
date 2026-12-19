@@ -34,6 +34,8 @@ import { splitReadingList, shortCite, chapterSearchWork, type ChapterLineData, t
 import { buildLibraryDiscoveryUrl } from "../utils/viewerConfig";
 import { useViewerConfig } from "../utils/useViewerConfig";
 import { BookIcon, DiscoverEdIcon } from "./ActionIcons";
+import { loadProjectIndex } from "../utils/projectLoad";
+import { buildProjectTagTree, childLabel, hasTag, primaryTag } from "../utils/projectTags";
 
 const BROWSER_ONLY_LINE = "No database connection here: the reading list is kept in this browser only.";
 
@@ -306,7 +308,7 @@ type SortKey = "manual" | "P" | "relevance" | "added" | "year" | "ancestors" | "
 
 const SORTS: Array<{ key: SortKey; label: string; title: string }> = [
   { key: "manual", label: "Manual order", title: "Your own order: use the arrows to rearrange" },
-  { key: "project", label: "Project", title: "Project tag, A to Z" },
+  { key: "project", label: "Tag", title: "Tag, A to Z: the tags inside the chosen project, or projects when none is chosen" },
   { key: "added", label: "Date added", title: "Most recently added first" },
 ];
 
@@ -345,7 +347,42 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   const [filters, setFilters] = useUnifiedFilters();
   const [statuses, setStatuses] = useState<ReadingStatus[]>([]);
   const [depths, setDepths] = useState<Array<ReadingDepth | "none">>([]);
-  const [projectFilter, setProjectFilter] = useState<string>("__all__");
+  const [projectFilter, setProjectFilterRaw] = useState<string>("__all__");
+  // A tag inside the chosen project, or null for the whole project.
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const setProjectFilter = (p: string) => {
+    setProjectFilterRaw(p);
+    setTagFilter(null);
+  };
+  // Sections per tag in the chosen project (per project when none is chosen); remembered in this browser.
+  const [groupByTag, setGroupByTag] = useState(() => {
+    try {
+      return localStorage.getItem("lit_reading_group_by_tag") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleGroupByTag = () =>
+    setGroupByTag((v) => {
+      try {
+        localStorage.setItem("lit_reading_group_by_tag", v ? "0" : "1");
+      } catch {
+        /* private mode */
+      }
+      return !v;
+    });
+  // Project seeds name their reading list tag: those tags are projects even before any work carries them.
+  const viewerConfig = useViewerConfig();
+  const [seedTags, setSeedTags] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    void loadProjectIndex().then((index) => {
+      if (live && index) setSeedTags(index.map((p) => p.reading_list_tag).filter((t): t is string => typeof t === "string" && t.trim() !== ""));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const [query, setQuery] = useState("");
   const [editingNote, setEditingNote] = useState<string | null>(null);
   // Focus mode over the list: the work it opens at ("" for the first not done), or null when closed.
@@ -391,28 +428,22 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   const listNodes = useMemo(() => list.items.map((it) => nodes.get(it.item_id)).filter((n): n is PaperNode => !!n), [list.items, nodes]);
   const sidebar = useFilterSidebar();
   const unified = useUnifiedCount("reading", filters, setFilters);
-  const activeFilterCount = unified.count + statuses.length + depths.length + (projectFilter !== "__all__" ? 1 : 0);
+  // The project and tag rows sit above the table, outside the filter panel, so they are not counted here.
+  const activeFilterCount = unified.count + statuses.length + depths.length;
   const clearFilters = () => {
     unified.clear();
     setStatuses([]);
     setDepths([]);
-    setProjectFilter("__all__");
   };
 
-  const projectCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    let untagged = 0;
-    for (const it of list.items) {
-      if (it.projects.length === 0) {
-        untagged += 1;
-        continue;
-      }
-      for (const p of it.projects) {
-        counts.set(p, (counts.get(p) ?? 0) + 1);
-      }
-    }
-    return { counts, untagged };
-  }, [list.items]);
+  // Projects, and the tags inside each: see utils/projectTags.ts for how the two levels are told apart.
+  const tagTree = useMemo(
+    () => buildProjectTagTree(list.items, [...seedTags, ...viewerConfig.defaultProjectTags]),
+    [list.items, seedTags, viewerConfig.defaultProjectTags]
+  );
+  const chosenProject = projectFilter === "__all__" || projectFilter === "__untagged__" ? null : projectFilter;
+  /** The section or sort key of a work: its tag inside the chosen project, or its project when none is chosen. */
+  const tagKeyOf = (it: ReadingListItem) => primaryTag(it.projects, tagTree, chosenProject);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -424,7 +455,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
       if (q && !(node ? searchTextOf(node) : it.item_id.toLowerCase()).includes(q) && !(it.note ?? "").toLowerCase().includes(q)) return false;
       if (projectFilter === "__all__") return true;
       if (projectFilter === "__untagged__") return it.projects.length === 0;
-      return it.projects.some((p) => p.toLowerCase() === projectFilter.toLowerCase());
+      return hasTag(it.projects, projectFilter) && (!tagFilter || hasTag(it.projects, tagFilter));
     });
     if (sortBy === "manual") return visible;
     const num = (v: number | null | undefined) => v ?? -1;
@@ -447,10 +478,10 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
       if (sortBy === "depth") return DEPTH_RANK[a.depth ?? "none"] - DEPTH_RANK[b.depth ?? "none"];
       if (sortBy === "source") return sourceRank(pa) - sourceRank(pb);
       if (sortBy === "project") {
-        const pja = [...a.projects].sort().join(", ").toLowerCase();
-        const pjb = [...b.projects].sort().join(", ").toLowerCase();
-        if (!pja || !pjb) return pja ? -1 : pjb ? 1 : 0;
-        return pja.localeCompare(pjb);
+        const ta = tagKeyOf(a) ?? "";
+        const tb = tagKeyOf(b) ?? "";
+        if (!ta || !tb) return ta ? -1 : tb ? 1 : 0;
+        return childLabel(ta, chosenProject ?? "").localeCompare(childLabel(tb, chosenProject ?? ""), undefined, { sensitivity: "base" });
       }
       const va = (pa?.venue ?? "").trim().toLowerCase();
       const vb = (pb?.venue ?? "").trim().toLowerCase();
@@ -459,14 +490,31 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     };
     // Ties keep the manual order (the list arrives in it, and the sort is stable).
     return [...visible].sort(compare);
-  }, [list.items, list.ids, nodes, libLinks, sortBy, statuses, depths, projectFilter, filters, query]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list.items, list.ids, nodes, libLinks, sortBy, statuses, depths, projectFilter, tagFilter, tagTree, filters, query]);
 
   // Books first, then papers and articles, then chapters as one line each (chapter entries, and the chapters
   // each listed book's guide names). Focus mode follows the same order.
   const split = useMemo(() => splitReadingList(rows, nodes as Map<string, ListWork>), [rows, nodes]);
   const allBookRows = split.books;
   const bookRows = booksHidden ? [] : allBookRows;
-  const paperRows = split.papers;
+  // Papers in sections by tag, when grouped: sections follow the list's own order (the order a synced list
+  // gives its groups), works without a tag come last, and the sort applies within each section.
+  const paperSections = useMemo(() => {
+    if (!groupByTag || projectFilter === "__untagged__") return null;
+    const sections = new Map<string, { tag: string | null; rows: ReadingListItem[]; first: number }>();
+    for (const it of split.papers) {
+      const tag = primaryTag(it.projects, tagTree, chosenProject);
+      const k = tag ? tag.toLowerCase() : "";
+      const sec = sections.get(k) ?? { tag, rows: [], first: Infinity };
+      sec.rows.push(it);
+      sec.first = Math.min(sec.first, manualRank.get(it.item_id) ?? Infinity);
+      sections.set(k, sec);
+    }
+    return [...sections.values()].sort((a, b) => (a.tag ? 0 : 1) - (b.tag ? 0 : 1) || a.first - b.first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupByTag, projectFilter, split.papers, tagTree, manualRank]);
+  const paperRows = useMemo(() => (paperSections ? paperSections.flatMap((s) => s.rows) : split.papers), [paperSections, split.papers]);
   const chapterRows = useMemo(
     () => (hideChaptersOutsideZotero ? split.chapters.filter((c) => c.inZotero) : split.chapters),
     [split.chapters, hideChaptersOutsideZotero]
@@ -699,7 +747,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                     </td>
                     <td data-row-static>
                       <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", flexWrap: "nowrap" }}>
-                        {sortBy === "manual" && projectFilter === "__all__" && (
+                        {sortBy === "manual" && projectFilter === "__all__" && !paperSections && (
                           <>
                             {moveButton("⤒", "Move to top", !first || first.item_id === it.item_id, () => list.move(it.item_id, first.item_id, "before"))}
                             {moveButton("↑", "Move up", !prev, () => list.move(it.item_id, prev.item_id, "before"))}
@@ -779,6 +827,14 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
               {s.key === "manual" ? s.label : `Sort: ${s.label}`}
             </button>
           ))}
+          <button
+            className={`pill ${groupByTag ? "active" : ""}`}
+            aria-pressed={groupByTag}
+            onClick={toggleGroupByTag}
+            title="Show the papers in sections: by tag inside the chosen project, or by project when none is chosen"
+          >
+            Group by tag
+          </button>
         </div>
       </div>
 
@@ -902,6 +958,62 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
         </div>
       )}
 
+      {/* Projects, then the tags inside the chosen one: two rows above the table, not a sidebar. */}
+      <div className="project-bar" role="group" aria-label="Project">
+        <div className="project-bar-row">
+          <button className={`pill ${projectFilter === "__all__" ? "active" : ""}`} aria-pressed={projectFilter === "__all__"} onClick={() => setProjectFilter("__all__")}>
+            All {list.items.length}
+          </button>
+          {tagTree.projects.map((g) => {
+            const active = projectFilter.toLowerCase() === g.tag.toLowerCase();
+            return (
+              <button
+                key={g.tag}
+                className={`pill ${active ? "active" : ""}`}
+                aria-pressed={active}
+                style={active ? projectTagStyle(g.tag) : undefined}
+                onClick={() => setProjectFilter(active ? "__all__" : g.tag)}
+              >
+                {g.tag} {g.count}
+              </button>
+            );
+          })}
+          {tagTree.untagged > 0 && (
+            <button
+              className={`pill ${projectFilter === "__untagged__" ? "active" : ""}`}
+              aria-pressed={projectFilter === "__untagged__"}
+              onClick={() => setProjectFilter(projectFilter === "__untagged__" ? "__all__" : "__untagged__")}
+            >
+              Untagged {tagTree.untagged}
+            </button>
+          )}
+        </div>
+        {(() => {
+          const g = chosenProject ? tagTree.projects.find((p) => p.tag.toLowerCase() === chosenProject.toLowerCase()) : undefined;
+          if (!g || g.children.length === 0) return null;
+          return (
+            <div className="project-bar-row project-bar-tags" role="group" aria-label={`Tags in ${g.tag}`}>
+              <span className="project-bar-label">Tags</span>
+              {g.children.map((c) => {
+                const on = !!tagFilter && tagFilter.toLowerCase() === c.tag.toLowerCase();
+                return (
+                  <button
+                    key={c.tag}
+                    className={`pill ${on ? "active" : ""}`}
+                    aria-pressed={on}
+                    style={on ? projectTagStyle(c.tag) : undefined}
+                    title={c.tag}
+                    onClick={() => setTagFilter(on ? null : c.tag)}
+                  >
+                    {childLabel(c.tag, g.tag)} {c.count}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
+      </div>
+
       <div className="fs-toolbar">
         <FilterToggle state={sidebar} activeCount={activeFilterCount} />
         <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />
@@ -926,30 +1038,6 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
             relevanceWeights={relevanceWeights}
             before={
               <>
-                <FilterSection id="reading-project" title="Project" count={projectFilter !== "__all__" ? 1 : 0}>
-                  <div className="pill-group">
-                    <button className={`pill ${projectFilter === "__all__" ? "active" : ""}`} aria-pressed={projectFilter === "__all__"} onClick={() => setProjectFilter("__all__")}>
-                      All {list.items.length}
-                    </button>
-                    {list.allProjects.map((tag) => {
-                      const active = projectFilter.toLowerCase() === tag.toLowerCase();
-                      return (
-                        <button key={tag} className={`pill ${active ? "active" : ""}`} aria-pressed={active} style={active ? projectTagStyle(tag) : undefined} onClick={() => setProjectFilter(active ? "__all__" : tag)}>
-                          {tag} {projectCounts.counts.get(tag) ?? 0}
-                        </button>
-                      );
-                    })}
-                    {projectCounts.untagged > 0 && (
-                      <button
-                        className={`pill ${projectFilter === "__untagged__" ? "active" : ""}`}
-                        aria-pressed={projectFilter === "__untagged__"}
-                        onClick={() => setProjectFilter(projectFilter === "__untagged__" ? "__all__" : "__untagged__")}
-                      >
-                        Untagged {projectCounts.untagged}
-                      </button>
-                    )}
-                  </div>
-                </FilterSection>
                 <FilterSection id="reading-status" title="Status" count={statuses.length}>
                   <div className="pill-group">
                     {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((st) => (
@@ -1095,7 +1183,18 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                   )}
                 </SectionRow>
               )}
-              {paperRows.map((it, i) => renderRow(it, i, paperRows))}
+              {paperSections
+                ? paperSections.map((sec) => (
+                    <React.Fragment key={sec.tag ?? "__none__"}>
+                      <SectionRow
+                        label={sec.tag ? childLabel(sec.tag, chosenProject ?? "") : chosenProject ? `No tag in ${chosenProject}` : "No project"}
+                        count={sec.rows.length}
+                        sub
+                      />
+                      {sec.rows.map((it, i) => renderRow(it, i, sec.rows))}
+                    </React.Fragment>
+                  ))
+                : paperRows.map((it, i) => renderRow(it, i, paperRows))}
               {chapterRows.map((c) => (
                 <ChapterLine
                   key={c.key}
@@ -1123,8 +1222,8 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
 const READING_COLUMNS = 12;
 
 /** A heading row between the reading list's groups. */
-const SectionRow: React.FC<{ label: string; count: number; hint?: string; children?: React.ReactNode }> = ({ label, count, hint, children }) => (
-  <tr className="reading-section-row">
+const SectionRow: React.FC<{ label: string; count: number; hint?: string; sub?: boolean; children?: React.ReactNode }> = ({ label, count, hint, sub, children }) => (
+  <tr className={`reading-section-row${sub ? " is-sub" : ""}`}>
     <td colSpan={READING_COLUMNS}>
       <div className="reading-section">
         <span className="reading-section-label">
