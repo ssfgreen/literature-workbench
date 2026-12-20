@@ -103,6 +103,10 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
     [bySeq, placement, model],
   );
 
+  // Only the passages: while they are still being placed, and then only when some are placed and shown.
+  const canCondense = shown.length > 0 || (has && !pages.done);
+  const condense = !prefs.whole && canCondense;
+
   // A PDF without a text layer (a scan) has nothing to read here.
   const noText = pages.done && pages.list.length > 0 && pages.list.every((p) => !p || p.every((it) => !it.str.trim()));
   const showFallback = (unavailable || noText) && !!fallback;
@@ -142,9 +146,16 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
           <button
             type="button"
             className="fr-switch"
-            aria-pressed={prefs.whole}
-            onClick={() => setPrefs((p) => ({ ...p, whole: !p.whole }))}
-            title={prefs.whole ? "Showing the whole text. Turn off to show only the passages" : "Showing only the passages. Turn on to show the whole text"}
+            aria-pressed={!condense}
+            aria-disabled={!canCondense}
+            onClick={() => canCondense && setPrefs((p) => ({ ...p, whole: !p.whole }))}
+            title={
+              !canCondense
+                ? "No passages are placed or shown, so the whole text is shown"
+                : condense
+                  ? "Showing only the passages. Turn on to show the whole text"
+                  : "Showing the whole text. Turn off to show only the passages"
+            }
           >
             <span className="fr-switch-track" aria-hidden="true" />
             Whole text
@@ -189,7 +200,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
         workId={workId}
         paper={paper}
         highlights={shown}
-        condense={has && !prefs.whole}
+        condense={condense}
         describePassage={has ? describePassage : undefined}
         lead={
           abstract ? (

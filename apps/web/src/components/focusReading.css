@@ -47,6 +47,8 @@
   white-space: nowrap;
 }
 .fr-switch:hover { color: var(--ink); }
+.fr-switch[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.fr-switch[aria-disabled="true"]:hover { color: inherit; }
 .fr-switch-track {
   position: relative;
   width: 26px;
