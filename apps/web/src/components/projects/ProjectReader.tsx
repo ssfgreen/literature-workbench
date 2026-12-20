@@ -246,31 +246,6 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
                 Check: {c}
               </p>
             ))}
-          <section className="proj-fromlist" aria-label="From the reading list">
-            {e.notes.map((n) => (
-              <p key={n.label} className="proj-listblock">
-                <span className="proj-listblock-label">{n.label}</span> {n.text}
-              </p>
-            ))}
-            {e.reading_hint && <p className="proj-listblock proj-faint">Reading hint: {e.reading_hint}</p>}
-            {e.companions?.map((c) => {
-              const l = resolveCompanion(c, nodesArr);
-              return (
-                <p key={c.citation} className="proj-companion">
-                  <span className="proj-listblock-label">Read with</span> {c.citation}{" "}
-                  {l ? (
-                    <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(l.node.id)}>
-                      Paper page →
-                    </button>
-                  ) : c.doi ? (
-                    <a className="proj-linkbtn" href={`https://doi.org/${c.doi}`} target="_blank" rel="noreferrer">
-                      DOI
-                    </a>
-                  ) : null}
-                </p>
-              );
-            })}
-          </section>
           {canFull && (
             <div className="proj-texthead" role="group" aria-label="Show the abstract or the full text">
               <button type="button" className="proj-texttab" aria-pressed={!showFull} onClick={() => setFull(false)}>
@@ -315,6 +290,31 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
               <p>{notesPlain(listRow.note)}</p>
             </section>
           )}
+          <section className="proj-fromlist" aria-label="From the reading list">
+            {e.notes.map((n) => (
+              <p key={n.label} className="proj-listblock">
+                <span className="proj-listblock-label">{n.label}</span> {n.text}
+              </p>
+            ))}
+            {e.reading_hint && <p className="proj-listblock proj-faint">Reading hint: {e.reading_hint}</p>}
+            {e.companions?.map((c) => {
+              const l = resolveCompanion(c, nodesArr);
+              return (
+                <p key={c.citation} className="proj-companion">
+                  <span className="proj-listblock-label">Read with</span> {c.citation}{" "}
+                  {l ? (
+                    <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(l.node.id)}>
+                      Paper page →
+                    </button>
+                  ) : c.doi ? (
+                    <a className="proj-linkbtn" href={`https://doi.org/${c.doi}`} target="_blank" rel="noreferrer">
+                      DOI
+                    </a>
+                  ) : null}
+                </p>
+              );
+            })}
+          </section>
           <details className="proj-cited">
             <summary>As cited in the list</summary>
             <p>{e.citation}</p>
