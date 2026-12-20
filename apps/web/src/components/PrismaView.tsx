@@ -201,7 +201,7 @@ export const PrismaView: React.FC<Props> = ({
               "Log",
               "Every PRISMA-S search run and the records it returned, with any search under way at the top",
               runs.length,
-              onSearches,
+              onSearches && section === "log",
               openLog
             )}
           </nav>

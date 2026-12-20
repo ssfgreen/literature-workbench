@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { DISCIPLINE_COLORS } from "../types";
 import { fmtCited, type AuthorCredit, type AuthorStat } from "../utils/authorGraph";
 
@@ -55,7 +55,7 @@ export const AuthorTable: React.FC<Props> = ({ stats, credit, minPapers, selecte
   }, [selectedId, selectedIndex, limit >= selectedIndex + 1]);
 
   const shown = Math.min(limit, rows.length);
-  useEffect(() => onCount?.(shown, rows.length), [onCount, shown, rows.length]);
+  useLayoutEffect(() => onCount?.(shown, rows.length), [onCount, shown, rows.length]);
 
   return (
     <div className="queue-view library-table-pane browse-table-pane">

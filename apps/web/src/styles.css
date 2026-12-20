@@ -3557,7 +3557,7 @@ button.pp-chip {
   .discover-switch { order: 3; }
   .discover-toolbar { gap: 6px 16px; }
   .discover-decide { min-height: 34px; padding: 5px 12px; font-size: 13px; }
-  .run-id { max-width: 140px; }
+  .run-id { max-width: 140px; white-space: normal; overflow-wrap: anywhere; }
 }
 @media (min-width: 761px) {
   /* Years, dates and counts in the text face, as Browse's tables. */

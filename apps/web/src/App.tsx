@@ -1079,6 +1079,10 @@ export const App: React.FC = () => {
   const toFetchCount = useMemo(() => queueNodes.filter(isToFetch).length, [queueNodes]);
   // The Log, or one of its search audit pages (Pipeline, Coverage), which the "..." menu also opens.
   const [prismaSection, setPrismaSection] = useState<PrismaSection>("log");
+  // Leaving Discover puts it back on the Log, as it was when the page kept this itself.
+  useEffect(() => {
+    if (tab !== "prisma") setPrismaSection("log");
+  }, [tab]);
   const openAudit = (s: PrismaSection) => {
     setPrismaSection(s);
     goTab("prisma");
@@ -1256,6 +1260,7 @@ export const App: React.FC = () => {
       matchNoun={authorsMode ? "author" : "work"}
       matchVerb="lit up"
       onPick={onFindPick}
+      enterPicksFirst={!isTable}
       authorMeta={authorsMode ? authorMeta : undefined}
     />
   );

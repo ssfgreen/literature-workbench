@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   DISCIPLINE_COLORS,
   DISCIPLINE_ORDER,
@@ -178,7 +178,7 @@ export const LibraryTable: React.FC<Props> = ({
 
 
   const shownCount = Math.min(limit, rows.length);
-  useEffect(() => onCount?.(shownCount, rows.length), [onCount, shownCount, rows.length]);
+  useLayoutEffect(() => onCount?.(shownCount, rows.length), [onCount, shownCount, rows.length]);
 
   return (
     <div className="queue-view library-table-pane browse-table-pane">

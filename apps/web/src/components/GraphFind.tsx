@@ -16,6 +16,8 @@ interface Props {
   authorMeta?: (s: AuthorSuggestion) => React.ReactNode;
   label?: string;
   className?: string;
+  /** Enter with nothing highlighted picks the first suggestion (the graph); false leaves the text as a filter (the tables) */
+  enterPicksFirst?: boolean;
 }
 
 const clip = (t: string, n = 80) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
@@ -26,7 +28,7 @@ const authorLine = (authors: string[]) => (authors.length > 2 ? `${authors[0]} e
  * authors; on a table it filters the rows. The list under it names the best matching authors and works, and
  * picking one selects it (and on the graph brings it into view). With no suggestions it is a plain search box.
  */
-export const GraphFind: React.FC<Props> = ({ value, onChange, placeholder, suggestions, matchCount, matchNoun, matchVerb = "", onPick, authorMeta, label = "Find on the graph", className = "" }) => {
+export const GraphFind: React.FC<Props> = ({ value, onChange, placeholder, suggestions, matchCount, matchNoun, matchVerb = "", onPick, authorMeta, label = "Find on the graph", className = "", enterPicksFirst = true }) => {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -71,6 +73,9 @@ export const GraphFind: React.FC<Props> = ({ value, onChange, placeholder, sugge
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
+        onBlur={(e) => {
+          if (!wrapRef.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             if (show) {
@@ -87,7 +92,7 @@ export const GraphFind: React.FC<Props> = ({ value, onChange, placeholder, sugge
           } else if (e.key === "ArrowUp" && suggestions.length) {
             e.preventDefault();
             setActive((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
-          } else if (e.key === "Enter" && show && suggestions.length) {
+          } else if (e.key === "Enter" && show && suggestions.length && (active >= 0 || enterPicksFirst)) {
             e.preventDefault();
             pick(suggestions[Math.max(0, active)]);
           }
