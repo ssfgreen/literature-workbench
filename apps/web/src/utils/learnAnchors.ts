@@ -15,6 +15,10 @@ export interface PdfTextItem {
   height: number;
   hasEOL?: boolean;
   fontName?: string;
+  /** The face's style, read from the font's name (PdfPane, fontStyle in learnText.ts); unset: regular. */
+  bold?: boolean;
+  italic?: boolean;
+  mono?: boolean;
 }
 
 /** A passage: on one page, from the words in `from` to the words in `to` (or `from` alone). */
