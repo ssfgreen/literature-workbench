@@ -873,3 +873,26 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 .proj-standin-none {
   margin: 2px 0;
 }
+
+/* The full text set like the abstract: its words start under the title, and the margin dots hang in the
+   28px to their left (the text's own left padding, pulled back by the same amount). */
+.proj-focus-fulltext .learn-pdf.is-embedded { margin-left: -28px; }
+@media (min-width: 901px) {
+  /* The pane's room for that margin comes out of the page's side padding, so the title stays where it is in the abstract view. */
+  .proj-focus-paper.is-full { margin-left: -28px; }
+}
+@media (max-width: 900px) {
+  .proj-focus-fulltext .learn-pdf.is-embedded { margin-left: -18px; }
+  .proj-focus-fulltext .learn-pdf.is-embedded .learn-text { padding-left: 24px; }
+}
+
+/* The Read view: Full text in place of the abstract, in the pane's own type. */
+.proj-texthead { display: flex; align-items: baseline; gap: 12px; margin: 16px 0 4px; }
+.proj-texthead h4 { margin: 0; }
+.proj-paper .proj-focus-fulltext { height: calc(100vh - 260px); max-width: 76ch; }
+.proj-paper .proj-focus-fulltext .learn-pdf.is-embedded { margin-left: -22px; }
+.proj-paper .proj-focus-fulltext .learn-pdf.is-embedded .learn-text-dots { margin-right: 4px; }
+.proj-paper .proj-focus-fulltext .learn-pdf.is-embedded .learn-text { padding-left: 22px; font-family: var(--font-serif); font-size: 14.5px !important; line-height: 1.65; }
+@media (max-width: 760px) {
+  .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded { margin-left: -14px; }
+}

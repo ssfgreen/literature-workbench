@@ -83,6 +83,19 @@ export function leaveFullScreen(): void {
   if (typeof document !== "undefined" && document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
 }
 
+/** What a work needs for its PDF to be read from Zotero: its PDF's key, or a DOI to look the PDF up by. */
+export interface PdfSource {
+  doi?: string | null;
+  zotero_item_key?: string | null;
+  zotero_pdf_key?: string;
+  zotero_pdf_synced?: boolean | null;
+}
+
+/** True when the work's PDF can be read from Zotero. A catalogue paper carries its PDF's key; another work is looked up by its DOI. */
+export function canReadPdf(w: PdfSource | undefined): boolean {
+  return (!!w?.zotero_pdf_key && w.zotero_pdf_synced !== false) || (!w?.zotero_pdf_key && !!w?.doi && !!w?.zotero_item_key);
+}
+
 type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status"> &
   Partial<Pick<PaperNode, "id" | "work_type" | "awards" | "reading_guide">>;
 
@@ -156,9 +169,8 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const focusIndex = useFocusIndex();
   const [full, setFull] = useState(false);
   const hasText = !!work?.paperId && focusIndex.papers.has(work.paperId);
-  // A catalogue paper carries its PDF's Zotero key; another work is looked up in Zotero by its DOI.
-  const source = work?.work as { doi?: string | null; zotero_pdf_key?: string; zotero_pdf_synced?: boolean | null } | undefined;
-  const canRead = (!!source?.zotero_pdf_key && source.zotero_pdf_synced !== false) || (!source?.zotero_pdf_key && !!source?.doi && !!work?.work.zotero_item_key);
+  const source = work?.work as PdfSource | undefined;
+  const canRead = canReadPdf(source);
   const canFull = canRead || hasText || full;
   const showFull = full && (canRead || hasText);
   const canSpeed = !!work?.abstract?.trim();

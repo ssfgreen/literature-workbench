@@ -27,6 +27,8 @@ interface Props {
   abstract?: React.ReactNode;
   abstractText?: string | null;
   keysPaused?: boolean;
+  /** False where d already means something else (the Read view, where it marks the work done). */
+  dimKey?: boolean;
   /** Shown instead when no PDF can be read, or it has no text (a scan). */
   fallback?: React.ReactNode;
 }
@@ -38,7 +40,7 @@ interface PageTexts {
   done: boolean;
 }
 
-const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abstractText, keysPaused, fallback }) => {
+const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abstractText, keysPaused, dimKey = true, fallback }) => {
   const data = useFocusPaper(paperId ?? null);
   const set = data.state === "ok" ? data.highlights : null;
   const body = data.state === "ok" ? data.text.body : undefined;
@@ -107,7 +109,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
 
   // d turns the dimming on and off, as in the Markdown reader (which has its own d when it is shown).
   useEffect(() => {
-    if (!has || showFallback) return;
+    if (!has || showFallback || !dimKey) return;
     const onKey = (e: KeyboardEvent) => {
       if (keysPaused || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || e.key !== "d") return;
       e.preventDefault();
@@ -115,7 +117,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [has, showFallback, keysPaused, setPrefs]);
+  }, [has, showFallback, keysPaused, dimKey, setPrefs]);
 
   if (showFallback) return <>{fallback}</>;
 
@@ -133,7 +135,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
             <FourDots />
             AI focus · agent draft
           </span>
-          <button type="button" className="fr-switch" aria-pressed={prefs.dim} onClick={() => setPrefs((p) => ({ ...p, dim: !p.dim }))} title="Fade the text outside the passages (d)">
+          <button type="button" className="fr-switch" aria-pressed={prefs.dim} onClick={() => setPrefs((p) => ({ ...p, dim: !p.dim }))} title={dimKey ? "Fade the text outside the passages (d)" : "Fade the text outside the passages"}>
             <span className="fr-switch-track" aria-hidden="true" />
             Dim the rest
           </button>

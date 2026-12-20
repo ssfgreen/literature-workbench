@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkBadges } from "../WorkBadges";
 import { ReadingListButton } from "../ReadingListTable";
 import { ZoteroOrFindIt, FindItButtons } from "../FindItLinks";
@@ -13,8 +13,14 @@ import { AvailChip, ListNotes, shortLabel, sourceLink, workOf } from "./parts";
 import { PriorityChip } from "./PriorityChip";
 import { ReaderRail } from "./ReaderRail";
 import { enterFocusMode } from "./FocusReader";
+import { canReadPdf, type PdfSource } from "./FocusFrame";
+import { FocusReadingText } from "../FocusReading";
+import { useFocusIndex } from "../../utils/focusReadingStore";
 import { HighlightableAbstract } from "../HighlightableAbstract";
 import { notesPlain } from "../../utils/notesText";
+
+// The paper as text from its PDF in Zotero, with the agent's passages: loaded only when it is asked for.
+const FocusPdfReader = lazy(() => import("../FocusPdfReader"));
 
 const LIST_SAID = { not_in_store: "not in store", parked: "parked", in_library: "in library", in_store: "in store" } as const;
 
@@ -48,6 +54,9 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const [help, setHelp] = useState(false);
   const [editing, setEditing] = useState(false);
   const wide = useWide();
+  // Full text in place of the abstract, as in focus mode. The choice is kept while moving through the list.
+  const [full, setFull] = useState(false);
+  const focusIndex = useFocusIndex();
 
   const current = useMemo(
     () => currentItem(ctx.all, queue, nav.entry, ctx.section) ?? ctx.all[0],
@@ -139,6 +148,15 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
     (["in_store", "in_library"].includes(e.source_tag) && current.availability === "library") ||
     (e.source_tag === "parked" && current.availability !== "library") ||
     (e.source_tag === "not_in_store" && current.availability === "none");
+
+  const source: PdfSource = node ?? workOf(e);
+  const hasText = !!node && focusIndex.papers.has(node.id);
+  const canRead = canReadPdf(source);
+  const canFull = canRead || hasText;
+  const showFull = full && canFull;
+  const abstract = node?.abstract ? <HighlightableAbstract paperId={node.id} text={node.abstract} className="proj-abstract" /> : undefined;
+  // The stored Markdown text has a d key of its own (dimming); here d marks the work done, so its keys are off.
+  const markdown = hasText && node ? <FocusReadingText paperId={node.id} keysPaused abstract={abstract} /> : undefined;
 
   const pick = (nextId: string) => {
     setRailOpen(false);
@@ -233,8 +251,36 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
               );
             })}
           </section>
-          <h4>Abstract</h4>
-          {node?.abstract ? (
+          <div className="proj-texthead">
+            <h4>{showFull ? "Full text" : "Abstract"}</h4>
+            {canFull && (
+              <button
+                type="button"
+                className="proj-linkbtn"
+                aria-pressed={showFull}
+                onClick={() => setFull((f) => !f)}
+                title={showFull ? "Back to the abstract" : canRead ? "Read the paper here as text from its PDF in Zotero, with the AI focus passages where there are some" : "Read the full text, with the AI focus highlights where there are some"}
+              >
+                {showFull ? "Abstract" : "Full text"}
+              </button>
+            )}
+          </div>
+          {showFull && canRead ? (
+            <Suspense fallback={<p className="proj-faint">Loading the paper...</p>}>
+              <FocusPdfReader
+                key={e.id}
+                workId={e.id}
+                paper={{ title: node?.title ?? e.title, doi: source.doi, zoteroPdfKey: source.zotero_pdf_key, zoteroPdfSynced: source.zotero_pdf_synced }}
+                paperId={hasText ? node?.id : null}
+                abstract={abstract}
+                abstractText={node?.abstract}
+                dimKey={false}
+                fallback={markdown}
+              />
+            </Suspense>
+          ) : showFull && markdown ? (
+            markdown
+          ) : node?.abstract ? (
             <HighlightableAbstract paperId={node.id} text={node.abstract} className="proj-abstract" showList />
           ) : node ? (
             <p className="proj-faint">No abstract held for this work.</p>
