@@ -326,6 +326,46 @@ test("focus mode speed reads an abstract one word at a time, then shows it whole
   await page.close();
 });
 
+test("on an iPad, focus mode does not ask for full screen and stays open when full screen ends", async () => {
+  const items = [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }];
+  // An iPad in Safari's desktop mode: a Mac user agent with touch points.
+  const { page, errors } = await openPage({
+    viewport: { width: 1180, height: 820 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+  });
+  await page.addInitScript(() => {
+    window.__fsAsks = 0;
+    Element.prototype.requestFullscreen = function () {
+      window.__fsAsks++;
+      return Promise.resolve();
+    };
+  });
+  await page.route("**/api/reading-list", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, items }) })
+  );
+  await page.goto(`${BASE}/?tab=reading`);
+  const row = page.locator('[data-reading-row="smoke-paper-one"]');
+  await row.waitFor();
+  await row.locator("[data-reading-title]").click();
+  const focus = page.getByRole("dialog", { name: /^Focus mode/ });
+  await focus.waitFor();
+  assert.equal(await page.evaluate(() => window.__fsAsks), 0, "no full screen asked for on a touch screen");
+  // The page under the overlay does not scroll while focus mode is open.
+  assert.equal(await page.evaluate(() => document.body.style.overflow), "hidden");
+  // Safari leaving full screen (a swipe, or the keyboard coming up for the notes) keeps focus mode open.
+  await page.evaluate(() => document.dispatchEvent(new Event("fullscreenchange")));
+  await page.locator(".proj-focus-notes [contenteditable], .proj-focus-notes textarea").first().tap();
+  await page.waitForTimeout(200);
+  assert.equal(await focus.count(), 1, "focus mode still open");
+  await page.getByRole("button", { name: "Leave focus mode" }).tap();
+  await focus.waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => document.body.style.overflow), "", "page scroll restored");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("on an iPad, focus mode keeps the notes beside or under the paper, with finger-sized buttons", async () => {
   const items = [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }];
   // Portrait, landscape, and a Split View half (which keeps the phone's one column).
