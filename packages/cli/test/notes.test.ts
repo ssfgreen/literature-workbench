@@ -34,18 +34,18 @@ test("render writes one file per paper with Zotero activity, in a fixed layout",
   assert.match(text, /> Generated from Zotero: edit there, not here\./);
   assert.match(text, /## My notes\n\n### My take\n\nThe study uses/);
   assert.doesNotMatch(text, /Annotations\s*\(02\/12\/2026/, "generated note left out");
-  assert.match(text, /- \*\*Open questions \(Magenta\)\*\*: 1 · \[p\. 4\]\(#ann-ANNA0004\)/);
-  assert.match(text, /- \*\*Follow-ups \(Blue\)\*\*: 1 · \[p\. 3\]\(#ann-ANNA0003\)/);
-  assert.match(text, /- \*\*Quotables \(Green\)\*\*: 2/);
-  assert.match(text, /- \*\*Definitions \(Orange\)\*\*: 1/);
-  assert.match(text, /- \*\*Disagreements \(Red\)\*\*: 1/);
+  assert.match(text, /- \*\*Questions \(Magenta\)\*\*: 1 · \[p\. 4\]\(#ann-ANNA0004\)/);
+  assert.match(text, /- \*\*Links \(Blue\)\*\*: 1 · \[p\. 3\]\(#ann-ANNA0003\)/);
+  assert.match(text, /- \*\*Use \(Green\)\*\*: 2/);
+  assert.match(text, /- \*\*Concepts \(Orange\)\*\*: 1/);
+  assert.match(text, /- \*\*Doubts \(Red\)\*\*: 1/);
   assert.match(text, /<a id="ann-ANNA0001"><\/a>\n## 1 Introduction \(p\. 2\)\n/);
   // Document order: the heading comes before the highlights that follow it, the supplement PDF last.
   const order = ["ANNA0001", "ANNA0002", "ANNA0003", "ANNA0009", "ANNA0010", "ANNA0004", "ANNA0005", "ANNA0006", "ANNA0008", "ANNA0007"].map((k) => text.indexOf(`id="ann-${k}"`));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
-  assert.match(text, /> \[!blue\] Blue · citation to other work · p\. 3\n> as shown by Smith \(2020\)\n>\n> \*\*Comment:\*\* Follow up Smith 2020/);
-  assert.match(text, /> \[!grey\] Grey · other · p\. 4\n> \*\[ink annotation\]\*/);
-  assert.match(text, /> \[!yellow\] Yellow · important author claim · p\. 3\n> Margin text box/);
+  assert.match(text, /> \[!blue\] Blue · Link · p\. 3\n> as shown by Smith \(2020\)\n>\n> \*\*Comment:\*\* Follow up Smith 2020/);
+  assert.match(text, /> \[!grey\] Grey · Methods · p\. 4\n> \*\[ink annotation\]\*/);
+  assert.match(text, /> \[!yellow\] Yellow · Claim · p\. 3\n> Margin text box/);
   assert.equal(notes.verifyGeneratedFile(text), "ok");
 });
 

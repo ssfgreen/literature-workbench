@@ -5,13 +5,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Anchor } from "./learnAnchors.ts";
 import { syncPasscodeHeaders } from "./syncAuth.ts";
 
-export type Lens = "purple" | "yellow" | "blue" | "orange" | "green" | "red" | "magenta";
+/** The colour of the tag a move asks you to mark with: the same eight as everywhere else (core PALETTE). */
+export type Lens = "purple" | "yellow" | "blue" | "orange" | "green" | "red" | "magenta" | "grey";
 
 /** One of the seven reading moves, the same for every paper. */
 export interface Move {
   id: string;
   title: string;
   lens: Lens;
+  /** A second tag the move also reads, if any. */
+  also?: Lens[];
   minutes: number;
   question: string;
   how: string;

@@ -10,22 +10,28 @@ import type { Paper, ReadDepth } from "./schema.ts";
 
 export type ColourClass = "purple" | "yellow" | "green" | "red" | "blue" | "magenta" | "orange" | "grey";
 
-/** Zotero's eight annotation colours and what the owner uses each for. */
+/**
+ * Zotero's eight annotation colours and the one tag each stands for, wherever it is used: on an
+ * abstract, in a full text, in Focus Reading and in the Learn view's seven moves. The first five
+ * describe the paper; green, red and magenta are the owner's stance.
+ */
 export interface PaletteColour {
   cls: ColourClass;
   hex: string;
+  /** The tag's one-word name. */
+  label: string;
   meaning: string;
 }
 
 export const PALETTE: PaletteColour[] = [
-  { cls: "purple", hex: "#a28ae5", meaning: "section heading" },
-  { cls: "yellow", hex: "#ffd400", meaning: "important author claim" },
-  { cls: "green", hex: "#5fb236", meaning: "agree / quotable" },
-  { cls: "red", hex: "#ff6666", meaning: "disagree / sceptical" },
-  { cls: "blue", hex: "#2ea8e5", meaning: "citation to other work" },
-  { cls: "magenta", hex: "#e56eee", meaning: "confusion / open question" },
-  { cls: "orange", hex: "#f19837", meaning: "definition" },
-  { cls: "grey", hex: "#aaaaaa", meaning: "other" },
+  { cls: "purple", hex: "#a28ae5", label: "Framing", meaning: "the problem and gap; in a full text, a section heading" },
+  { cls: "yellow", hex: "#ffd400", label: "Claim", meaning: "what the authors found or contribute" },
+  { cls: "green", hex: "#5fb236", label: "Use", meaning: "for my own writing: to build on or argue against" },
+  { cls: "red", hex: "#ff6666", label: "Doubt", meaning: "the claim outruns the evidence, or I disagree" },
+  { cls: "blue", hex: "#2ea8e5", label: "Link", meaning: "others' work: a citation, another paper, or the same idea in another field" },
+  { cls: "magenta", hex: "#e56eee", label: "Question", meaning: "not understood yet, or to look up" },
+  { cls: "orange", hex: "#f19837", label: "Concept", meaning: "a term, construct, framework or named artefact" },
+  { cls: "grey", hex: "#aaaaaa", label: "Methods", meaning: "how they know: design and sample, system and test, or the theory relied on" },
 ];
 
 export const COLOUR_ORDER: ColourClass[] = PALETTE.map((p) => p.cls);
@@ -45,6 +51,7 @@ export function effectivePalette(config?: LitConfig): PaletteColour[] {
     if (!ov) return p;
     return {
       cls: p.cls,
+      label: p.label,
       hex: ov.hex ?? p.hex,
       meaning: ov.label ?? p.meaning,
     };

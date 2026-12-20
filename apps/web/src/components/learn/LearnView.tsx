@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ZOTERO_HEX } from "@lit-workbench/core/highlights";
+import { PALETTE, ZOTERO_HEX } from "@lit-workbench/core/highlights";
 import {
   MAX_LEARN_NOTE,
   findLessonPdf,
@@ -101,6 +101,9 @@ function writePref(key: string, value: string): void {
 }
 
 const lensColour = (move: Move | undefined): string => (move ? ZOTERO_HEX[move.lens] : "#aaaaaa");
+const TAG_NAME = new Map(PALETTE.map((p) => [p.cls as string, p.label]));
+/** The tags a move reads, by name: the same names as on an abstract and in a full text. */
+const tagNames = (move: Move): string => [move.lens, ...(move.also ?? [])].map((c) => TAG_NAME.get(c)).join(" and ");
 
 // ---------------------------------------------------------------------------------------------
 // The course page
@@ -138,6 +141,7 @@ const CourseHome: React.FC<{ course: Course; onOpenLesson: (id: string) => void;
                   {i + 1}. {m.title}
                 </strong>
                 <span className="learn-move-q">{m.question}</span>
+                <span className="learn-move-tag">Tag: {tagNames(m)}</span>
               </div>
             </li>
           ))}

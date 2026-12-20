@@ -104,7 +104,7 @@ const AnnotationCard: React.FC<{ a: Annotation; paperTitle?: string; onOpenPaper
     <div className="hl-card" style={{ borderLeftColor: c.hex }}>
       <div className="hl-card-meta">
         <Swatch cls={a.colour_class} />
-        <span>{c.meaning}</span>
+        <span title={c.meaning}>{c.label}</span>
         {page && <span>p. {page}</span>}
         {paperTitle && (
           <button type="button" className="hl-link" onClick={onOpenPaper} title="Open this paper's highlights">
@@ -290,10 +290,10 @@ const PaperHighlights: React.FC<{
 
 type IndexKey = "blue" | "magenta" | "green" | "orange";
 const INDEXES: Array<{ key: IndexKey; title: string }> = [
-  { key: "blue", title: "Follow-ups" },
-  { key: "magenta", title: "Open questions" },
-  { key: "green", title: "Quotables" },
-  { key: "orange", title: "Definitions" },
+  { key: "blue", title: "Links" },
+  { key: "magenta", title: "Questions" },
+  { key: "green", title: "Use" },
+  { key: "orange", title: "Concepts" },
 ];
 const FOLLOW_UP_TEXT: Record<FollowUpStatus, string> = {
   in_library: "In library",

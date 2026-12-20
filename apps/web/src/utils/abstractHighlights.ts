@@ -5,7 +5,7 @@
 //
 // Pure functions only (no React), so that `npm test` can run them directly. Hex values are Zotero's own,
 // from @lit-workbench/core/highlights.
-import { ZOTERO_HEX } from "@lit-workbench/core/highlights";
+import { PALETTE, ZOTERO_HEX } from "@lit-workbench/core/highlights";
 import type { ColourClass } from "./highlights";
 
 export interface AbstractHighlight {
@@ -68,16 +68,25 @@ export interface PaletteEntry {
   askComment?: boolean;
 }
 
-/** In Zotero 7's palette order, which is also the number key order. Hex values are Zotero's own. */
+const TAG = new Map(PALETTE.map((p) => [p.cls, p]));
+const entry = (cls: ColourClass, key: string, chip: string, more: Partial<PaletteEntry> = {}): PaletteEntry => {
+  const t = TAG.get(cls)!;
+  return { cls, hex: ZOTERO_HEX[cls], key, chip, label: t.label, meaning: t.meaning[0].toUpperCase() + t.meaning.slice(1), ...more };
+};
+
+/**
+ * In Zotero 7's palette order, which is also the number key order. Names and meanings are the one
+ * shared set (core PALETTE), so a colour reads the same on an abstract, in a full text and in Learn.
+ */
 export const ABSTRACT_PALETTE: PaletteEntry[] = [
-  { cls: "yellow", hex: ZOTERO_HEX.yellow, key: "1", chip: "C", label: "Claim", meaning: "Central claim or result to remember" },
-  { cls: "red", hex: ZOTERO_HEX.red, key: "2", chip: "!", label: "Issue", meaning: "Disagree, sceptical or debunked", underline: "wavy" },
-  { cls: "green", hex: ZOTERO_HEX.green, key: "3", chip: "R", label: "Relevant", meaning: "Agree and relevant to my work; quotable" },
-  { cls: "blue", hex: ZOTERO_HEX.blue, key: "4", chip: "L", label: "Link", meaning: "Cited or connected work: say which", askComment: true },
-  { cls: "purple", hex: ZOTERO_HEX.purple, key: "5", chip: "H", label: "Heading", meaning: "Section or structured abstract label" },
-  { cls: "magenta", hex: ZOTERO_HEX.magenta, key: "6", chip: "?", label: "Confused", meaning: "Not understood, an open question, or its answer", underline: "dotted" },
-  { cls: "orange", hex: ZOTERO_HEX.orange, key: "7", chip: "D", label: "Definition", meaning: "The author defines a key term" },
-  { cls: "grey", hex: ZOTERO_HEX.grey, key: "8", chip: "M", label: "Methods", meaning: "Design, sample, measures, analysis", underline: "dashed" },
+  entry("yellow", "1", "C"),
+  entry("red", "2", "!", { underline: "wavy" }),
+  entry("green", "3", "U"),
+  entry("blue", "4", "L", { askComment: true }),
+  entry("purple", "5", "F"),
+  entry("magenta", "6", "?", { underline: "dotted" }),
+  entry("orange", "7", "K"),
+  entry("grey", "8", "M", { underline: "dashed" }),
 ];
 
 export const PALETTE_BY_CLASS = new Map(ABSTRACT_PALETTE.map((p) => [p.cls, p]));

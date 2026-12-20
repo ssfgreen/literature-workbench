@@ -12,7 +12,7 @@ For each paper on a reading list that has page-anchored Markdown (`papers.jsonl`
 
 ### Fixed decisions
 
-- Colours the agent may use: `purple` (section heading), `yellow` (important author claim), `orange` (definition), `blue` (citation to other work). Never `green`, `red`, `magenta` (the owner's stance) or `grey`. Hex values and labels come from `effectivePalette()` in `packages/core/src/highlights.ts`.
+- Colours the agent may use: `purple` (Framing: section heading), `yellow` (Claim: important author claim), `orange` (Concept: definition), `blue` (Link: citation to other work). Never `green`, `red`, `magenta` (the owner's stance) or `grey`. Hex values and labels come from `effectivePalette()` in `packages/core/src/highlights.ts`.
 - The reader renders the converted Markdown. A PDF view is a later, separate piece.
 - Agent highlights are never pushed to Zotero, never stored with or merged into the owner's highlights (`zotero_annotations`, `abstract_highlights`, `notes/papers/`), and never read by anything that derives `read_depth`. They are always labelled `agent_draft`.
 

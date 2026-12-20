@@ -255,28 +255,28 @@ zotero:
   highlight_palette:
     purple:
       hex: "#a28ae5"
-      label: "section heading"
+      label: "the problem and gap; in a full text, a section heading"
     yellow:
       hex: "#ffd400"
-      label: "important author claim"
+      label: "what the authors found or contribute"
     green:
       hex: "#5fb236"
-      label: "agree / quotable"
+      label: "for my own writing: to build on or argue against"
     red:
       hex: "#ff6666"
-      label: "disagree / sceptical"
+      label: "the claim outruns the evidence, or I disagree"
     blue:
       hex: "#2ea8e5"
-      label: "citation to other work"
+      label: "others' work: a citation, another paper, or the same idea in another field"
     magenta:
       hex: "#e56eee"
-      label: "confusion / open question"
+      label: "not understood yet, or to look up"
     orange:
       hex: "#f19837"
-      label: "definition"
+      label: "a term, construct, framework or named artefact"
     grey:
       hex: "#aaaaaa"
-      label: "other"
+      label: "how they know: design and sample, system and test, or the theory relied on"
 
 pdf:
   converter: pymupdf4llm
@@ -341,28 +341,28 @@ zotero:
   highlight_palette:
     purple:
       hex: "#a28ae5"
-      label: "section heading"
+      label: "the problem and gap; in a full text, a section heading"
     yellow:
       hex: "#ffd400"
-      label: "important author claim"
+      label: "what the authors found or contribute"
     green:
       hex: "#5fb236"
-      label: "agree / quotable"
+      label: "for my own writing: to build on or argue against"
     red:
       hex: "#ff6666"
-      label: "disagree / sceptical"
+      label: "the claim outruns the evidence, or I disagree"
     blue:
       hex: "#2ea8e5"
-      label: "citation to other work"
+      label: "others' work: a citation, another paper, or the same idea in another field"
     magenta:
       hex: "#e56eee"
-      label: "confusion / open question"
+      label: "not understood yet, or to look up"
     orange:
       hex: "#f19837"
-      label: "definition"
+      label: "a term, construct, framework or named artefact"
     grey:
       hex: "#aaaaaa"
-      label: "other"
+      label: "how they know: design and sample, system and test, or the theory relied on"
 
 pdf:
   converter: pymupdf4llm

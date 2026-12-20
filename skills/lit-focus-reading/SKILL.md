@@ -11,7 +11,7 @@ Run every command from the corpus directory, or pass `--repo <corpus-dir>`.
 
 ## 1. Rules (non-negotiable)
 
-- **Four colours only:** `purple` (section heading), `yellow` (important author claim), `orange` (definition), `blue` (citation to other work). Never `green`, `red`, `magenta` or `grey`: those are the owner's stance colours.
+- **Four colours only:** `purple` (Framing: section heading), `yellow` (Claim: important author claim), `orange` (Concept: definition), `blue` (Link: citation to other work). Never `green`, `red`, `magenta` or `grey`: those are the owner's stance colours.
 - **Verbatim quotes.** Copy each quote from the prompt file character for character. Never retype a quote from memory, tidy it, correct it or shorten it with ellipses. A quote that does not match the paper is dropped by `put`.
 - **Describe the paper only.** A rationale (`why`) says what the passage does in the paper ("States the second research question."), never whether it is right, interesting or useful.
 - **Reading aids, not reading.** Never write `read_depth`, never run `lit mark-read`, never touch `notes/` or Zotero. Focus highlights are always `agent_draft` and do not make a paper `agent_extracted`.

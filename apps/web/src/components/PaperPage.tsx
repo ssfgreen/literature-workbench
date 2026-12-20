@@ -767,7 +767,7 @@ export const PaperPage: React.FC<Props> = ({
                     {COLOURS.filter((c) => counts.get(c.cls)).map((c) => (
                       <button key={c.cls} type="button" className="pp-chip" onClick={onOpenHighlights} title={c.meaning}>
                         <span className="dot" style={{ background: c.hex }} />
-                        {c.meaning} {counts.get(c.cls)}
+                        {c.label} {counts.get(c.cls)}
                       </button>
                     ))}
                   </div>
