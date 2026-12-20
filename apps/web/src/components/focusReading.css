@@ -325,3 +325,23 @@
 /* The owner's own highlights on the text (TextMarks.tsx). */
 .fr-text.ah-scope { cursor: text; }
 .fr-own-saved { margin: 12px 0 0; font-size: 12px; }
+
+/* Phones: the full text as wide as the abstract. Its words start where the abstract's do (under the
+   title), the margin dots hang in the page's own side padding, the right margin is only as wide as the
+   condensed text's +/- buttons need, and the switches wrap onto a second line instead of running off. */
+@media (max-width: 700px) {
+  .proj-focus .proj-focus-paper.is-full { padding-left: 0; }
+  .proj-focus .proj-focus-paper.is-full .fr-reader { --fr-gutter: 14px; margin-left: -14px; }
+  .proj-focus .proj-focus-paper.is-full .fr-toolbar,
+  .proj-focus .fpr-toolbar { flex-wrap: wrap; overflow: visible; row-gap: 6px; column-gap: 12px; padding-right: 0; }
+  .proj-focus .proj-focus-paper.is-full .fr-toolbar { padding-left: 14px; }
+  .proj-focus .proj-focus-paper.is-full .fr-toolbar.fpr-toolbar { padding-left: 0; }
+  /* The passage count is in the colour chips already: on a phone the switches and chips are enough. */
+  .proj-focus .proj-focus-paper.is-full .fr-stats { display: none; }
+  .proj-focus .proj-focus-fulltext .learn-pdf.is-embedded { margin-left: -14px; }
+  .proj-focus .proj-focus-fulltext .learn-pdf.is-embedded .learn-text { padding-left: 14px; padding-right: 0; line-height: 1.6; }
+  .proj-focus .proj-focus-fulltext .learn-pdf.is-embedded .learn-text.is-condensed { padding-right: 40px; }
+  .proj-focus .proj-focus-fulltext .learn-pdf.is-embedded .learn-text-dots { margin-right: 4px; max-width: 10px; }
+  .proj-focus .proj-focus-fulltext .learn-pdf.is-embedded .learn-text-dot { width: 7px; height: 7px; }
+  .proj-focus .proj-focus-fulltext .learn-pdf.is-embedded .learn-pdf-page { margin-right: 0; }
+}
