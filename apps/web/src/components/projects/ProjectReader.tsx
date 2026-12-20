@@ -177,14 +177,6 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   return (
     <div className={`proj-reader ${editing ? "is-editing" : ""} side-${side}`}>
       <div className="proj-reader-main">
-        <div className="proj-phone-switch" role="group" aria-label="Show">
-          <button className={`pill ${side === "paper" ? "active" : ""}`} aria-pressed={side === "paper"} onClick={() => setSide("paper")}>
-            Paper
-          </button>
-          <button className={`pill ${side === "notes" ? "active" : ""}`} aria-pressed={side === "notes"} onClick={() => setSide("notes")}>
-            Notes{store.notesFor(e.id).trim() ? " ✎" : ""}
-          </button>
-        </div>
         <div className="proj-paper" ref={pane} tabIndex={-1} aria-label="The work">
           <div className="proj-meta">
             <PriorityChip variant="text" priority={current.priority} listPriority={e.priority} disabled={ctx.locked} onChange={(p) => store.setPriority(e.id, p)} />
@@ -361,14 +353,14 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
           <button className="tab-btn" onClick={() => step(1)} disabled={!nextId}>
             Next
           </button>
+          {/* The paper or your notes: one at a time on a phone. Focus is in the header's tabs. */}
           <button
             className="tab-btn"
-            onClick={() => {
-              store.flushNotes(e.id);
-              enterFocusMode(e.id);
-            }}
+            aria-pressed={side === "notes"}
+            onClick={() => setSide(side === "notes" ? "paper" : "notes")}
+            title={side === "notes" ? "Back to the paper" : "Your notes on this work (n)"}
           >
-            Focus
+            {side === "notes" ? "Paper" : `Notes${store.notesFor(e.id).trim() ? " ✎" : ""}`}
           </button>
           <button className={`tab-btn ${current.status === "done" ? "active" : ""}`} aria-pressed={current.status === "done"} disabled={ctx.locked} onClick={() => store.setStatus(e.id, current.status === "done" ? "to_read" : "done")}>
             Done

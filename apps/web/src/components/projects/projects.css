@@ -418,7 +418,7 @@
 }
 /* The paper and the notes sit on the page itself; whitespace between them, no cards. */
 .proj-reader-main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 30px; min-height: 0; min-width: 0; }
-.proj-phone-switch, .proj-bottombar { display: none; }
+.proj-bottombar, .proj-scope-open { display: none; }
 /* The 22px left padding is the gutter for the full text's margin dots; the negative margin keeps the words on the header's left edge. */
 .proj-paper { overflow-y: auto; padding: 4px 26px 32px 22px; margin-left: -22px; min-width: 0; outline: none; }
 .proj-paper:focus-visible { box-shadow: inset 0 0 0 2px var(--border); }
@@ -497,13 +497,45 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 
 /* Phone */
 @media (max-width: 760px) {
-  .proj-phone-switch .pill { min-height: 32px; justify-content: center; }
   .proj-viewtab, .proj-popmenu-btn { min-height: 36px; }
   /* The sheet's button above already says where you are, and its tree moves between sections. */
   .proj-crumbs { display: none; }
   .proj-headrow { gap: 4px 12px; }
+  /* Read: one row. The filter dot on the sheet's button says filters are set, and the bottom bar counts. */
+  .proj-root.is-read .proj-headrow { flex-wrap: nowrap; min-height: 0; padding-bottom: 0; }
+  .proj-root.is-read .proj-headrow > .proj-showing { display: none; }
+  .proj-viewtabs { gap: 14px; }
+  /* Where you are, opening the sheet: it takes the room the tabs leave, and shortens with an ellipsis. */
+  .proj-scope-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    position: relative;
+    min-width: 0;
+    flex: 0 1 auto;
+    min-height: 36px;
+    padding: 0 2px;
+    border: none;
+    background: none;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .proj-scope-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proj-scope-open .proj-side-dot { position: static; flex: none; }
+  .proj-scope-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  /* That button stands in for the sheet's own row, so the row goes while it is there. */
+  .app-shell:has(.proj-scope-open) .proj-side-phone { border-bottom: none; }
+  .app-shell:has(.proj-scope-open) .proj-side-btn { display: none; }
+  /* Table: the sheet's button and the tabs share the first row; the section's title and progress go under. */
+  .proj-headrow > .proj-headslot { order: 1; flex: 1 0 100%; }
+  .proj-headrow > .proj-showing { order: 2; }
+  /* The bottom bar already says "4 of 21". */
+  .proj-root.is-read .proj-headpos { display: none; }
   .proj-root { padding: 10px 12px 28px; }
-  .proj-root.is-read { padding-bottom: 0; }
+  .proj-root.is-read { padding-top: 4px; padding-bottom: 0; }
   .proj-row .proj-c-status { justify-self: end; }
   .proj-root.is-read .proj-notice { display: none; }
   .proj-sidefilter .search-input { min-height: 36px; font-size: 16px; }
@@ -539,10 +571,8 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .proj-row .proj-status { min-height: 32px; font-size: 13px; }
   .proj-row .proj-notesbtn { min-height: 32px; }
 
-  .proj-reader { margin-top: 6px; border-left: none; border-right: none; border-radius: 0; margin-left: -12px; margin-right: -12px; }
+  .proj-reader { margin-top: 2px; border-left: none; border-right: none; border-radius: 0; margin-left: -12px; margin-right: -12px; }
   .proj-reader-main { display: flex; flex-direction: column; }
-  .proj-phone-switch { display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
-  .proj-phone-switch .pill { flex: 1; }
   .proj-paper, .proj-notes-pane { flex: 1; min-height: 0; border: none; }
   .proj-paper { padding: 12px 14px 20px; }
   .proj-reader.side-paper .proj-notes-pane { display: none; }
