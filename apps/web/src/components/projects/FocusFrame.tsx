@@ -145,7 +145,8 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const keepEditor = useRef(false);
   const exit = useRef(onExit);
   exit.current = onExit;
-  // On a tablet, Safari's full screen can end without leaving focus mode: a button asks for it again.
+  // On a tablet, Safari's full screen can end without leaving focus mode: a button asks for it again,
+  // though not while writing, as typing ends it again (a hardware keyboard included).
   const [touchFirst] = useState(isTouchFirst);
   const [isFull, setIsFull] = useState(() => typeof document !== "undefined" && !!document.fullscreenElement);
   const canFullScreen = touchFirst && typeof document !== "undefined" && !!document.fullscreenEnabled;
@@ -180,14 +181,6 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   useEffect(() => {
     const app = document.getElementById("root");
     app?.setAttribute("inert", "");
-    // The page under the overlay does not scroll, so a swipe on the overlay cannot move it (or Safari's
-    // toolbars with it) when focus mode is not in the browser's full screen.
-    const html = document.documentElement;
-    const body = document.body;
-    const before = [html.style.overflow, body.style.overflow, html.style.overscrollBehavior] as const;
-    html.style.overflow = "hidden";
-    body.style.overflow = "hidden";
-    html.style.overscrollBehavior = "none";
     let wasFull = !!document.fullscreenElement;
     const onFull = () => {
       if (wasFull && !document.fullscreenElement && !touchFirst) exit.current();
@@ -197,7 +190,6 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
     document.addEventListener("fullscreenchange", onFull);
     return () => {
       app?.removeAttribute("inert");
-      [html.style.overflow, body.style.overflow, html.style.overscrollBehavior] = before;
       document.removeEventListener("fullscreenchange", onFull);
       leaveFullScreen();
     };
@@ -438,7 +430,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
             {full ? "Abstract" : "Full text"}
           </button>
         )}
-        {canFullScreen && !isFull && !fitted && (
+        {canFullScreen && !isFull && !writing && (
           <button type="button" className="proj-focus-quiet proj-focus-fs" onClick={requestFullScreen} title="Hide Safari's toolbars again">
             Full screen ⤢
           </button>

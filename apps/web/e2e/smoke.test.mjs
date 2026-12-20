@@ -368,8 +368,6 @@ test("on an iPad, focus mode stays open when Safari's full screen ends, and can 
   assert.equal(await page.evaluate(() => window.__fsAsks), 1, "full screen asked for on opening");
   const again = page.getByRole("button", { name: /Full screen/ });
   assert.equal(await again.count(), 0, "no Full screen button while in full screen");
-  // The page under the overlay does not scroll while focus mode is open.
-  assert.equal(await page.evaluate(() => document.body.style.overflow), "hidden");
   // Safari leaving full screen (a swipe, or the keyboard coming up for the notes) keeps focus mode open.
   await page.evaluate(() => window.__swipeOutOfFullScreen());
   await page.waitForTimeout(100);
@@ -380,7 +378,6 @@ test("on an iPad, focus mode stays open when Safari's full screen ends, and can 
   await page.getByRole("button", { name: "Leave focus mode" }).tap();
   await focus.waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => document.fullscreenElement), null, "full screen left with focus mode");
-  assert.equal(await page.evaluate(() => document.body.style.overflow), "", "page scroll restored");
   assert.deepEqual(errors, []);
   await page.close();
 });
