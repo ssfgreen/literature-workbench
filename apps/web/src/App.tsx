@@ -1,13 +1,14 @@
 import { HighlightsView } from "./components/HighlightsView";
 import { tidyPayload } from "./utils/tidyText";
 import React, { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { SIZE_THRESHOLDS, SIZE_TIERS, type SizeBy } from "./components/graph/layout";
-import { FilterSection, FilterToggle, SearchBox, useFilterSidebar } from "./components/FilterSidebar";
+import { type SizeBy } from "./components/graph/layout";
+import { FilterSection, useFilterSidebar } from "./components/FilterSidebar";
+import { BrowseHeader, FilterBlock, GraphKey, PaperKeyRows, PaperSizeBy, StageRow } from "./components/BrowseParts";
+import { AUTHOR_EDGE_BUDGET } from "./components/graph/authorDraw";
 import { UnifiedFilterSections } from "./components/UnifiedFilters";
 import { getUnifiedFilters, setUnifiedFilters, useUnifiedFilters } from "./utils/filterStore";
 import {
   EMPTY_UNIFIED_FILTERS,
-  SEARCH_PLACEHOLDER,
   clearUnifiedFilters,
   countUnifiedFilters,
   matchesUnifiedFilters,
@@ -20,17 +21,17 @@ import { GraphFind } from "./components/GraphFind";
 import { findSuggestions, matchingAuthorIds, matchingWorkIds, worksOfAuthor, type FindSuggestion } from "./utils/graphFind";
 import { AuthorGraph } from "./components/AuthorGraph";
 import { AuthorInspector } from "./components/AuthorInspector";
-import { AuthorLegend, AuthorsBlock } from "./components/AuthorControls";
+import { AuthorKeyRows, AuthorsBlock } from "./components/AuthorControls";
 import { authorIndexOf, resolveAuthorId } from "./utils/authorIdentity";
-import { DEFAULT_AUTHOR_OPTIONS, authorStats, buildAuthorGraph, withCredit, type AuthorCredit } from "./utils/authorGraph";
+import { DEFAULT_AUTHOR_OPTIONS, authorStats, buildAuthorGraph, fmtCited, withCredit, type AuthorCredit } from "./utils/authorGraph";
 import { LibraryTable } from "./components/LibraryTable";
 import { AuthorTable } from "./components/AuthorTable";
 import { PaperInspector } from "./components/PaperInspector";
 import { PaperPage } from "./components/PaperPage";
 import { FocusReadingPage } from "./components/FocusReading";
-import { PrismaView } from "./components/PrismaView";
+import { PrismaView, type PrismaSection } from "./components/PrismaView";
 import { EvidenceTable } from "./components/EvidenceTable";
-import { QueueTable } from "./components/QueueTable";
+import { QueueTable, isToFetch } from "./components/QueueTable";
 import { ReadingListNotice, ReadingListTable } from "./components/ReadingListTable";
 import { ProjectScopeBar, SideOpener, useSideAvailable } from "./components/projects/ProjectScopeBar";
 import { ReadSwitch } from "./components/ReadSwitch";
@@ -756,10 +757,20 @@ export const App: React.FC = () => {
     setOverflowPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
     setOverflowOpen((v) => !v);
   };
-  // Graph tab filters: a column beside the graph on wide screens, a drawer on phones.
-  // Open or closed with the other views' sidebars on a wide screen; a drawer, closed at first, on a phone.
-  const graphSidebar = useFilterSidebar();
+  // Browse's sidebar (search, controls and filters): a column beside the graph or table on wide screens, a
+  // drawer on phones. Open or closed as last left on a wide screen (its own setting, carried over from the
+  // one the views used to share); a drawer, closed at first, on a phone.
+  const graphSidebar = useFilterSidebar("lit.browseSideOpen", "lit.filterSidebarOpen");
   const filtersOpen = graphSidebar.open;
+  // Closing the wide sidebar puts the focus on the button that reopens it, and the other way round.
+  const closeBrowseSide = useCallback(() => {
+    graphSidebar.close();
+    if (!graphSidebar.phone) requestAnimationFrame(() => document.querySelector<HTMLElement>(".browse-side-open")?.focus());
+  }, [graphSidebar.close, graphSidebar.phone]);
+  const openBrowseSide = useCallback(() => {
+    graphSidebar.show();
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(graphSidebar.phone ? ".browse-side .sidebar-drawer-head button" : ".browse-side-close")?.focus());
+  }, [graphSidebar.show, graphSidebar.phone]);
   // On phones the tabs live in a burger menu that drops down under the top bar.
   const [navOpen, setNavOpen] = useState(false);
   const topbarRef = useRef<HTMLElement | null>(null);
@@ -849,8 +860,8 @@ export const App: React.FC = () => {
   }, [stageNodes]);
 
   // The graph's own filters (run, depth, venues, held back, provenance, search), then the shared ones.
-  const applyFilters = (pool: typeof mergedNodes, skip?: SectionId[]) => {
-    const q = deferredSearch.trim().toLowerCase();
+  const applyFilters = (pool: typeof mergedNodes, skip?: SectionId[], noSearch = false) => {
+    const q = noSearch ? "" : deferredSearch.trim().toLowerCase();
     return pool.filter((n) => {
       if (activeRunId && !(n.discovery_events ?? []).some((e) => e.run_id === activeRunId)) return false;
       if (selectedDepths.size > 0 && !selectedDepths.has(n.read_depth)) return false;
@@ -949,16 +960,39 @@ export const App: React.FC = () => {
     }
     return paperHighlight ? paperHighlight.size : null;
   }, [authorsMode, authorHighlight, authorGraph, paperHighlight]);
-  const findList = useMemo(
-    () => (graphFind ? findSuggestions(filteredNodes, authorIndex, deferredSearch) : []),
-    [graphFind, filteredNodes, authorIndex, deferredSearch]
-  );
+  // On the author table the search filters the works, so it would also shrink the authors it suggests:
+  // those come from the works shown before the search, as the sidebar's old author finder's did.
+  const unsearchedWanted = !graphFind && authorsMode && deferredSearch.trim().length >= 2;
+  const unsearchedStats = useMemo(() => {
+    if (!unsearchedWanted || !authorIndex || !data) return null;
+    const pool = applyFilters(stageNodes, undefined, true).filter((n) => minProx <= 0 || (agentScreenOf(n)?.proximity ?? -1) >= minProx);
+    return { works: pool, stats: withCredit(authorStats(pool, data.edges, authorIndex), aCredit) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unsearchedWanted, authorIndex, data, stageNodes, uf, readingList.ids, activeRunId, selectedDepths, selectedVenues, prismaFilter, admittedOnly, minProx, aCredit]);
+  // The stats an author suggestion is ranked and described by.
+  const suggestStats = unsearchedStats?.stats ?? authorStatsMap;
+  // The list under the search box: authors and works on the graph; on the author table, authors; none on the paper table.
+  const findList = useMemo(() => {
+    if (!graphFind && !authorsMode) return [];
+    const rank = authorsMode && suggestStats ? (id: string) => suggestStats.get(id)?.cited ?? 0 : undefined;
+    const limits = !graphFind ? { authors: 10, papers: 0 } : authorsMode ? { authors: 8, papers: 4 } : undefined;
+    return findSuggestions(unsearchedStats?.works ?? filteredNodes, authorIndex, deferredSearch, limits, rank);
+  }, [graphFind, authorsMode, suggestStats, unsearchedStats, filteredNodes, authorIndex, deferredSearch]);
   const onFindChange = useCallback((v: string) => {
     setSearch(v);
     setFindAuthor(null);
   }, []);
   const onFindPick = (pick: FindSuggestion) => {
     const seq = Date.now();
+    // On a phone the drawer closes, so the pick is seen.
+    if (isPhoneNow()) graphSidebar.close();
+    if (pick.kind === "author" && !graphFind) {
+      // The author table: open the author (their row is brought into view), and leave the rows unfiltered.
+      setSearch("");
+      setFindAuthor(null);
+      selectAuthor(pick.id);
+      return;
+    }
     if (pick.kind === "author") {
       setSearch(pick.name);
       setFindAuthor({ id: pick.id, name: pick.name });
@@ -977,6 +1011,35 @@ export const App: React.FC = () => {
     for (const l of authorGraph?.links ?? []) m = Math.max(m, l.weight);
     return m;
   }, [authorGraph]);
+  // The citations drawn among the works shown, for the papers graph's summary (as its count chip counts them).
+  const shownCitations = useMemo(() => {
+    if (authorsMode || tab !== "graph") return 0;
+    const ids = new Set(filteredNodes.map((n) => n.id));
+    let c = 0;
+    for (const e of data?.edges ?? []) if (e.edge_type === "cites" && ids.has(e.source_id) && ids.has(e.target_id)) c++;
+    return c;
+  }, [authorsMode, tab, filteredNodes, data?.edges]);
+  // How many rows a table shows of how many, for the header's summary.
+  const [tableCount, setTableCount] = useState<{ shown: number; total: number } | null>(null);
+  const onTableCount = useCallback((shown: number, total: number) => setTableCount({ shown, total }), []);
+  // The Key docked on the graph, beside its count.
+  const authorKey = useMemo(
+    () =>
+      authorGraph ? (
+        <GraphKey hintPointer="Scroll to zoom · Click an author or a link" hintTouch="Pinch to zoom · Tap an author">
+          <AuthorKeyRows graph={authorGraph} wMax={authorWMax} sizeBy={authorSizeBy} />
+        </GraphKey>
+      ) : null,
+    [authorGraph, authorWMax, authorSizeBy]
+  );
+  const paperKey = useMemo(
+    () => (
+      <GraphKey hintPointer="Scroll to zoom · Click node to inspect" hintTouch="Pinch to zoom · Tap a node to inspect">
+        <PaperKeyRows sizeBy={sizeBy} />
+      </GraphKey>
+    ),
+    [sizeBy]
+  );
   // Escape returns focus to the control that opened the author.
   const authorOpenerRef = useRef<HTMLElement | null>(null);
   const selectAuthor = useCallback((id: string | null, partner: string | null = null) => {
@@ -1013,6 +1076,18 @@ export const App: React.FC = () => {
   // The fetch queue lists every catalogued work, with or without an abstract, and has its own Zotero/conversion filter tabs.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const queueNodes = libraryNodes;
+  const toFetchCount = useMemo(() => queueNodes.filter(isToFetch).length, [queueNodes]);
+  // The Log, or one of its search audit pages (Pipeline, Coverage), which the "..." menu also opens.
+  const [prismaSection, setPrismaSection] = useState<PrismaSection>("log");
+  // Leaving Discover puts it back on the Log, as it was when the page kept this itself.
+  useEffect(() => {
+    if (tab !== "prisma") setPrismaSection("log");
+  }, [tab]);
+  const openAudit = (s: PrismaSection) => {
+    setPrismaSection(s);
+    goTab("prisma");
+    setOverflowOpen(false);
+  };
   const lensNames = useMemo(() => new Map((data?.lenses ?? []).map((l) => [l.id, l.name])), [data?.lenses]);
 
   const toggleVenue = (vKey: string) => {
@@ -1142,9 +1217,79 @@ export const App: React.FC = () => {
   if (isTable && authorStatsMap) for (const st of authorStatsMap.values()) if (st.papers >= aPapers) tableAuthorCount++;
   // The paper table opens a work in its own row, so the paper inspector belongs to the graph only.
   const hasInspector = authorsMode ? !!selectedIdentity : !!selectedPaper && !isTable;
+  // Browse's header summary: what the view shows, in words.
+  const fmtN = (n: number) => n.toLocaleString("en-GB");
+  const tableShown = tableCount ?? { shown: 0, total: 0 };
+  let browseSummary = "";
+  if (authorsMode) {
+    if (isTable) {
+      browseSummary = authorStatsMap
+        ? `${fmtN(tableShown.shown)} of ${fmtN(tableShown.total)} authors${aPapers > 1 ? ` with ${aPapers} or more papers here` : ""}`
+        : "";
+    } else if (authorGraph) {
+      const linksAtMin = authorGraph.allLinks.filter((l) => l.weight >= aMinW).length;
+      const capped = authorGraph.links.length > AUTHOR_EDGE_BUDGET;
+      browseSummary =
+        `${fmtN(authorGraph.shown.length)} of ${fmtN(authorGraph.eligible)} authors · ` +
+        (capped ? `${fmtN(AUTHOR_EDGE_BUDGET)} strongest of ${fmtN(authorGraph.links.length)} links` : `${fmtN(authorGraph.links.length)} of ${fmtN(linksAtMin)} links`);
+    }
+  } else {
+    browseSummary = isTable ? `${fmtN(tableShown.shown)} of ${fmtN(tableShown.total)} works` : `${fmtN(filteredNodes.length)} works · ${fmtN(shownCitations)} citations`;
+  }
+  // The one search box, at the top of the sidebar: on the graph it lights up matches, on a table it filters the rows.
+  const authorMeta = (sg: { id: string; works: number }) => {
+    const st = suggestStats?.get(sg.id);
+    if (!st) return `${fmtN(sg.works)} ${sg.works === 1 ? "work" : "works"}`;
+    return (
+      <>
+        cited {fmtCited(st.cited)} · {fmtN(st.papers)} {st.papers === 1 ? "paper" : "papers"}
+        {st.ambiguous ? " · initials only, may be several people" : ""}
+        {!isTable && !authorTopIds.has(st.id) && <span className="af-out"> · not in the top {fmtN(aTopEffective)}</span>}
+      </>
+    );
+  };
+  const findBox = (
+    <GraphFind
+      className="browse-find"
+      value={search}
+      onChange={onFindChange}
+      placeholder={authorsMode ? "Find an author or work…" : "Find a work, author, venue…"}
+      label={isTable ? (authorsMode ? "Find an author, or filter the table" : "Filter the table") : "Find on the graph"}
+      suggestions={findList}
+      matchCount={isTable ? null : findCount}
+      matchNoun={authorsMode ? "author" : "work"}
+      matchVerb="lit up"
+      onPick={onFindPick}
+      enterPicksFirst={!isTable}
+      authorMeta={authorsMode ? authorMeta : undefined}
+    />
+  );
   const screeningCount = Object.keys(screeningDecisions).length;
   // The catalogue's size, kept out of the bar: in the "..." menu, and on hover over the wordmark.
   const statsLine = `${data.stats.total_papers} works · ${data.stats.total_edges} links · ${data.stats.total_cards} cards · ${data.prisma?.runs.length ?? 0} PRISMA runs`;
+
+  // The search audit pages, which the Discover sidebar no longer lists: in the "..." menu (and the Log's header).
+  const auditMenu = (itemClass: string, inMenu: boolean) => (
+    <div className="topbar-audit" role={inMenu ? "group" : undefined} aria-label="Search audit">
+      <p className="topbar-overflow-label" aria-hidden={inMenu || undefined}>
+        Search audit
+      </p>
+      {(
+        [
+          ["pipeline", "Pipeline", data.pipeline?.length, "Provenance audit and the path from identified to synthesised"],
+          ["coverage", "Coverage", data.prisma?.coverage_matrix.length, "Lens by channel coverage and recall"],
+        ] as const
+      ).map(([key, label, count, hint]) => {
+        const on = tab === "prisma" && prismaSection === key;
+        return (
+          <button key={key} type="button" role={inMenu ? "menuitem" : undefined} className={`${itemClass} topbar-audit-item ${on ? "active" : ""}`} aria-current={on ? "page" : undefined} title={hint} onClick={() => openAudit(key)}>
+            <span>{label}</span>
+            {count != null && <span className="topbar-audit-count">{count.toLocaleString()}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <AbstractHighlightsContext.Provider value={abstractHighlights}>
@@ -1243,6 +1388,7 @@ export const App: React.FC = () => {
                 role="menu"
                 style={overflowPos ? { position: "fixed", top: overflowPos.top, right: overflowPos.right } : undefined}
               >
+                {auditMenu("topbar-overflow-item", true)}
                 <p className="topbar-overflow-note" role="none">
                   {statsLine}
                   <br />
@@ -1279,6 +1425,7 @@ export const App: React.FC = () => {
           {/* On phones the "more actions" menu is folded into the burger menu. */}
           <div className="nav-actions">
             <p className="topbar-overflow-note">{statsLine}</p>
+            {auditMenu("tab-btn", false)}
             <button type="button" className={`tab-btn ${tab === "thesis" ? "active" : ""}`} onClick={() => goTab("thesis")}>
               Thesis idea
             </button>
@@ -1329,6 +1476,9 @@ export const App: React.FC = () => {
           active={tab}
           onOpenTab={goTab}
           screeningCount={data.partial === "core" ? null : admittedCount}
+          triageCount={toFetchCount}
+          section={prismaSection}
+          onSection={setPrismaSection}
         >
           {tab === "screen" ? (
             <ScreeningTable
@@ -1451,23 +1601,26 @@ export const App: React.FC = () => {
           />
         </ReadLayout>
       ) : (
-        <div className={`workspace ${hasInspector ? "" : "no-inspector"} ${filtersOpen ? "" : "no-sidebar"}`}>
+        <div className={`workspace browse ${hasInspector ? "" : "no-inspector"} ${filtersOpen ? "" : "no-sidebar"}`}>
           {filtersOpen && <div className="sidebar-backdrop" onClick={graphSidebar.close} aria-hidden="true" />}
-          <aside id={graphSidebar.id} className={`sidebar fs-graph ${filtersOpen ? "open" : ""}`} aria-label="Browse filters">
+          <aside id={graphSidebar.id} className={`sidebar fs-graph browse-side ${filtersOpen ? "open" : ""}`} aria-label="Browse sidebar">
             <div className="sidebar-drawer-head">
-              <strong>Filters</strong>
+              <strong>Search and filters</strong>
               <button type="button" className="pill active" onClick={graphSidebar.close}>
                 {authorsMode && authorGraph
                   ? `Show ${(isTable ? tableAuthorCount : authorGraph.shown.length).toLocaleString()} authors`
                   : `Show ${(isTable ? tableNodes : filteredNodes).length.toLocaleString()} works`}
               </button>
             </div>
-            {authorsMode && authorGraph && authorStatsMap && authorIndex && (
+            <div className="browse-side-top">
+              <button type="button" className="proj-side-close browse-side-close" aria-expanded={true} aria-controls={graphSidebar.id} title="Close the sidebar" aria-label="Close the sidebar" onClick={closeBrowseSide}>
+                «
+              </button>
+            </div>
+            {authorsMode && authorGraph && authorStatsMap && authorIndex ? (
               <AuthorsBlock
-                stats={authorStatsMap}
+                search={findBox}
                 graph={authorGraph}
-                index={authorIndex}
-                topIds={authorTopIds}
                 topN={aTopEffective}
                 minPapers={aPapers}
                 linksPerAuthor={aLinks}
@@ -1494,31 +1647,24 @@ export const App: React.FC = () => {
                 }}
                 onPick={onAuthorPick}
               />
+            ) : (
+              <div className="author-block papers-block">
+                {findBox}
+                {!isTable && !authorsMode && <PaperSizeBy sizeBy={sizeBy} onSizeBy={setSizeBy} />}
+              </div>
             )}
-            <div className="fs-graph-head">
-              <strong>Filters</strong>
-              {graphFilterCount > 0 ? (
-                <button type="button" className="as-link fs-clear" onClick={clearGraphFilters}>
-                  Clear {graphFilterCount}
-                </button>
-              ) : (
-                <span className="fs-none">none set</span>
-              )}
-              <button type="button" className="fs-close fs-graph-close" onClick={graphSidebar.close} aria-label="Hide the filters" title="Hide the filters">
-                ×
-              </button>
-            </div>
-            <UnifiedFilterSections
-              view="graph"
-              pool={stageNodes}
-              histPool={preProxNodes}
-              filters={uf}
-              onChange={setUf}
-              lensNames={lensNames}
-              readingListIds={readingList.ids}
-              relevanceWeights={data.relevance_weights}
-              after={
-                <>
+            <FilterBlock count={graphFilterCount} onClear={clearGraphFilters}>
+              <UnifiedFilterSections
+                view="graph"
+                pool={stageNodes}
+                histPool={preProxNodes}
+                filters={uf}
+                onChange={setUf}
+                lensNames={lensNames}
+                readingListIds={readingList.ids}
+                relevanceWeights={data.relevance_weights}
+                after={
+                  <>
                   <FilterSection id="graph-admitted" title="Screening candidates" defaultOpen={false} count={admittedOnly ? 0 : 1}>
                     <label className="fs-check" title="Stage 2 shows only candidates the admission rule lets into Screening. Turn off to draw held back ones too.">
                       <input type="checkbox" checked={admittedOnly} onChange={(e) => setAdmittedOnly(e.target.checked)} />
@@ -1622,129 +1768,30 @@ export const App: React.FC = () => {
                   })}
                 </div>
                   </FilterSection>
-                </>
-              }
-            />
+                  </>
+                }
+              />
+            </FilterBlock>
 
-            <div style={{ marginTop: "auto", borderTop: "1px solid var(--border)", paddingTop: 10, fontSize: 11, color: "var(--ink-faint)" }}>
-              <div>
-                <strong>Token Spend Ledger:</strong> {data.stats.budget.total_runs} runs · $
-                {data.stats.budget.total_usd.toFixed(2)}
-              </div>
-              <div className="mono" style={{ marginTop: 2 }}>
-                {authorsMode && authorGraph
-                  ? isTable
-                    ? `${tableAuthorCount.toLocaleString()} authors from ${filteredNodes.length.toLocaleString()} works`
-                    : `${authorGraph.shown.length.toLocaleString()} of ${authorGraph.eligible.toLocaleString()} authors from ${filteredNodes.length.toLocaleString()} works`
-                  : `Showing ${filteredNodes.length} / ${stageNodes.length} works`}
-              </div>
+            <div className="browse-ledger">
+              <strong>Token Spend Ledger:</strong> {data.stats.budget.total_runs} runs · ${data.stats.budget.total_usd.toFixed(2)}
             </div>
           </aside>
 
           <main className="canvas-area">
-            <div className="canvas-toolbar">
-              <FilterToggle state={graphSidebar} activeCount={graphFilterCount} />
-              {isTable ? (
-                <SearchBox className="graph-search" value={search} onChange={setSearch} placeholder={SEARCH_PLACEHOLDER} label="Search the library" />
-              ) : (
-                <GraphFind
-                  className="graph-search"
-                  value={search}
-                  onChange={onFindChange}
-                  placeholder={authorsMode ? "Find an author or work…" : "Find a work, author, venue, keyword…"}
-                  suggestions={findList}
-                  matchCount={findCount}
-                  matchNoun={authorsMode ? "author" : "work"}
-                  onPick={onFindPick}
-                />
-              )}
-              <div className="view-toggle" role="group" aria-label="Show as">
-                <button type="button" className={!isTable ? "active" : ""} aria-pressed={!isTable} onClick={() => setTab(tabOfDisplay("graph"))}>
-                  Graph
-                </button>
-                <button type="button" className={isTable ? "active" : ""} aria-pressed={isTable} onClick={() => setTab(tabOfDisplay("table"))}>
-                  Table
-                </button>
-              </div>
-              <div className="view-toggle" role="group" aria-label="Browse">
-                <button type="button" className={graphView === "papers" ? "active" : ""} aria-pressed={graphView === "papers"} onClick={() => setGraphView("papers")}>
-                  Papers
-                </button>
-                <button type="button" className={graphView === "authors" ? "active" : ""} aria-pressed={graphView === "authors"} onClick={() => setGraphView("authors")}>
-                  Authors
-                </button>
-              </div>
-              <div className="legend-row">
-                {pipeline.map((p) => (
-                  <button
-                    key={p.stage}
-                    className={`pill ${p.stage === minStage ? "active" : ""}`}
-                    style={{ opacity: (stageOnly ? p.stage === minStage : p.stage >= minStage) ? 1 : 0.5 }}
-                    onClick={() => pickStage(p.stage)}
-                    title={`${p.description} (${p.in_graph.toLocaleString()} in graph)`}
-                  >
-                    {renderStageGlyph(p.stage)}
-                    {p.label}
-                  </button>
-                ))}
-                {isTable ? null : authorsMode && authorGraph ? (
-                  <AuthorLegend graph={authorGraph} wMax={authorWMax} sizeBy={authorSizeBy} onSizeBy={setSizeBy} />
-                ) : (
-                  <span className="legend-item" style={{ borderLeft: "1px solid var(--border)", paddingLeft: 10 }}>
-                    <svg
-                      width="92"
-                      height="16"
-                      viewBox="0 0 92 16"
-                      role="img"
-                      aria-label="Ten size steps by citations"
-                    >
-                      <title>
-                        {sizeBy === "prox"
-                          ? "Ten size steps by agent proximity, 0 to 10"
-                          : `Ten size steps. ${sizeBy === "global" ? "Global citations" : "Citations within the library"} at least: ${SIZE_THRESHOLDS[sizeBy].join(", ")}`}
-                      </title>
-                      {Array.from({ length: SIZE_TIERS }, (_, i) => {
-                        const r = 1 + i * 0.6;
-                        let cx = 2;
-                        for (let j = 0; j < i; j++) cx += 2 * (1 + j * 0.6) + 1.6;
-                        return <circle key={i} cx={cx + r - 1} cy={15 - r} r={r} fill="#a8a29e" />;
-                      })}
-                    </svg>
-                    Size =
-                    <button
-                      className={`pill ${sizeBy === "local" ? "active" : ""}`}
-                      style={{ padding: "1px 6px", fontSize: 10.5 }}
-                      onClick={() => setSizeBy("local")}
-                    >
-                      In-Lib Cites
-                    </button>
-                    <button
-                      className={`pill ${sizeBy === "global" ? "active" : ""}`}
-                      style={{ padding: "1px 6px", fontSize: 10.5 }}
-                      onClick={() => setSizeBy("global")}
-                    >
-                      Global Cites
-                    </button>
-                    <button
-                      className={`pill ${sizeBy === "prox" ? "active" : ""}`}
-                      style={{ padding: "1px 6px", fontSize: 10.5 }}
-                      onClick={() => setSizeBy("prox")}
-                      title="Size by the agent proximity score, 0 to 10 (agent draft). Unscored works are smallest."
-                    >
-                      Proximity
-                    </button>
-                  </span>
-                )}
-                {!isTable && (
-                  <span className="legend-item" style={{ color: "#dc2626", fontWeight: 600 }}>
-                    <span className="dot" style={{ background: "#dc2626" }} /> Selected
-                  </span>
-                )}
-              </div>
-              {!isTable && <div className="canvas-hint">
-                <span className="hint-pointer">{authorsMode ? "Scroll to zoom · Click an author or a link" : "Scroll to zoom · Click node to inspect"}</span>
-                <span className="hint-touch">{authorsMode ? "Pinch to zoom · Tap an author" : "Pinch to zoom · Tap a node to inspect"}</span>
-              </div>}
+            <div className="browse-top">
+              <BrowseHeader
+                view={graphView}
+                onView={setGraphView}
+                isTable={isTable}
+                onDisplay={(d) => setTab(tabOfDisplay(d))}
+                summary={browseSummary}
+                sideClosed={!filtersOpen}
+                sideId={graphSidebar.id}
+                onOpenSide={openBrowseSide}
+                filtered={graphFilterCount > 0 || search.trim() !== ""}
+              />
+              <StageRow stages={pipeline} minStage={minStage} stageOnly={stageOnly} onPick={pickStage} glyph={renderStageGlyph} />
             </div>
 
             {activeRun && (
@@ -1765,6 +1812,7 @@ export const App: React.FC = () => {
               authorsMode ? (
                 authorStatsMap ? (
                   <AuthorTable
+                    onCount={onTableCount}
                     stats={authorStatsMap}
                     credit={aCredit}
                     minPapers={aPapers}
@@ -1776,6 +1824,7 @@ export const App: React.FC = () => {
                 )
               ) : (
                 <LibraryTable
+                  onCount={onTableCount}
                   onOpenPage={openPaperPage}
                   nodes={tableNodes}
                   allNodes={allNodesMap}
@@ -1806,6 +1855,7 @@ export const App: React.FC = () => {
                   onClear={clearAuthor}
                   highlight={authorHighlight}
                   centreOn={centreOn}
+                  footer={authorKey}
                 />
               ) : (
                 <div className="graph-wrap" />
@@ -1819,6 +1869,7 @@ export const App: React.FC = () => {
                 onSelect={setSelectedId}
                 highlight={paperHighlight}
                 centreOn={centreOn}
+                footer={paperKey}
               />
             )}
           </main>

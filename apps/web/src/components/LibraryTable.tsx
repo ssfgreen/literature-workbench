@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   DISCIPLINE_COLORS,
   DISCIPLINE_ORDER,
@@ -46,6 +46,8 @@ interface Props {
   onZoteroSynced?: (paperId: string, patch: ZoteroSyncPatch) => void;
   zoteroJobs?: ZoteroJobsState;
   onResynced?: () => void;
+  /** Told how many rows are shown of how many, for the header's summary. */
+  onCount?: (shown: number, total: number) => void;
 }
 
 type SortKey = "score" | "venue" | "year" | "citations" | "ancestors" | "descendants" | "source" | "P";
@@ -62,6 +64,7 @@ export const LibraryTable: React.FC<Props> = ({
   onZoteroSynced,
   zoteroJobs,
   onResynced,
+  onCount,
 }) => {
   const viewerConfig = useViewerConfig();
   const [sortKey, setSortKey] = useState<SortKey>("score");
@@ -174,8 +177,11 @@ export const LibraryTable: React.FC<Props> = ({
   );
 
 
+  const shownCount = Math.min(limit, rows.length);
+  useLayoutEffect(() => onCount?.(shownCount, rows.length), [onCount, shownCount, rows.length]);
+
   return (
-    <div className="queue-view library-table-pane">
+    <div className="queue-view library-table-pane browse-table-pane">
       {(resyncError || needPasscode || zoteroJobs?.latest) && (
         <div style={{ marginBottom: 10 }}>
           {resyncError && (
@@ -224,13 +230,10 @@ export const LibraryTable: React.FC<Props> = ({
           )}
         </div>
       )}
-      <div className="mono fs-shown" style={{ marginBottom: 8 }}>
-        {Math.min(limit, rows.length).toLocaleString()} of {rows.length.toLocaleString()} works shown
-      </div>
-      <table className="queue-table work-table">
+      <table className="queue-table work-table browse-table">
         <thead>
           <tr>
-            <th style={{ width: 28 }}>#</th>
+            <th style={{ width: 34 }}>#</th>
             <RelevanceAgentHeader
               relevanceActive={sortKey === "score"}
               relevanceTitle="Composite relevance score."
@@ -262,9 +265,7 @@ export const LibraryTable: React.FC<Props> = ({
             return (
               <React.Fragment key={n.id}>
                 <tr style={{ cursor: "pointer" }} onClick={() => setOpenId(isOpen ? null : n.id)}>
-                  <td className="mono" style={{ color: "var(--ink-faint)" }}>
-                    {idx + 1}
-                  </td>
+                  <td className="num faint">{idx + 1}</td>
                   <td style={{ minWidth: 118 }}>
                     <RelevanceBar relevance={rel} />
                     <div className="as-strip-cell">
@@ -292,16 +293,16 @@ export const LibraryTable: React.FC<Props> = ({
                     )}
                   </td>
                   <VenueCell venue={n.venue} />
-                  <td className="mono" style={{ textAlign: "right" }}>
+                  <td className="num">
                     {n.year ?? "–"}
                   </td>
-                  <td className="mono" style={{ textAlign: "right" }}>
+                  <td className="num">
                     {n.citation_count?.toLocaleString() ?? "–"}
                   </td>
-                  <td className="mono" style={{ textAlign: "right", color: ancIds.length ? "#047857" : "var(--ink-faint)" }}>
+                  <td className="num" style={{ color: ancIds.length ? "#047857" : "var(--ink-faint)" }}>
                     {ancIds.length}
                   </td>
-                  <td className="mono" style={{ textAlign: "right", color: descIds.length ? "#1d4ed8" : "var(--ink-faint)" }}>
+                  <td className="num" style={{ color: descIds.length ? "#1d4ed8" : "var(--ink-faint)" }}>
                     {descIds.length}
                   </td>
                   <td style={{ whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>

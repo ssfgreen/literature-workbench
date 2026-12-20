@@ -112,7 +112,7 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
   assert.equal(await page.evaluate(() => localStorage.getItem("lit_sync_passcode_v1")), null);
 
   // Browse: the old Library link opens the table; the switch shows the graph, then the author table.
-  const toggle = (group, label) => page.locator(`.canvas-toolbar [aria-label="${group}"] button`, { hasText: label });
+  const toggle = (group, label) => page.locator(`.browse-head [aria-label="${group}"] button`, { hasText: label });
   assert.equal(await toggle("Show as", "Table").getAttribute("aria-pressed"), "true");
   await toggle("Show as", "Graph").click();
   await page.locator(".graph-wrap canvas").first().waitFor();
@@ -129,9 +129,13 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
   await page.getByText("R-SMOKE-1").first().click();
   await page.getByText("Off Topic Record").waitFor();
   await page.getByText("Smoke Candidate One").first().waitFor();
-  await page.locator(".prisma-nav-btn", { hasText: "Coverage" }).click();
+  // Coverage and Pipeline are reached from the Log's header and from the "..." menu, then "← Log" leads back.
+  await page.locator(".discover-audit-links button", { hasText: "Coverage" }).click();
   await page.getByText("Synthetic lens").waitFor();
-  await page.locator(".prisma-nav-btn", { hasText: "Pipeline" }).click();
+  await page.locator(".discover-back").click();
+  await page.getByText("R-SMOKE-1").first().waitFor();
+  await page.locator(".topbar-overflow > .tab-btn").click();
+  await page.getByRole("menuitem", { name: /Pipeline/ }).click();
   await page.getByText("Identified", { exact: true }).waitFor();
 
   // Screening, from the Discover sidebar: include the candidate and see the decision posted, without a stored passcode.

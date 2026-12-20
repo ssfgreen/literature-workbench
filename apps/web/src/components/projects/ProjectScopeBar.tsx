@@ -39,6 +39,27 @@ export function setSideClosed(closed: boolean): void {
 }
 
 /**
+ * The ☰ button that reopens a closed sidebar. `dot` adds the amber mark that says filters are set. Shared by
+ * the Read and Browse headers.
+ */
+export const SideOpenButton: React.FC<{ controls: string; dot?: boolean; title: string; onOpen: () => void; className?: string }> = ({ controls, dot = false, title, onOpen, className = "" }) => (
+  <button
+    type="button"
+    className={`proj-side-open ${className}`}
+    aria-expanded={false}
+    aria-controls={controls}
+    aria-label={dot ? "Open the sidebar (filters are set)" : "Open the sidebar"}
+    title={title}
+    onClick={onOpen}
+  >
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+    {dot && <span className="proj-side-dot" aria-hidden="true" />}
+  </button>
+);
+
+/**
  * The menu button that reopens the closed sidebar, at the left of the page's header. When filters are set
  * it says so, so they are not hidden state.
  */
@@ -47,20 +68,7 @@ export const SideOpener: React.FC = () => {
   const filtered = !!nav.project && activeFilterCount(nav) > 0;
   return (
     <span className="proj-side-opener">
-      <button
-        type="button"
-        className="proj-side-open"
-        aria-expanded={false}
-        aria-controls="proj-side"
-        aria-label={filtered ? "Open the sidebar (filters are set)" : "Open the sidebar"}
-        title="Open the sidebar: lists, projects and filters"
-        onClick={() => setSideClosed(false)}
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-        {filtered && <span className="proj-side-dot" aria-hidden="true" />}
-      </button>
+      <SideOpenButton controls="proj-side" dot={filtered} title="Open the sidebar: lists, projects and filters" onOpen={() => setSideClosed(false)} />
       {filtered && (
         <button type="button" className="proj-side-filtered" onClick={() => setSideClosed(false)} title="Filters are set: open the sidebar to see or clear them">
           Filtered

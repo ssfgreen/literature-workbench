@@ -44,6 +44,8 @@ interface Props {
   highlight?: Set<string> | null;
   /** bring this work into view; a new seq repeats the move for the same work */
   centreOn?: { id: string; seq: number } | null;
+  /** drawn at the bottom left beside the count (Browse puts its Key there) */
+  footer?: React.ReactNode;
 }
 
 type EdgeMode = "auto" | "all" | "focus";
@@ -78,7 +80,7 @@ const LABEL_BUDGET = 70;
 const LABEL_BUDGET_NARROW = 28;
 const SETTLE_MS = 120;
 
-const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, onSelect, highlight = null, centreOn = null }) => {
+const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, onSelect, highlight = null, centreOn = null, footer = null }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLCanvasElement>(null);
   const topRef = useRef<HTMLCanvasElement>(null);
@@ -437,6 +439,8 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
         onPointerLeave={onPointerLeave}
         onClick={onClick}
       />
+      <div className="graph-foot">
+      {footer}
       <div
         className="graph-status"
         title="Small dots are candidates awaiting screening. The darker the dot, the higher its relevance score. Zoom in to see labels."
@@ -482,6 +486,7 @@ const AncestryGraphImpl: React.FC<Props> = ({ nodes, edges, selectedId, sizeBy, 
             </button>
           </span>
         )}
+      </div>
       </div>
 
       {hovered && hn && (

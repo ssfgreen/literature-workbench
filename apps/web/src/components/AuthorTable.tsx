@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { DISCIPLINE_COLORS } from "../types";
 import { fmtCited, type AuthorCredit, type AuthorStat } from "../utils/authorGraph";
 
@@ -11,6 +11,8 @@ interface Props {
   minPapers: number;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  /** Told how many rows are shown of how many, for the header's summary. */
+  onCount?: (shown: number, total: number) => void;
 }
 
 type SortKey = "name" | "papers" | "cited" | "globalCited" | "citing" | "selfCited";
@@ -27,7 +29,7 @@ const COLUMNS: { key: SortKey; label: string; title: string; align: "left" | "ri
 ];
 
 /** The Browse view's author table: the authors of the works shown, ranked like the author graph. */
-export const AuthorTable: React.FC<Props> = ({ stats, credit, minPapers, selectedId, onSelect }) => {
+export const AuthorTable: React.FC<Props> = ({ stats, credit, minPapers, selectedId, onSelect, onCount }) => {
   const [sortKey, setSortKey] = useState<SortKey>("cited");
   const [limit, setLimit] = useState(100);
 
@@ -52,19 +54,19 @@ export const AuthorTable: React.FC<Props> = ({ stats, credit, minPapers, selecte
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, selectedIndex, limit >= selectedIndex + 1]);
 
+  const shown = Math.min(limit, rows.length);
+  useLayoutEffect(() => onCount?.(shown, rows.length), [onCount, shown, rows.length]);
+
   return (
-    <div className="queue-view library-table-pane">
-      <div className="mono fs-shown" style={{ marginBottom: 8 }}>
-        {fmt(Math.min(limit, rows.length))} of {fmt(rows.length)} authors shown
-        {minPapers > 1 ? ` (with ${minPapers} or more papers here)` : ""}
-      </div>
-      <table className="queue-table work-table author-table">
+    <div className="queue-view library-table-pane browse-table-pane">
+      <table className="queue-table work-table author-table browse-table">
         <thead>
           <tr>
-            <th style={{ width: 28 }}>#</th>
+            <th style={{ width: 40 }}>#</th>
             {COLUMNS.map((c) => (
               <th
                 key={c.key}
+                className={c.align === "right" ? "num" : undefined}
                 style={{ cursor: "pointer", textAlign: c.align, whiteSpace: "nowrap" }}
                 title={`${c.key === "cited" && credit === "split" ? "Citations from other authors' works among the works shown, each shared out equally among the cited paper's authors." : c.key === "cited" && credit === "lead" ? "Citations from other authors' works among the works shown, counted only where this author is a lead (first or joint first) author of the cited paper." : c.title} Click to sort.`}
                 onClick={() => setSortKey(c.key)}
@@ -86,9 +88,7 @@ export const AuthorTable: React.FC<Props> = ({ stats, credit, minPapers, selecte
                 style={{ cursor: "pointer" }}
                 onClick={() => onSelect(selected ? null : s.id)}
               >
-                <td className="mono" style={{ color: "var(--ink-faint)" }}>
-                  {idx + 1}
-                </td>
+                <td className="num faint">{idx + 1}</td>
                 <td style={{ fontWeight: 600 }}>
                   <button
                     type="button"
@@ -108,11 +108,11 @@ export const AuthorTable: React.FC<Props> = ({ stats, credit, minPapers, selecte
                     </span>
                   )}
                 </td>
-                <td className="mono" style={{ textAlign: "right" }}>{fmt(s.papers)}</td>
-                <td className="mono" style={{ textAlign: "right" }}>{fmtCited(s.cited)}</td>
-                <td className="mono" style={{ textAlign: "right" }}>{fmt(s.globalCited)}</td>
-                <td className="mono" style={{ textAlign: "right" }}>{fmt(s.citing)}</td>
-                <td className="mono" style={{ textAlign: "right" }}>{fmt(s.selfCited)}</td>
+                <td className="num">{fmt(s.papers)}</td>
+                <td className="num">{fmtCited(s.cited)}</td>
+                <td className="num">{fmt(s.globalCited)}</td>
+                <td className="num">{fmt(s.citing)}</td>
+                <td className="num">{fmt(s.selfCited)}</td>
               </tr>
             );
           })}

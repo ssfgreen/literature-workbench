@@ -36,27 +36,50 @@ export interface FilterSidebarState {
   id: string;
 }
 
-// One open flag for every view on a wide screen, held in a store so that a view that stays
-// mounted (the graph) follows a change made in another. A phone's drawer is per view and starts closed.
-let desktopOpen: boolean | null = null;
-const openListeners = new Set<() => void>();
-const getDesktopOpen = (): boolean => (desktopOpen ??= readFlag(OPEN_KEY, true));
-const setDesktopOpen = (next: boolean) => {
-  if (next === getDesktopOpen()) return;
-  desktopOpen = next;
-  writeFlag(OPEN_KEY, next);
-  for (const l of openListeners) l();
+// One open flag per key on a wide screen (by default one for every view), held in a store so that a view
+// that stays mounted (the graph) follows a change made in another. A phone's drawer is per view and starts closed.
+interface OpenStore {
+  value: boolean | null;
+  listeners: Set<() => void>;
+}
+const stores = new Map<string, OpenStore>();
+const storeOf = (key: string): OpenStore => {
+  let st = stores.get(key);
+  if (!st) stores.set(key, (st = { value: null, listeners: new Set() }));
+  return st;
 };
-const subscribeOpen = (l: () => void) => {
-  openListeners.add(l);
-  return () => openListeners.delete(l);
+const getOpen = (key: string, fallbackKey?: string): boolean => {
+  const st = storeOf(key);
+  return (st.value ??= readFlag(key, fallbackKey ? readFlag(fallbackKey, true) : true));
+};
+const setOpen = (key: string, next: boolean, fallbackKey?: string) => {
+  if (next === getOpen(key, fallbackKey)) return;
+  const st = storeOf(key);
+  st.value = next;
+  writeFlag(key, next);
+  for (const l of [...st.listeners]) l();
 };
 
-/** Open on a wide screen unless you closed it last time; always closed at first on a phone. */
-export function useFilterSidebar(): FilterSidebarState {
+/**
+ * Open on a wide screen unless you closed it last time; always closed at first on a phone. `key` names the
+ * remembered wide-screen setting (shared by every view that uses the same key); `fallbackKey` is read when
+ * `key` has never been saved, to carry an older setting over.
+ */
+export function useFilterSidebar(key: string = OPEN_KEY, fallbackKey?: string): FilterSidebarState & { phone: boolean; show: () => void } {
   const id = useId();
   const [phone, setPhone] = useState(isPhoneNow);
-  const wide = useSyncExternalStore(subscribeOpen, getDesktopOpen, getDesktopOpen);
+  const subscribe = useCallback(
+    (l: () => void) => {
+      const st = storeOf(key);
+      st.listeners.add(l);
+      return () => {
+        st.listeners.delete(l);
+      };
+    },
+    [key]
+  );
+  const read = useCallback(() => getOpen(key, fallbackKey), [key, fallbackKey]);
+  const wide = useSyncExternalStore(subscribe, read, read);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const phoneRef = useRef(phone);
   phoneRef.current = phone;
@@ -76,13 +99,17 @@ export function useFilterSidebar(): FilterSidebarState {
   // Stable callbacks: they read the current layout through a ref, so a memoised caller never acts on a stale one.
   const close = useCallback(() => {
     if (phoneRef.current) setPhoneOpen(false);
-    else setDesktopOpen(false);
-  }, []);
+    else setOpen(key, false, fallbackKey);
+  }, [key, fallbackKey]);
+  const show = useCallback(() => {
+    if (phoneRef.current) setPhoneOpen(true);
+    else setOpen(key, true, fallbackKey);
+  }, [key, fallbackKey]);
   const toggle = useCallback(() => {
     if (phoneRef.current) setPhoneOpen((v) => !v);
-    else setDesktopOpen(!getDesktopOpen());
-  }, []);
-  return { open: phone ? phoneOpen : wide, toggle, close, id };
+    else setOpen(key, !getOpen(key, fallbackKey), fallbackKey);
+  }, [key, fallbackKey]);
+  return { open: phone ? phoneOpen : wide, toggle, close, show, id, phone };
 }
 
 const SlidersIcon = () => (
