@@ -97,6 +97,13 @@ function parseFlags(
   return { positional, flags };
 }
 
+/** `--screen-since YYYY-MM-DD`: the day, or an error for anything else. */
+function screenSinceFlag(v: string | boolean | undefined): string | undefined {
+  if (v === undefined || v === false) return undefined;
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error("`--screen-since` takes a day as YYYY-MM-DD.");
+  return v;
+}
+
 function bfsGraph(startId: string, direction: "ancestors" | "descendants", maxDepth: number) {
   const edges = loadEdges();
   const papers = new Map(loadPapers().map((p) => [p.id, p]));
@@ -224,14 +231,15 @@ Commands:
                                           Zotero is left alone unless --force. The Learn view's notes go too, as
                                           one "Critical reading notes" note per lesson (tag lit-learning-note).
                                           Needs write access.
-  zotero sync [--full [--screen-all]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F] [--db]
+  zotero sync [--full [--screen-all | --screen-since YYYY-MM-DD]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F] [--db]
                                           Live-sync Zotero items & PDF attachments via Zotero Web API v3;
                                           items not in the catalogue go to Screening (--no-screening: don't).
                                           Reads only what changed since the last sync (watermark kept in the
                                           database's meta table); --full reads and re-matches the whole library
                                           but sends to Screening only items newer than the watermark (none
                                           without one); --screen-all (implies --full; local use only) sends
-                                          every unmatched historical item to Screening
+                                          every unmatched historical item to Screening; --screen-since (implies
+                                          --full) also sends unmatched items added to Zotero on or after that day
                                           Also copies the owner's annotations (every attachment) and child notes
                                           since the annotation watermark and derives read depth from them
                                           (resets manual marks Zotero does not back). --annotations-backfill:
@@ -724,8 +732,9 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
           importMissing: Boolean(flags["import-missing"]),
           screenMissing: !flags["no-screening"],
           // --screen-all implies --full: sending the historical library needs the whole library read.
-          full: Boolean(flags.full || flags["screen-all"]),
+          full: Boolean(flags.full || flags["screen-all"] || flags["screen-since"]),
           screenAll: Boolean(flags["screen-all"]),
+          screenSince: screenSinceFlag(flags["screen-since"]),
           annotationsBackfill: Boolean(flags["annotations-backfill"]),
           skipReading: Boolean(flags["skip-reading"]),
         });

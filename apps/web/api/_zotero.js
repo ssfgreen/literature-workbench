@@ -4,7 +4,7 @@
 
 import { firstSurname, isPreprintDoi } from "@lit-workbench/core/dist/match.js";
 import { normalizeDoi as coreNormalizeDoi, normalizeTitle } from "@lit-workbench/core/dist/normalize.js";
-import { formatCreators, isPdfAttachment, matchStrength, parseYear, zoteroItemArxivId } from "@lit-workbench/core/dist/zoteroItem.js";
+import { formatCreators, isPdfAttachment, matchStrength, parseYear, zoteroItemArxivId, zoteroItemDoi } from "@lit-workbench/core/dist/zoteroItem.js";
 
 export { isPdfAttachment, zoteroItemArxivId };
 export { overrideTagOf } from "@lit-workbench/core/dist/highlights.js";
@@ -115,7 +115,7 @@ export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, t
     zoteroPdfKey: pdfAttachment?.key || null,
     pdfFilename: pdfAttachment?.data?.filename || null,
     title: d.title || null,
-    doi: normalizeDoi(d.DOI) || null,
+    doi: zoteroItemDoi(d) || null,
     abstract: d.abstractNote || null,
     venue: d.publicationTitle || d.proceedingsTitle || d.bookTitle || null,
     authors: formatCreators(d.creators),

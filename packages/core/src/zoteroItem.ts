@@ -50,13 +50,35 @@ export function zoteroItemArxivId(d: ZoteroMatchData | null | undefined): string
   return normalizeArxivId(`${d.url ?? ""} ${d.extra ?? ""} ${d.archiveID ?? ""} ${(d.tags ?? []).map((t) => t.tag).join(" ")}`) ?? normalizeArxivId(d.DOI);
 }
 
+/**
+ * A Zotero item's DOI: its DOI field, else one on a "DOI:" line of Extra, else one in a publisher's
+ * /doi/ link (journals.sagepub.com/doi/epub/10.1177/..., dl.acm.org/doi/10.1145/...). A paper saved
+ * from the publisher's reader often arrives as a web page whose DOI field is empty.
+ */
+export function zoteroItemDoi(d: Pick<ZoteroMatchData, "DOI" | "url" | "extra"> | null | undefined): string | undefined {
+  if (!d) return undefined;
+  const fromField = normalizeDoi(d.DOI);
+  if (fromField) return fromField;
+  const fromExtra = normalizeDoi(d.extra?.match(/^\s*DOI:\s*(\S+)/im)?.[1]);
+  if (fromExtra) return fromExtra;
+  const fromUrl = d.url?.match(/\/doi\/(?:(?:abs|full|pdf|epdf|epub|book|reader)\/)?(10\.\d{4,9}\/[^?#\s]+)/i)?.[1];
+  if (!fromUrl) return undefined;
+  let decoded = fromUrl;
+  try {
+    decoded = decodeURIComponent(fromUrl);
+  } catch {
+    // A stray % in the link: use it as it is.
+  }
+  return normalizeDoi(decoded);
+}
+
 /** What `zoteroMatchStrength` needs from a Zotero item. */
 export function matchableZoteroItem(d: ZoteroMatchData | null | undefined): MatchableZoteroItem {
   return {
     title: d?.title ?? "",
     authors: formatCreators(d?.creators),
     year: parseYear(d?.date),
-    doi: normalizeDoi(d?.DOI),
+    doi: zoteroItemDoi(d),
     arxivId: zoteroItemArxivId(d),
   };
 }

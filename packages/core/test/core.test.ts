@@ -5,7 +5,7 @@ import { titleTokens, zoteroMatchStrength, isPreprintDoi, recordArxivId } from "
 import { normalizeAuthors, normalizeTitle } from "../src/normalize.ts";
 import { cleanAbstract } from "../src/abstractPolicy.ts";
 import { inferLenses } from "../src/lensInfer.ts";
-import { matchStrength, matchableZoteroItem } from "../src/zoteroItem.ts";
+import { matchStrength, matchableZoteroItem, zoteroItemDoi } from "../src/zoteroItem.ts";
 import { preScreenCandidate, screenRecord } from "../src/preScreen.ts";
 import { disciplineFromVenue, resolveDiscipline } from "../src/discipline.ts";
 import { COLOUR_CLASSES, ZOTERO_HEX, colourClassOf, documentOrder, effectivePalette, overrideTagOf, pageOf, paperReadDepthFor } from "../src/highlights.ts";
@@ -162,4 +162,14 @@ test("the helpers the viewer API feeds database values to tolerate missing or od
       { id: "2", title: "Another work", keywords: [null, 7] as never, lens_ids: [] },
     ])
   );
+});
+
+test("zoteroItemDoi reads the DOI field, then Extra, then a publisher /doi/ link", () => {
+  assert.equal(zoteroItemDoi({ DOI: "10.1177/0018720810376055", url: "https://dl.acm.org/doi/10.1145/1.2" }), "10.1177/0018720810376055");
+  assert.equal(zoteroItemDoi({ extra: "Type: article\nDOI: 10.1002/kpm.378" }), "10.1002/kpm.378");
+  assert.equal(zoteroItemDoi({ url: "https://journals.sagepub.com/doi/epub/10.1177/02632764211049475" }), "10.1177/02632764211049475");
+  assert.equal(zoteroItemDoi({ url: "https://dl.acm.org/doi/epdf/10.1145/2317956.2317968" }), "10.1145/2317956.2317968");
+  assert.equal(zoteroItemDoi({ url: "https://dl.acm.org/doi/10.1145/3630107?casa_token=x" }), "10.1145/3630107");
+  assert.equal(zoteroItemDoi({ url: "https://www.fast.ai/posts/2026-01-21-reading-LLMs/" }), undefined);
+  assert.equal(zoteroItemDoi(undefined), undefined);
 });
