@@ -109,7 +109,8 @@ export const PopMenu: React.FC<{
   align?: "left" | "right";
   items: MenuItem[];
   note?: React.ReactNode;
-}> = ({ label, ariaLabel, title, className, align = "left", items, note }) => {
+  disabled?: boolean;
+}> = ({ label, ariaLabel, title, className, align = "left", items, note, disabled }) => {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -117,7 +118,8 @@ export const PopMenu: React.FC<{
   const id = useId();
   useEffect(() => {
     if (!open) return;
-    menu.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus();
+    // Start on the current choice where there is one.
+    (menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? menu.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)'))?.focus();
     const onDown = (e: MouseEvent | TouchEvent) => {
       if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
     };
@@ -155,7 +157,7 @@ export const PopMenu: React.FC<{
   const checkable = items.some((i) => i.checked !== undefined);
   return (
     <span className={`proj-popmenu ${className ?? ""}`} ref={wrap} onKeyDown={open ? onKeyDown : undefined}>
-      <button ref={button} type="button" className="proj-popmenu-btn" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={ariaLabel} title={title} onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className="proj-popmenu-btn" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={ariaLabel} title={title} disabled={disabled} onClick={() => setOpen(!open)}>
         {label}
       </button>
       {open && (
@@ -238,7 +240,7 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void; Slo
     <section className="proj-header" aria-label={`${seed.title} project`}>
       <div className="proj-headrow">
         {side && nav.sideClosed && <SideOpener />}
-        {!sideOpen && (
+        {!sideOpen && !(ownsTitle && ctx.section === null) && (
           <nav className="proj-crumbs" aria-label="Where you are">
             <button
               type="button"
@@ -288,7 +290,7 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void; Slo
               if (open) store.flushNotes(open);
               enterFocusMode(open, nav.view);
             }}
-            title="Full screen: one abstract and your notes, in priority order (f)"
+            title={`Full screen: one abstract and your notes, in priority order${nav.view === "read" ? " (f)" : ""}`}
           >
             Focus
           </button>

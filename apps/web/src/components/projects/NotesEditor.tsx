@@ -143,6 +143,7 @@ export const NotesEditor = forwardRef<RichNotesHandle, Props>(({ ctx, item, onFi
             <PopMenu
               className={`proj-statusmenu is-${item.status}`}
               align="right"
+              disabled={locked}
               ariaLabel={`Status: ${STATUS_LABELS[item.status]}`}
               title="Change the status (d toggles done)"
               label={

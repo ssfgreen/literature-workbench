@@ -66,6 +66,8 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
     [nav.entry, ctx.all, queue, ctx.section]
   );
   const id = current?.entry.id;
+  // The checks open per work.
+  useEffect(() => setChecksOpen(false), [id]);
 
   // Send a waiting note when leaving the Read view.
   useEffect(() => () => store.flushNotes(), [store.flushNotes]);
@@ -103,7 +105,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
     const onKey = (e: KeyboardEvent) => {
       // The tree's own keys are the tree's; j, n, d and the rest still work after clicking in it.
       if (TREE_KEYS.has(e.key) && (e.target as HTMLElement | null)?.closest?.(".proj-tree")) return;
-      if (store.needPasscode || document.querySelector(".proj-menu, .proj-about, .proj-sheet, .ah-pop")) return;
+      if (store.needPasscode || document.querySelector(".proj-menu, .topbar-overflow-menu, .proj-about, .proj-sheet, .ah-pop")) return;
       if (help) {
         if (e.key === "Escape" || e.key === "?") setHelp(false);
         return;
