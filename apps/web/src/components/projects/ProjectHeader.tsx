@@ -4,7 +4,7 @@ import { PRIORITIES, PRIORITY_LABELS, themeProgress } from "../../utils/projectM
 import { activeFilterCount, clearFilters, setProjectNav } from "../../utils/projectNav";
 import { currentItem } from "../../utils/projectTree";
 import { enterFocusMode } from "./FocusReader";
-import { SideOpener, openScopeSheet, useSheetAvailable, useSideAvailable } from "./ProjectScopeBar";
+import { SideOpener, openScopeSheet, useSheetAvailable, useSheetOpen, useSideAvailable } from "./ProjectScopeBar";
 import type { ProjectCtx } from "./ctx";
 import { copyText, shortLabel } from "./parts";
 
@@ -226,6 +226,7 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void; Slo
   const [copied, setCopied] = useState<string | null>(null);
   const side = useSideAvailable();
   const sheet = useSheetAvailable();
+  const sheetOpen = useSheetOpen();
   const sideOpen = side && !nav.sideClosed;
   const sectionTheme = seed.themes.find((t) => t.id === ctx.section);
   const inScope = ctx.scoped.length;
@@ -248,6 +249,7 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void; Slo
             type="button"
             className="proj-scope-open"
             aria-haspopup="dialog"
+            aria-expanded={sheetOpen}
             onClick={openScopeSheet}
             title="Lists, projects, sections and filters; Highlights and Learn"
             aria-label={`${seed.title}${sectionTheme ? `, ${sectionTheme.code}` : ""}: open sections and filters${activeFilterCount(nav) > 0 ? " (filters are set)" : ""}`}

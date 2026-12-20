@@ -46,7 +46,7 @@ const setSheetState = (next: { available?: boolean; open?: boolean }) => {
   for (const l of [...sideListeners]) l();
 };
 export const useSheetAvailable = (): boolean => useSyncExternalStore(subscribeSide, () => sheetAvailable, () => false);
-const useSheetOpen = (): boolean => useSyncExternalStore(subscribeSide, () => sheetOpen, () => false);
+export const useSheetOpen = (): boolean => useSyncExternalStore(subscribeSide, () => sheetOpen, () => false);
 /** Opens the phone's sheet of lists, projects, sections and filters. */
 export const openScopeSheet = (): void => setSheetState({ open: true });
 
@@ -196,7 +196,11 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
   // Back to the button that opened the sheet: the project header's, when it has one, or this row's.
   const close = () => {
     setSheet(false);
-    (document.querySelector<HTMLElement>(".proj-scope-open") ?? opener.current)?.focus();
+    // After the re-render: a pick can swap the header's button for this row's, or hide this row's.
+    requestAnimationFrame(() => {
+      const shown = [...document.querySelectorAll<HTMLElement>(".proj-scope-open, .proj-side-btn")].find((el) => el.offsetParent !== null);
+      shown?.focus();
+    });
   };
   // Keep Tab inside the open sheet.
   const trap = (e: React.KeyboardEvent) => {

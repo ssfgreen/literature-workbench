@@ -418,7 +418,7 @@
 }
 /* The paper and the notes sit on the page itself; whitespace between them, no cards. */
 .proj-reader-main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 30px; min-height: 0; min-width: 0; }
-.proj-bottombar, .proj-scope-open { display: none; }
+.proj-bottombar, .proj-scope-open, .proj-backpaper { display: none; }
 /* The 22px left padding is the gutter for the full text's margin dots; the negative margin keeps the words on the header's left edge. */
 .proj-paper { overflow-y: auto; padding: 4px 26px 32px 22px; margin-left: -22px; min-width: 0; outline: none; }
 .proj-paper:focus-visible { box-shadow: inset 0 0 0 2px var(--border); }
@@ -503,7 +503,7 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .proj-headrow { gap: 4px 12px; }
   /* Read: one row. The filter dot on the sheet's button says filters are set, and the bottom bar counts. */
   .proj-root.is-read .proj-headrow { flex-wrap: nowrap; min-height: 0; padding-bottom: 0; }
-  .proj-root.is-read .proj-headrow > .proj-showing { display: none; }
+  .proj-root.is-read .proj-headrow > .proj-showing, .proj-root.is-read .proj-headrow > .proj-headslot { display: none; }
   .proj-viewtabs { gap: 14px; }
   /* Where you are, opening the sheet: it takes the room the tabs leave, and shortens with an ellipsis. */
   .proj-scope-open {
@@ -583,6 +583,8 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .proj-bottombar .tab-btn, .proj-bottombar .proj-pos { min-height: 36px; }
   .proj-bottombar .tab-btn.active { background: var(--ink); color: #fff; border-color: var(--ink); }
   .proj-reader.is-editing .proj-bottombar { display: none; }
+  /* With the bottom bar away while typing, the notes' own foot has the way back to the paper. */
+  .proj-reader .proj-backpaper { display: inline-flex; }
   .proj-pop { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-height: 65vh; border-radius: 12px 12px 0 0; }
   .proj-pop-back { background: rgba(28, 25, 23, 0.35); }
 }
@@ -1217,7 +1219,9 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .proj-paper .proj-abstract { font-size: 16px; }
   .proj-notes-pane { padding: 10px 14px 0; }
   /* The bottom bar steps between works here. */
-  .proj-readfoot-start, .proj-readfoot-end .proj-steplink:not(.proj-keyshelp) { visibility: hidden; }
+  .proj-readfoot-start .proj-steplink:not(.proj-backpaper), .proj-readfoot-end .proj-steplink:not(.proj-keyshelp) { visibility: hidden; }
+  /* Prev is hidden, so Paper takes its place at the start. */
+  .proj-readfoot-start { display: flex; flex-direction: row-reverse; justify-content: flex-end; }
 }
 
 /* Read view, borrowed from focus mode: the notes in a padded panel, a title that leaves room for the

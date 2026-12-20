@@ -321,7 +321,9 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
             onFocusChange={setEditing}
             onEscape={() => {
               editor.current?.blur();
-              pane.current?.focus();
+              // On a phone the paper is hidden behind the notes: show it before moving there.
+              if (!wide) setSide("paper");
+              requestAnimationFrame(() => pane.current?.focus());
             }}
             onFinish={() => {
               store.flushNotes(e.id);
@@ -329,9 +331,25 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
               step(1, true);
             }}
             footStart={
-              <button type="button" className="proj-steplink" onClick={() => step(-1)} disabled={!prevId} title="Previous work (k or ←)">
-                ← Prev
-              </button>
+              <>
+                <button type="button" className="proj-steplink" onClick={() => step(-1)} disabled={!prevId} title="Previous work (k or ←)">
+                  ← Prev
+                </button>
+                {/* Phone only: the bottom bar, with its Paper button, is away while typing. */}
+                <button
+                  type="button"
+                  className="proj-steplink proj-backpaper"
+                  // Keep the editor's focus until the click: blurring first brings the bottom bar back, which
+                  // moves this button out from under the finger.
+                  onMouseDown={(ev) => ev.preventDefault()}
+                  onClick={() => {
+                    editor.current?.blur();
+                    setSide("paper");
+                  }}
+                  title="Back to the paper">
+                  Paper
+                </button>
+              </>
             }
             footEnd={
               <>
