@@ -36,4 +36,9 @@ test("a paper's own Zotero record beats a saved web page of it with the same DOI
   const article = { key: "ART1", data: { itemType: "journalArticle", title: rec.title, DOI: rec.doi, creators: [{ firstName: "Allison J.", lastName: "Pugh" }], date: "2021" } };
   assert.equal(bestZoteroMatch(rec, [web, article])?.item.key, "ART1");
   assert.equal(bestZoteroMatch(rec, [web])?.item.key, "WEB1");
+  // A saved arXiv abstract page does not beat the preprint record either.
+  const arxivRec = { title: "Sycophancy in Large Language Models: Causes and Mitigations", authors: [], year: 2024, arxiv_id: "2411.15287" };
+  const abs = { key: "WEB2", data: { itemType: "webpage", title: arxivRec.title, url: "https://arxiv.org/abs/2411.15287v1" } };
+  const pre = { key: "PRE1", data: { itemType: "preprint", title: arxivRec.title, url: "http://arxiv.org/abs/2411.15287" } };
+  assert.equal(bestZoteroMatch(arxivRec, [abs, pre])?.item.key, "PRE1");
 });

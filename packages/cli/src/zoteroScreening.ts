@@ -133,6 +133,8 @@ export function queueZoteroItemsForScreening(
     }
     const doi = zoteroItemDoi(d);
     const arxivId = zoteroItemArxivId(d);
+    // A web page's title carries the site's name: match and store the work's title.
+    const title = SCHOLARLY_TYPES.has(d.itemType) ? d.title : webPageTitle(d.title);
     const pdf = pdfFor(item.key);
     const abstract = cleanAbstract(d.abstractNote);
 
@@ -156,7 +158,7 @@ export function queueZoteroItemsForScreening(
     const existing =
       (doi ? byDoi.get(doi.toLowerCase()) : undefined) ||
       (arxivId ? byArxiv.get(arxivId.toLowerCase()) : undefined) ||
-      byTitle.get(normalizeTitle(d.title));
+      byTitle.get(normalizeTitle(title));
     if (existing && !existing.zotero_item_key) {
       // A search already found it. Tie it to the Zotero item; the owner's decision, if any, stands.
       tie(existing);
@@ -182,7 +184,7 @@ export function queueZoteroItemsForScreening(
     const usable = hasUsableAbstract(abstract);
     const rec: ScreeningDecision = {
       id: `scr-zotero-${item.key}`,
-      title: SCHOLARLY_TYPES.has(d.itemType) ? d.title : webPageTitle(d.title),
+      title,
       authors: formatCreators(d.creators).slice(0, 6),
       year: parseYear(d.date),
       venue: d.publicationTitle || d.proceedingsTitle || d.bookTitle || undefined,
@@ -206,7 +208,7 @@ export function queueZoteroItemsForScreening(
     byItemKey.set(item.key, rec);
     if (doi) byDoi.set(doi.toLowerCase(), rec);
     if (arxivId) byArxiv.set(arxivId.toLowerCase(), rec);
-    byTitle.set(normalizeTitle(d.title), rec);
+    byTitle.set(normalizeTitle(title), rec);
     if (usable) result.queued++;
     else result.queued_missing_abstract++;
   }

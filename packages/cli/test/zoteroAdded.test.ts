@@ -57,3 +57,13 @@ test("a web page's title loses the site name the page added", async () => {
   assert.equal(webPageTitle("The Last Human Job: Seeing Each Other in an Age of Automation on JSTOR"), "The Last Human Job: Seeing Each Other in an Age of Automation");
   assert.equal(webPageTitle("Short | Site"), "Short | Site");
 });
+
+test("a web page whose title carries the site name still finds the search record for its work", () => {
+  saveScreeningLog([{ id: "scr-search-1", title: "Undesigning technology: considering the negation of design", authors: [], year: 2012, decision: "maybe", run_id: "r1", stage: "title_abstract", decided_by: "agent_draft", date: "2026-12-01" } as never]);
+  const res = queueZoteroItemsForScreening(
+    [item("WEB00009", "2026-12-07T10:07:36Z", { itemType: "webpage", title: "Undesigning technology: considering the negation of design | Proceedings of the SIGCHI Conference", url: "https://dl.acm.org/doi/10.1145/2207676.2208540" })],
+    () => undefined
+  );
+  assert.equal(res.linked_existing, 1);
+  assert.equal(loadScreeningLog().length, 1);
+});

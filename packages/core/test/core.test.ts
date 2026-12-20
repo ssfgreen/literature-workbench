@@ -5,7 +5,7 @@ import { titleTokens, zoteroMatchStrength, isPreprintDoi, recordArxivId } from "
 import { normalizeAuthors, normalizeTitle } from "../src/normalize.ts";
 import { cleanAbstract } from "../src/abstractPolicy.ts";
 import { inferLenses } from "../src/lensInfer.ts";
-import { isWebPageItem, matchStrength, matchableZoteroItem, zoteroItemDoi } from "../src/zoteroItem.ts";
+import { isWebPageItem, matchStrength, matchableZoteroItem, zoteroCopyPreference, zoteroItemDoi } from "../src/zoteroItem.ts";
 import { preScreenCandidate, screenRecord } from "../src/preScreen.ts";
 import { disciplineFromVenue, resolveDiscipline } from "../src/discipline.ts";
 import { COLOUR_CLASSES, ZOTERO_HEX, colourClassOf, documentOrder, effectivePalette, overrideTagOf, pageOf, paperReadDepthFor } from "../src/highlights.ts";
@@ -180,6 +180,7 @@ test("zoteroItemDoi reads the DOI field, then Extra, then a publisher /doi/ link
   // A chapter's link often names its book: a book section, and a /doi/book/ link, give no DOI.
   assert.equal(zoteroItemDoi({ itemType: "bookSection", url: "https://journals.sagepub.com/doi/10.4135/9781446200001.n3" }), undefined);
   assert.equal(zoteroItemDoi({ url: "https://journals.sagepub.com/doi/book/10.4135/9781446200001" }), undefined);
+  assert.equal(zoteroItemDoi({ url: "https://doi.org/10.1177/02632764211049475" }), "10.1177/02632764211049475");
 });
 
 test("a saved web page of a paper does not outrank the paper's own record in a match", () => {
@@ -188,4 +189,7 @@ test("a saved web page of a paper does not outrank the paper's own record in a m
   assert.ok(matchStrength(rec, web) > 0, "the web page matches by the DOI in its link");
   assert.equal(isWebPageItem(web), true);
   assert.equal(isWebPageItem({ itemType: "journalArticle" }), false);
+  // Published record, then preprint record, then a saved web page (even of an arXiv abstract).
+  assert.ok(zoteroCopyPreference({ itemType: "journalArticle" }) > zoteroCopyPreference({ itemType: "preprint" }));
+  assert.ok(zoteroCopyPreference({ itemType: "preprint" }) > zoteroCopyPreference({ itemType: "webpage" }));
 });

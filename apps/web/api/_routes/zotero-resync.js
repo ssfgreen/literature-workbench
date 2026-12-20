@@ -78,7 +78,9 @@ import {
   normalizeDoi,
   overrideTagOf,
   resolveZoteroUserId,
+  zoteroCopyPreference,
   zoteroItemArxivId,
+  zoteroItemDoi,
 } from "../_zotero.js";
 
 const repoOwner = () => (process.env.GITHUB_REPO_OWNER || "").trim();
@@ -445,10 +447,10 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
   const byDoi = new Map();
   const byArxiv = new Map();
   for (const it of library.topItems) {
-    const doi = normalizeDoi(it.data.DOI);
+    const doi = zoteroItemDoi(it.data) ?? "";
     const ax = zoteroItemArxivId(it.data);
-    // Prefer the published copy when Zotero holds duplicates of one paper.
-    const better = (prev) => !prev || (prev.data.itemType === "preprint" && it.data.itemType !== "preprint");
+    // Prefer the published copy when Zotero holds duplicates of one paper, and any record over a saved web page.
+    const better = (prev) => !prev || zoteroCopyPreference(it.data) > zoteroCopyPreference(prev.data);
     if (doi && better(byDoi.get(doi))) byDoi.set(doi, it);
     if (ax && better(byArxiv.get(ax))) byArxiv.set(ax, it);
   }
@@ -524,7 +526,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
     const candidates = [];
     for (const item of freeItems()) {
       const d = item.data;
-      const doi = normalizeDoi(d.DOI);
+      const doi = zoteroItemDoi(d) ?? "";
       const ax = zoteroItemArxivId(d);
       if (String(d.title || "").length < 12 && !doi && !ax) continue;
       let rec = (doi && recByDoi.get(doi)) || (ax && recByArxiv.get(ax)) || null;
@@ -535,7 +537,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
       }
       if (!rec) continue;
       const pdf = library.pdfByParent.get(item.key);
-      candidates.push({ rec, item, pdf, rank: strength + (pdf?.md5 ? 0.5 : pdf ? 0.2 : 0) + (d.itemType !== "preprint" ? 0.01 : 0) });
+      candidates.push({ rec, item, pdf, rank: strength + (pdf?.md5 ? 0.5 : pdf ? 0.2 : 0) + zoteroCopyPreference(d) });
     }
     // One Zotero item per record: the best match, preferring a copy whose PDF is uploaded.
     candidates.sort((a, b) => b.rank - a.rank);

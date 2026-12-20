@@ -58,8 +58,8 @@ import { sleep } from "./apis/http.ts";
 import { cleanAbstract, hasUsableAbstract, isMissingAbstract, isPolicyManaged } from "@lit-workbench/core/abstractPolicy";
 import { applyAbstractPolicy } from "./abstracts.ts";
 import { extractAbstractFromMarkdown } from "./abstractExtract.ts";
-import { isPreprintDoi, zoteroMatchStrength, type MatchableZoteroItem } from "@lit-workbench/core/match";
-import { matchableZoteroItem } from "@lit-workbench/core/zoteroItem";
+import { zoteroMatchStrength, type MatchableZoteroItem } from "@lit-workbench/core/match";
+import { matchableZoteroItem, zoteroCopyPreference } from "@lit-workbench/core/zoteroItem";
 import {
   downloadZoteroPdf,
   fetchAllZoteroParallel,
@@ -340,9 +340,10 @@ function linkMissingAbstractRecords(
         }
       }
       if (!rec || !strength) continue;
-      // When Zotero holds two copies of one work, prefer the one with an uploaded PDF, then the published copy.
+      // When Zotero holds two copies of one work, prefer the one with an uploaded PDF, then the published
+      // copy, then a preprint, then a saved web page.
       const pdf = lib.pdfByParent.get(key);
-      const rank = strength + (pdf?.data.md5 ? 0.5 : pdf ? 0.2 : 0) + (item.data.itemType !== "preprint" && !isPreprintDoi(m.doi) ? 0.01 : 0);
+      const rank = strength + (pdf?.data.md5 ? 0.5 : pdf ? 0.2 : 0) + zoteroCopyPreference({ itemType: item.data.itemType, DOI: m.doi });
       candidates.push({ rec, key, rank });
     }
     candidates.sort((a, b) => b.rank - a.rank);

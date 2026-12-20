@@ -573,13 +573,18 @@ export async function runZoteroSync(opts: ZoteroSyncOptions = {}): Promise<{
 
     if (match && matchedIds.has(match.id)) {
       // Duplicate Zotero items for one paper: keep the best copy rather than whichever came last.
-      // A copy with a PDF, and the work's own record over a saved web page, break the remaining ties.
-      const rank = (key: string, itemDoi?: string, itemType?: string) =>
-        (key === originalItemKey.get(match!.id) ? 4 : 0) +
-        (itemDoi && match!.doi && itemDoi.toLowerCase() === match!.doi.toLowerCase() ? 2 : 0) +
-        (itemType !== "preprint" && !(itemDoi ?? "").startsWith("10.48550/") ? 1 : 0) +
-        (parentToPdf.has(key) ? 0.5 : 0) +
-        (isWebPageItem({ itemType }) ? 0 : 0.25);
+      // A saved web page of the work (no PDF of its own) gets neither the published bonus nor the
+      // stickiness of an earlier link, so the work's own record replaces it; a copy with a PDF breaks ties.
+      const rank = (key: string, itemDoi?: string, itemType?: string) => {
+        const web = isWebPageItem({ itemType });
+        return (
+          (key === originalItemKey.get(match!.id) && !web ? 4 : 0) +
+          (itemDoi && match!.doi && itemDoi.toLowerCase() === match!.doi.toLowerCase() ? 2 : 0) +
+          (!web && itemType !== "preprint" && !(itemDoi ?? "").startsWith("10.48550/") ? 1 : 0) +
+          (parentToPdf.has(key) ? 0.5 : 0) +
+          (web ? 0 : 0.25)
+        );
+      };
       const current = topLevel.find((t) => t.key === match!.zotero_item_key);
       const currentRank = current ? rank(current.key, zoteroItemDoi(current.data), current.data.itemType) : -1;
       duplicates.push({ paper: match.id, keys: [match.zotero_item_key ?? "", z.key] });

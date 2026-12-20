@@ -2,11 +2,11 @@
 // persistence code in zotero-resync.js can be exercised against a stub server: set ZOTERO_API_BASE to
 // its URL. (Files starting with "_" are not exposed as Vercel routes.)
 
-import { firstSurname, isPreprintDoi } from "@lit-workbench/core/dist/match.js";
+import { firstSurname } from "@lit-workbench/core/dist/match.js";
 import { normalizeDoi as coreNormalizeDoi, normalizeTitle } from "@lit-workbench/core/dist/normalize.js";
-import { formatCreators, isPdfAttachment, isWebPageItem, matchStrength, parseYear, zoteroItemArxivId, zoteroItemDoi } from "@lit-workbench/core/dist/zoteroItem.js";
+import { formatCreators, isPdfAttachment, matchStrength, parseYear, zoteroCopyPreference, zoteroItemArxivId, zoteroItemDoi } from "@lit-workbench/core/dist/zoteroItem.js";
 
-export { isPdfAttachment, zoteroItemArxivId };
+export { isPdfAttachment, zoteroCopyPreference, zoteroItemArxivId, zoteroItemDoi };
 export { overrideTagOf } from "@lit-workbench/core/dist/highlights.js";
 
 const zoteroBase = () => (process.env.ZOTERO_API_BASE || "https://api.zotero.org").replace(/\/+$/, "");
@@ -22,8 +22,7 @@ export function bestZoteroMatch(record, items) {
     const strength = matchStrength(record, item.data || {});
     if (!strength) continue;
     // Published copies beat preprints, and the work's own record beats a saved web page of it.
-    const published =
-      (item.data.itemType !== "preprint" && !isPreprintDoi(item.data.DOI) ? 0.01 : 0) + (isWebPageItem(item.data) ? 0 : 0.005);
+    const published = zoteroCopyPreference(item.data);
     if (!best || strength + published > best.strength + best.published) best = { item, strength, published };
   }
   return best;
