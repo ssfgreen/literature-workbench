@@ -199,7 +199,7 @@ test("the gate lets the Home Screen manifest and icons through and marks its own
   const savedPassword = process.env.VIEWER_PASSWORD;
   process.env.VIEWER_PASSWORD = "test-viewer-password";
   try {
-    for (const path of ["/manifest.webmanifest", "/icons/apple-touch-icon.png", "/icons/icon-512.png"]) {
+    for (const path of ["/manifest.webmanifest", "/icons/apple-touch-icon.png", "/icons/icon-512.png", "/apple-touch-icon.png", "/favicon.ico", "/favicon.svg"]) {
       const res = await middleware(new Request(`https://example.test${path}`));
       assert.notEqual(res.status, 401, path);
     }

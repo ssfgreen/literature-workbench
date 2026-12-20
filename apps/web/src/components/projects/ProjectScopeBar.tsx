@@ -32,6 +32,24 @@ const subscribeSide = (fn: () => void) => {
 };
 export const useSideAvailable = (): boolean => useSyncExternalStore(subscribeSide, () => sideAvailable, () => false);
 
+// On a phone the sidebar is a sheet instead. `sheetAvailable` says the sheet is there to open (a phone, and
+// projects to list): the Read switch then lives at the top of the sheet, as it does at the top of the wide
+// sidebar, and a project's header opens the sheet from its own row, so the page keeps one row of chrome.
+let sheetAvailable = false;
+let sheetOpen = false;
+const setSheetState = (next: { available?: boolean; open?: boolean }) => {
+  const available = next.available ?? sheetAvailable;
+  const open = (next.open ?? sheetOpen) && available;
+  if (available === sheetAvailable && open === sheetOpen) return;
+  sheetAvailable = available;
+  sheetOpen = open;
+  for (const l of [...sideListeners]) l();
+};
+export const useSheetAvailable = (): boolean => useSyncExternalStore(subscribeSide, () => sheetAvailable, () => false);
+export const useSheetOpen = (): boolean => useSyncExternalStore(subscribeSide, () => sheetOpen, () => false);
+/** Opens the phone's sheet of lists, projects, sections and filters. */
+export const openScopeSheet = (): void => setSheetState({ open: true });
+
 /** Opens or closes the wide sidebar, and puts the focus on the button that undoes it. */
 export function setSideClosed(closed: boolean): void {
   setProjectNav({ sideClosed: closed });
@@ -136,7 +154,8 @@ const Where: React.FC<{ index: ProjectIndexItem[] }> = ({ index }) => {
 export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, PaperNode>; list: ReadingList; onTab: (t: TabKey) => void }> = ({ listCount, nodes, list, onTab }) => {
   const [index, setIndex] = useState<ProjectIndexItem[]>([]);
   const [indexFailed, setIndexFailed] = useState(false);
-  const [sheet, setSheet] = useState(false);
+  const sheet = useSheetOpen();
+  const setSheet = (open: boolean) => setSheetState({ open });
   const nav = useProjectNav();
   const attempt = useLoadAttempt();
   const sheetEl = useRef<HTMLDivElement>(null);
@@ -153,26 +172,35 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
       live = false;
     };
   }, [attempt]);
-  // The sheet is a phone thing: widening the window closes it.
-  useEffect(() => {
-    if (!phone) setSheet(false);
-  }, [phone]);
   // No projects: no sidebar, and the tab is as it was. But if the index failed while a project is chosen,
   // say so and offer to try again, or the sidebar would stay away for good.
   const shown = !(index.length === 0 && !(indexFailed && nav.project));
   const available = shown && !phone;
-  useEffect(() => {
+  // The sheet is a phone thing: widening the window closes it.
+  useLayoutEffect(() => {
     setSideAvailable(available);
-  }, [available]);
-  useEffect(() => () => setSideAvailable(false), []);
+    setSheetState({ available: shown && phone });
+  }, [available, shown, phone]);
+  useEffect(
+    () => () => {
+      setSideAvailable(false);
+      setSheetState({ available: false });
+    },
+    []
+  );
   if (!shown) return null;
 
   // The hosts sit beside the sidebar element, never inside it, so crossing the phone breakpoint (which
   // swaps <aside> for <div>) does not remount them and lose their state.
   const hosts = index.map((p) => <ProjectHost key={p.id} item={p} nodes={nodes} list={list} />);
+  // Back to the button that opened the sheet: the project header's, when it has one, or this row's.
   const close = () => {
     setSheet(false);
-    opener.current?.focus();
+    // After the re-render: a pick can swap the header's button for this row's, or hide this row's.
+    requestAnimationFrame(() => {
+      const shown = [...document.querySelectorAll<HTMLElement>(".proj-scope-open, .proj-side-btn")].find((el) => el.offsetParent !== null);
+      shown?.focus();
+    });
   };
   // Keep Tab inside the open sheet.
   const trap = (e: React.KeyboardEvent) => {
@@ -223,17 +251,24 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
     <>
       {hosts}
       <div className="proj-side proj-side-phone">
-        <button ref={opener} className="proj-side-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}>
-          <span>{nav.project ? "Sections and filters" : "Projects and sections"}</span>
+        {/* Hidden by CSS while a project's header carries the same button in its own row. */}
+        <button ref={opener} className="proj-side-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)} title="Lists, projects and sections; Highlights and Learn">
+          <span>Read</span>
           <Where index={index} />
           <span aria-hidden="true">▾</span>
         </button>
         {sheet && (
           <>
             <div className="proj-sheet-back" onClick={close} />
-            <div ref={sheetEl} className="proj-sheet" role="dialog" aria-modal="true" aria-label="Projects and sections" onKeyDown={trap}>
+            <div ref={sheetEl} className="proj-sheet" role="dialog" aria-modal="true" aria-label="Read: lists, projects and sections" onKeyDown={trap}>
               <div className="proj-sheet-head">
-                <b>{nav.project ? "Sections and filters" : "Projects and sections"}</b>
+                <ReadSwitch
+                  tab="reading"
+                  onTab={(t) => {
+                    setSheet(false);
+                    onTab(t);
+                  }}
+                />
                 <button className="tab-btn" onClick={close}>
                   Close
                 </button>

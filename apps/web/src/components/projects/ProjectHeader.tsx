@@ -1,10 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { entryIdentifier } from "../../utils/projectMatch";
 import { PRIORITIES, PRIORITY_LABELS, themeProgress } from "../../utils/projectModel";
-import { clearFilters, setProjectNav } from "../../utils/projectNav";
+import { activeFilterCount, clearFilters, setProjectNav } from "../../utils/projectNav";
 import { currentItem } from "../../utils/projectTree";
 import { enterFocusMode } from "./FocusReader";
-import { SideOpener, useSideAvailable } from "./ProjectScopeBar";
+import { SideOpener, openScopeSheet, useSheetAvailable, useSheetOpen, useSideAvailable } from "./ProjectScopeBar";
 import type { ProjectCtx } from "./ctx";
 import { copyText, shortLabel } from "./parts";
 
@@ -225,6 +225,8 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void; Slo
   const { seed, nav, store } = ctx;
   const [copied, setCopied] = useState<string | null>(null);
   const side = useSideAvailable();
+  const sheet = useSheetAvailable();
+  const sheetOpen = useSheetOpen();
   const sideOpen = side && !nav.sideClosed;
   const sectionTheme = seed.themes.find((t) => t.id === ctx.section);
   const inScope = ctx.scoped.length;
@@ -240,7 +242,29 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void; Slo
     <section className="proj-header" aria-label={`${seed.title} project`}>
       <div className="proj-headrow">
         {side && nav.sideClosed && <SideOpener />}
-        {!sideOpen && !(ownsTitle && ctx.section === null) && (
+        {/* Phone: where you are, as the button that opens the sheet of sections and filters, in this row
+            rather than a row of its own above it. */}
+        {sheet && (
+          <button
+            type="button"
+            className="proj-scope-open"
+            aria-haspopup="dialog"
+            aria-expanded={sheetOpen}
+            onClick={openScopeSheet}
+            title="Lists, projects, sections and filters; Highlights and Learn"
+            aria-label={`${seed.title}${sectionTheme ? `, ${sectionTheme.code}` : ""}: open sections and filters${activeFilterCount(nav) > 0 ? " (filters are set)" : ""}`}
+          >
+            <span className="proj-scope-where">
+              {seed.title}
+              {sectionTheme ? ` · ${sectionTheme.code}` : ""}
+            </span>
+            {activeFilterCount(nav) > 0 && <span className="proj-side-dot" aria-hidden="true" />}
+            <span className="proj-caret" aria-hidden="true">
+              ▾
+            </span>
+          </button>
+        )}
+        {!sheet && !sideOpen && !(ownsTitle && ctx.section === null) && (
           <nav className="proj-crumbs" aria-label="Where you are">
             <button
               type="button"

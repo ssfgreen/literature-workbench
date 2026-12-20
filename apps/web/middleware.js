@@ -17,10 +17,16 @@ const LOGIN_PATH = "/__login";
 const LOGOUT_PATH = "/__logout";
 const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
-// Fetched by the browser without the session cookie when the site is added to a Home Screen, so they
-// are served to anyone. They hold no data: the app's name, its colours and its icon.
+// Fetched by the browser without the session cookie when the site is added to a Home Screen or bookmarked
+// (Safari also looks for the root apple-touch-icon and favicon files), so they are served to anyone. They
+// hold no data: the app's name, its colours and its icon.
 const PUBLIC_PATHS = new Set([
   "/manifest.webmanifest",
+  "/favicon.ico",
+  "/favicon.svg",
+  "/favicon-32.png",
+  "/apple-touch-icon.png",
+  "/apple-touch-icon-precomposed.png",
   "/icons/apple-touch-icon.png",
   "/icons/icon-192.png",
   "/icons/icon-512.png",

@@ -177,14 +177,6 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   return (
     <div className={`proj-reader ${editing ? "is-editing" : ""} side-${side}`}>
       <div className="proj-reader-main">
-        <div className="proj-phone-switch" role="group" aria-label="Show">
-          <button className={`pill ${side === "paper" ? "active" : ""}`} aria-pressed={side === "paper"} onClick={() => setSide("paper")}>
-            Paper
-          </button>
-          <button className={`pill ${side === "notes" ? "active" : ""}`} aria-pressed={side === "notes"} onClick={() => setSide("notes")}>
-            Notes{store.notesFor(e.id).trim() ? " ✎" : ""}
-          </button>
-        </div>
         <div className="proj-paper" ref={pane} tabIndex={-1} aria-label="The work">
           <div className="proj-meta">
             <PriorityChip variant="text" priority={current.priority} listPriority={e.priority} disabled={ctx.locked} onChange={(p) => store.setPriority(e.id, p)} />
@@ -329,7 +321,9 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
             onFocusChange={setEditing}
             onEscape={() => {
               editor.current?.blur();
-              pane.current?.focus();
+              // On a phone the paper is hidden behind the notes: show it before moving there.
+              if (!wide) setSide("paper");
+              requestAnimationFrame(() => pane.current?.focus());
             }}
             onFinish={() => {
               store.flushNotes(e.id);
@@ -337,9 +331,25 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
               step(1, true);
             }}
             footStart={
-              <button type="button" className="proj-steplink" onClick={() => step(-1)} disabled={!prevId} title="Previous work (k or ←)">
-                ← Prev
-              </button>
+              <>
+                <button type="button" className="proj-steplink" onClick={() => step(-1)} disabled={!prevId} title="Previous work (k or ←)">
+                  ← Prev
+                </button>
+                {/* Phone only: the bottom bar, with its Paper button, is away while typing. */}
+                <button
+                  type="button"
+                  className="proj-steplink proj-backpaper"
+                  // Keep the editor's focus until the click: blurring first brings the bottom bar back, which
+                  // moves this button out from under the finger.
+                  onMouseDown={(ev) => ev.preventDefault()}
+                  onClick={() => {
+                    editor.current?.blur();
+                    setSide("paper");
+                  }}
+                  title="Back to the paper">
+                  Paper
+                </button>
+              </>
             }
             footEnd={
               <>
@@ -361,14 +371,14 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
           <button className="tab-btn" onClick={() => step(1)} disabled={!nextId}>
             Next
           </button>
+          {/* The paper or your notes: one at a time on a phone. Focus is in the header's tabs. */}
           <button
             className="tab-btn"
-            onClick={() => {
-              store.flushNotes(e.id);
-              enterFocusMode(e.id);
-            }}
+            aria-pressed={side === "notes"}
+            onClick={() => setSide(side === "notes" ? "paper" : "notes")}
+            title={side === "notes" ? "Back to the paper" : "Your notes on this work (n)"}
           >
-            Focus
+            {side === "notes" ? "Paper" : `Notes${store.notesFor(e.id).trim() ? " ✎" : ""}`}
           </button>
           <button className={`tab-btn ${current.status === "done" ? "active" : ""}`} aria-pressed={current.status === "done"} disabled={ctx.locked} onClick={() => store.setStatus(e.id, current.status === "done" ? "to_read" : "done")}>
             Done

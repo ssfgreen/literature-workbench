@@ -33,7 +33,7 @@ import { PrismaView, type PrismaSection } from "./components/PrismaView";
 import { EvidenceTable } from "./components/EvidenceTable";
 import { QueueTable, isToFetch } from "./components/QueueTable";
 import { ReadingListNotice, ReadingListTable } from "./components/ReadingListTable";
-import { ProjectScopeBar, SideOpener, useSideAvailable } from "./components/projects/ProjectScopeBar";
+import { ProjectScopeBar, SideOpener, useSheetAvailable, useSideAvailable } from "./components/projects/ProjectScopeBar";
 import { ReadSwitch } from "./components/ReadSwitch";
 import { ProjectView } from "./components/projects/ProjectView";
 import { useProjectNav } from "./utils/projectNav";
@@ -130,20 +130,22 @@ const LearnView = lazy(() => import("./components/learn/LearnView"));
 
 /**
  * Read: the reading list, its highlights, or the critical reading lessons. Beside the reading list on a wide
- * screen the List / Highlights / Learn switch is at the top of the sidebar; elsewhere it sits above the page.
- * With the sidebar closed over the plain list, the button that reopens it takes the switch's place.
+ * screen the List / Highlights / Learn switch is at the top of the sidebar, and on a phone at the top of the
+ * sheet that stands for it; elsewhere it sits above the page. With the sidebar closed over the plain list, the
+ * button that reopens it takes the switch's place.
  */
 const ReadLayout: React.FC<{ tab: TabKey; onTab: (t: TabKey) => void; children: React.ReactNode }> = ({ tab, onTab, children }) => {
   const side = useSideAvailable();
   const nav = useProjectNav();
-  const inSide = tab === "reading" && side;
+  const sheet = useSheetAvailable();
+  const inSide = tab === "reading" && (side || sheet);
   return (
     <div className="read-layout">
       {!inSide ? (
         <div className="read-switch">
           <ReadSwitch tab={tab} onTab={onTab} />
         </div>
-      ) : nav.sideClosed && !nav.project ? (
+      ) : side && nav.sideClosed && !nav.project ? (
         <div className="read-switch">
           <SideOpener />
         </div>
