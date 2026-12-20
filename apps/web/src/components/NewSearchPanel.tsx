@@ -28,6 +28,8 @@ interface JobsProps {
   onOpenRun: (runId: string) => void;
   onOpenScreening?: () => void;
   onOpenMissingAbstracts: () => void;
+  /** Show the older searches too. The page's header holds the toggle (see earlierSearchCount). */
+  showEarlier: boolean;
 }
 
 const fieldStyle: React.CSSProperties = {
@@ -366,12 +368,17 @@ const isCurrent = (job: SearchJob, knownRunIds: ReadonlySet<string>) => {
   return age < 7 * DAY_MS && job.status === "succeeded" && Boolean(job.result?.run_id) && !knownRunIds.has(job.result!.run_id!);
 };
 
+/** How many search jobs sit behind the "Show N earlier searches" toggle. */
+export function earlierSearchCount(jobs: JobsState<SearchJob>, knownRunIds: ReadonlySet<string>): number {
+  if (!jobs.available) return 0;
+  return jobs.jobs.filter((j) => !isCurrent(j, knownRunIds)).length;
+}
+
 /**
  * The search jobs at the top of the Log: anything queued or running, and searches that finished
- * recently or whose run has not reached this build yet. Older ones are behind a toggle.
+ * recently or whose run has not reached this build yet. Older ones show with `showEarlier`.
  */
-export const SearchJobsList: React.FC<JobsProps> = ({ jobs, knownRunIds, onOpenRun, onOpenScreening, onOpenMissingAbstracts }) => {
-  const [showEarlier, setShowEarlier] = useState(false);
+export const SearchJobsList: React.FC<JobsProps> = ({ jobs, knownRunIds, onOpenRun, onOpenScreening, onOpenMissingAbstracts, showEarlier }) => {
   const [config, setConfig] = useState<SearchConfig | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -385,37 +392,26 @@ export const SearchJobsList: React.FC<JobsProps> = ({ jobs, knownRunIds, onOpenR
   if (!jobs.available || jobs.jobs.length === 0) return null;
   const cfg = config ?? FALLBACK_SEARCH_CONFIG;
   const current = jobs.jobs.filter((j) => isCurrent(j, knownRunIds));
-  const earlier = jobs.jobs.filter((j) => !isCurrent(j, knownRunIds));
   const shown = showEarlier ? jobs.jobs : current;
   const activeCount = jobs.jobs.filter((j) => isActiveJob(j) && !j.stale).length;
+  if (shown.length === 0) return null;
 
   return (
-    <div data-testid="search-jobs" style={{ marginBottom: 18 }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
-        <h4 style={{ margin: 0, fontFamily: "var(--font-serif)", fontSize: 14 }}>
-          {activeCount > 0 ? `Current ${activeCount === 1 ? "search" : "searches"}` : "Recent searches"}
-        </h4>
-        {earlier.length > 0 && (
-          <button type="button" className="pill" style={{ fontSize: 11 }} data-testid="search-jobs-earlier" onClick={() => setShowEarlier((v) => !v)} aria-expanded={showEarlier}>
-            {showEarlier ? "Hide earlier searches" : `Show ${plural(earlier.length, "earlier search", "earlier searches")}`}
-          </button>
-        )}
+    <div data-testid="search-jobs" className="discover-jobs">
+      <h4 className="discover-jobs-title">{activeCount > 0 ? `Current ${activeCount === 1 ? "search" : "searches"}` : "Recent searches"}</h4>
+      <div style={{ display: "grid", gap: 8 }}>
+        {shown.map((job) => (
+          <SearchJobCard
+            key={job.id}
+            job={job}
+            config={cfg}
+            runInSnapshot={Boolean(job.result?.run_id && knownRunIds.has(job.result.run_id))}
+            onOpenRun={onOpenRun}
+            onOpenScreening={onOpenScreening}
+            onOpenMissingAbstracts={onOpenMissingAbstracts}
+          />
+        ))}
       </div>
-      {shown.length > 0 && (
-        <div style={{ display: "grid", gap: 8 }}>
-          {shown.map((job) => (
-            <SearchJobCard
-              key={job.id}
-              job={job}
-              config={cfg}
-              runInSnapshot={Boolean(job.result?.run_id && knownRunIds.has(job.result.run_id))}
-              onOpenRun={onOpenRun}
-              onOpenScreening={onOpenScreening}
-              onOpenMissingAbstracts={onOpenMissingAbstracts}
-            />
-          ))}
-        </div>
-      )}
     </div>
   );
 };

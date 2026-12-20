@@ -6,11 +6,12 @@ import { HitRow } from "./HitRow";
 import { defaultSortAsc, groupHits, sortHits, type HitGroupBy, type HitSortField } from "./hitList";
 import { useRunHits } from "./useRunHits";
 
-const CHANNEL_LABELS: Record<string, { label: string; cls: string }> = {
-  database_search: { label: "Database Search", cls: "human" },
-  citation_snowball: { label: "Citation Snowball", cls: "bridge" },
-  counter_hypothesis: { label: "Counter-Hypothesis", cls: "tier1" },
-  hand_import: { label: "Other Methods", cls: "agent" },
+/** Each channel's name, and the colour of the small dot that tells the channels apart. */
+const CHANNEL_LABELS: Record<string, { label: string; color: string }> = {
+  database_search: { label: "Database Search", color: "#059669" },
+  citation_snowball: { label: "Citation Snowball", color: "#a21caf" },
+  counter_hypothesis: { label: "Counter-Hypothesis", color: "#dc2626" },
+  hand_import: { label: "Other Methods", color: "#d97706" },
 };
 
 /** How a run's hits are sorted and grouped. Kept by the page, so it survives switching section. */
@@ -112,22 +113,25 @@ export const RunTable: React.FC<Props> = ({ runs, expandedRunId, onToggleRun, vi
         ));
 
   return (
-    <table className="queue-table">
+    <div className="discover-table-wrap">
+    <table className="queue-table browse-table discover-table run-table">
       <thead>
         <tr>
-          <th>Run ID &amp; Date</th>
+          <th>Run</th>
           <th>Channel</th>
-          <th>Databases / Source</th>
+          <th>Source</th>
           <th>Lens</th>
-          <th>Query &amp; Rationale</th>
-          <th>Breakdown (✓ / ? / ✕ / ∅)</th>
+          <th>Query</th>
+          <th title="Matched in corpus ✓, candidates ?, rejected ✕, no abstract ∅">Breakdown</th>
           <th title="Agent proximity score of this run's hits, 0 to 10 (agent draft)">Proximity of hits</th>
-          <th>Actions</th>
+          <th>
+            <span className="proj-sr">Actions</span>
+          </th>
         </tr>
       </thead>
       <tbody>
         {runs.map((r) => {
-          const meta = CHANNEL_LABELS[r.channel] ?? { label: r.channel, cls: "" };
+          const meta = CHANNEL_LABELS[r.channel] ?? { label: r.channel, color: "var(--ink-faint)" };
           const isOpen = expandedRunId === r.id;
           const hits = runHitsMap?.[r.id] ?? r.hits ?? [];
           const rawTop = hits.filter((h) => h.status === "in_corpus" || h.status === "candidate");
@@ -148,33 +152,24 @@ export const RunTable: React.FC<Props> = ({ runs, expandedRunId, onToggleRun, vi
             <React.Fragment key={r.id}>
               <tr
                 id={`prisma-run-${r.id}`}
+                className={`run-row ${isOpen ? "is-open" : ""}`}
                 onClick={() => onToggleRun(r.id)}
-                style={{
-                  cursor: "pointer",
-                  background: isOpen ? "#f5f5f4" : undefined,
-                }}
                 title="Click to inspect all returned responses and pipeline metadata"
               >
-                <td>
-                  <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                    <span style={{ fontSize: 11, color: "var(--ink-muted)" }}>{isOpen ? "▾" : "▸"}</span>
-                    <strong className="mono" style={{ fontSize: 11.5 }}>
-                      {r.id}
-                    </strong>
+                <td className="run-id-cell">
+                  <div className="run-id mono" title={r.id}>
+                    {r.id}
                   </div>
-                  <div className="mono" style={{ color: "var(--ink-faint)", fontSize: 10, paddingLeft: 14 }}>
-                    {r.date}
-                  </div>
+                  <div className="run-date">{r.date}</div>
                 </td>
-                <td>
-                  <span className={`badge ${meta.cls}`}>{meta.label}</span>
+                <td className="run-channel">
+                  <span className="dot" style={{ background: meta.color }} aria-hidden="true" />
+                  {meta.label}
                 </td>
-                <td style={{ fontSize: 11.5 }}>{sourceLabel(r.source)}</td>
-                <td className="mono" style={{ fontSize: 11 }}>
-                  {r.lens_id ?? "—"}
-                </td>
-                <td>
-                  <div style={{ fontWeight: 600 }}>{r.query}</div>
+                <td className="run-source">{sourceLabel(r.source)}</td>
+                <td className="run-lens">{r.lens_id ?? "–"}</td>
+                <td className="run-query">
+                  <div className="run-query-text">{r.query}</div>
                   {r.filters?.request && (
                     <a
                       href={r.filters.request}
@@ -186,30 +181,27 @@ export const RunTable: React.FC<Props> = ({ runs, expandedRunId, onToggleRun, vi
                       Reproduce this query in OpenAlex ↗
                     </a>
                   )}
-                  {r.notes && <div style={{ color: "var(--ink-faint)", fontSize: 11 }}>{r.notes}</div>}
+                  {r.notes && <div className="run-notes">{r.notes}</div>}
                 </td>
-                <td className="mono" style={{ whiteSpace: "nowrap" }}>
-                  <span style={{ color: "#065f46" }} title="Matched in corpus">
+                <td className="run-breakdown">
+                  <span style={{ color: "#047857" }} title="Matched in corpus">
                     ✓{hc.in_corpus}
                   </span>{" "}
-                  ·{" "}
-                  <span style={{ color: "#3730a3" }} title="Candidates passing pre-screen">
+                  <span style={{ color: "#4f46e5" }} title="Candidates passing pre-screen">
                     ?{hc.candidate}
                   </span>{" "}
-                  ·{" "}
-                  <span style={{ color: "#991b1b" }} title="Rejected by pre-screen, with an abstract in hand">
-                    ✕{hc.rejected}
+                  <span style={{ color: "#b91c1c" }} title="Rejected by pre-screen, with an abstract in hand">
+                    ×{hc.rejected}
                   </span>
                   {hcNoAbstract > 0 && (
                     <>
                       {" "}
-                      ·{" "}
-                      <span style={{ color: "#92400e" }} title="No abstract found: not screened, on the fetch list">
+                      <span style={{ color: "#b45309" }} title="No abstract found: not screened, on the fetch list">
                         ∅{hcNoAbstract}
                       </span>
                     </>
                   )}
-                  <div style={{ fontSize: 10, color: "var(--ink-faint)" }}>({r.records_returned} total)</div>
+                  <span className="run-total"> · {r.records_returned} total</span>
                 </td>
                 <td style={{ whiteSpace: "nowrap" }}>
                   {(() => {
@@ -242,24 +234,27 @@ export const RunTable: React.FC<Props> = ({ runs, expandedRunId, onToggleRun, vi
                     );
                   })()}
                 </td>
-                <td onClick={(e) => e.stopPropagation()}>
-                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                <td className="run-actions" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    className="run-inspect"
+                    aria-expanded={isOpen}
+                    aria-label={`${isOpen ? "Hide" : "Inspect"} run ${r.id}`}
+                    title={isOpen ? "Hide what this run returned" : "Inspect what this run returned"}
+                    onClick={() => onToggleRun(r.id)}
+                  >
+                    {isOpen ? "▾" : "▸"}
+                  </button>
+                  {hc.in_corpus > 0 && (
                     <button
-                      className={`pill ${isOpen ? "active" : ""}`}
-                      onClick={() => onToggleRun(r.id)}
+                      type="button"
+                      className="proj-linkbtn run-graph"
+                      onClick={() => onFilterByRun(r.id)}
+                      title={`Show the ${hc.in_corpus} corpus works from this run on the Ancestry Graph`}
                     >
-                      {isOpen ? "Hide" : "Inspect"}
+                      Graph ({hc.in_corpus}) →
                     </button>
-                    {hc.in_corpus > 0 && (
-                      <button
-                        className="pill"
-                        onClick={() => onFilterByRun(r.id)}
-                        title={`Show the ${hc.in_corpus} corpus works from this run on the Ancestry Graph`}
-                      >
-                        Graph ({hc.in_corpus}) →
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </td>
               </tr>
 
@@ -422,5 +417,6 @@ export const RunTable: React.FC<Props> = ({ runs, expandedRunId, onToggleRun, vi
         })}
       </tbody>
     </table>
+    </div>
   );
 };

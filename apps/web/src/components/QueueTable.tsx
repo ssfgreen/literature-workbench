@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import {
   DISCIPLINE_COLORS,
   formatSearchableRef,
@@ -15,7 +15,7 @@ import { takeQueueViewRequest, type QueueViewMode } from "../utils/queueView";
 import { keywordsOf, type LibraryLinkCounts } from "../utils/libraryLinks";
 import { MissingAbstractList } from "./MissingAbstractList";
 import { RelevanceBar } from "./RelevanceBadge";
-import { FilterLayout, FilterSection, FilterToggle, SearchBox, useFilterSidebar } from "./FilterSidebar";
+import { DiscoverFilter, DiscoverHead, DiscoverSearch, HelpButton, TextTabs } from "./DiscoverParts";
 import { RelevanceAgentHeader, ScoreStrip } from "./AgentScore";
 import { UnifiedFilterSections, useUnifiedCount } from "./UnifiedFilters";
 import { useUnifiedFilters } from "../utils/filterStore";
@@ -51,6 +51,9 @@ interface Props {
   /** Lens id to its display name, for the Lens filter. */
   lensNames?: Map<string, string>;
 }
+
+/** Still to fetch: no converted text, not a book, and no PDF in Zotero yet (Triage's first tab, and its count in the sidebar). */
+export const isToFetch = (n: PaperNode): boolean => !n.markdown_path && n.work_type !== "book" && n.zotero_status !== "in_zotero_pdf";
 
 type TriageSortKey = "priority" | "venue" | "year" | "citations" | "ancestors" | "descendants" | "source" | "P";
 
@@ -169,7 +172,7 @@ export const QueueTable: React.FC<Props> = ({
       viewMode === "missing_abstract"
         ? ([] as PaperNode[])
         : viewMode === "to_get"
-        ? nodes.filter((n) => !n.markdown_path && n.work_type !== "book" && n.zotero_status !== "in_zotero_pdf")
+        ? nodes.filter(isToFetch)
         : viewMode === "in_zotero"
           ? nodes.filter((n) => !n.markdown_path && n.zotero_status === "in_zotero_pdf")
           : nodes,
@@ -212,157 +215,114 @@ export const QueueTable: React.FC<Props> = ({
     </th>
   );
 
-  const sidebar = useFilterSidebar();
+  const [showIntro, setShowIntro] = useState(false);
+  const introId = useId();
   const unified = useUnifiedCount("triage", filters, setFilters);
   const activeFilterCount = viewMode === "missing_abstract" ? 0 : unified.count;
   const clearFilters = unified.clear;
 
+  const intro =
+    viewMode === "missing_abstract"
+      ? "Not screened for relevance. Fetch the PDF into Zotero (Zotero Connector), let Zotero desktop finish syncing, then click Resync Zotero: the import job reads the abstract from the PDF, and the record moves to Screening or is excluded."
+      : viewMode === "in_zotero"
+        ? "These have a PDF in Zotero that is not converted yet. Resync Zotero queues an import job that downloads and converts them (about a minute per PDF). A PDF that Zotero desktop has not finished uploading is skipped until it has."
+        : viewMode === "to_get"
+          ? "Not in Zotero yet, or in Zotero without a PDF. Save the PDF with Zotero Connector, let Zotero desktop sync, then click Resync Zotero."
+          : "Every tracked work, with where it stands between Zotero and the converted full text.";
+  const title = viewMode === "missing_abstract" ? "Missing abstract" : viewMode === "to_get" ? "To fetch" : viewMode === "in_zotero" ? "Awaiting conversion" : "All works";
+  const count = viewMode === "missing_abstract" ? missingAbstracts.length : rows.length;
+
   return (
-    <div className="queue-view">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
-        <div>
-          <h2 style={{ margin: 0, fontFamily: "var(--font-serif)", fontSize: 18 }}>
-            {viewMode === "missing_abstract"
-              ? `Missing Abstract: Fetch to Decide (${missingAbstracts.length.toLocaleString()})`
-              : viewMode === "to_get"
-              ? `Actually To Fetch (${rows.length})`
-              : viewMode === "in_zotero"
-                ? `Awaiting Conversion: PDF in Zotero, Not Converted Yet (${rows.length})`
-                : `All Tracked Works (${rows.length})`}
-          </h2>
-          <div style={{ color: "var(--ink-faint)", fontSize: 12 }}>
-            {viewMode === "missing_abstract"
-              ? "Not screened for relevance. Fetch the PDF into Zotero (Zotero Connector), let Zotero desktop finish syncing, then click Resync Zotero: the import job reads the abstract from the PDF, and the record moves to Screening or is excluded."
-              : viewMode === "in_zotero"
-              ? "These have a PDF in Zotero that is not converted yet. Resync Zotero queues an import job that downloads and converts them (about a minute per PDF). A PDF that Zotero desktop has not finished uploading is skipped until it has."
-              : viewMode === "to_get"
-              ? "Not in Zotero yet, or in Zotero without a PDF. Save the PDF with Zotero Connector, let Zotero desktop sync, then click Resync Zotero."
-              : "Every tracked work, with where it stands between Zotero and the converted full text."}
-          </div>
-          {globalStatus && (
-            <div
-              data-testid="resync-status"
-              role="status"
-              style={{
-                fontSize: 11.5,
-                color: globalStatus.tone === "error" ? "#991b1b" : globalStatus.tone === "ok" ? "#065f46" : "var(--ink-muted)",
-                marginTop: 4,
-                fontWeight: 500,
-                maxWidth: 760,
-              }}
-            >
-              {globalStatus.tone === "ok" ? "✓ " : ""}
-              {globalStatus.text}
-            </div>
-          )}
-          <ZoteroJobPanel job={latestJob} />
-          {needPasscode && (
-            <div
-              style={{
-                marginTop: 8,
-                background: "#fffbeb",
-                border: "1px solid #fcd34d",
-                borderRadius: 6,
-                padding: "7px 10px",
-                fontSize: 11.5,
-                display: "inline-flex",
-                gap: 6,
-                alignItems: "center",
-                flexWrap: "wrap",
-              }}
-            >
-              <strong>Sync passcode:</strong>
-              <input
-                type="password"
-                autoFocus
-                value={passcodeInput}
-                onChange={(e) => setPasscodeInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") submitPasscode();
-                }}
-                placeholder="Enter passcode..."
-                style={{
-                  padding: "3px 7px",
-                  borderRadius: 4,
-                  border: "1px solid var(--border)",
-                  fontSize: 11.5,
-                  width: 160,
-                }}
-              />
-              <button className="pill active" style={{ fontSize: 11 }} onClick={submitPasscode}>
-                Unlock &amp; Sync
-              </button>
-            </div>
-          )}
-        </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button
-            className="pill"
-            style={{ background: "#ecfdf5", borderColor: "#6ee7b7", color: "#065f46", fontWeight: 600 }}
-            onClick={() => handleGlobalResync()}
-            disabled={resyncing}
-            title="Match your Zotero library against the catalogue and the missing abstract list, save the result, and queue an import job for PDFs that are ready"
-          >
-            {resyncing ? "↻ Resyncing..." : "↻ Resync Zotero"}
-          </button>
-        </div>
-      </div>
-
-      <div className="fs-toolbar">
-        <FilterToggle state={sidebar} activeCount={activeFilterCount} />
-        {viewMode !== "missing_abstract" && (
-          <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />
-        )}
-        <div className="pill-group" role="group" aria-label="Which works">
-          <button className={`pill ${viewMode === "to_get" ? "active" : ""}`} onClick={() => setViewMode("to_get")}>
-            To fetch
-          </button>
-          <button className={`pill ${viewMode === "in_zotero" ? "active" : ""}`} onClick={() => setViewMode("in_zotero")}>
-            Awaiting conversion
-          </button>
-          <button className={`pill ${viewMode === "all" ? "active" : ""}`} onClick={() => setViewMode("all")}>
-            All works
-          </button>
-          <button
-            className={`pill ${viewMode === "missing_abstract" ? "active" : ""}`}
-            onClick={() => setViewMode("missing_abstract")}
-            title="Records with no abstract in any source: not screened for relevance until you fetch them"
-          >
-            Missing abstract ({missingAbstracts.length.toLocaleString()})
-          </button>
-        </div>
-      </div>
-
-      <FilterLayout
-        state={sidebar}
-        activeCount={activeFilterCount}
-        onClear={clearFilters}
-        resultLabel={viewMode === "missing_abstract" ? undefined : `Show ${rows.length.toLocaleString()} works`}
-        sidebar={
-          <>
-            {viewMode === "missing_abstract" ? (
-              <FilterSection title="Missing abstract">
-                <p className="fs-note">These records have no abstract yet, so they have no agent score or venue filter. They are listed by relevance.</p>
-              </FilterSection>
-            ) : (
-              <UnifiedFilterSections
-                view="triage"
-                pool={modePool}
-                filters={filters}
-                onChange={setFilters}
-                lensNames={lensNames}
-                readingListIds={readingList?.ids}
-                relevanceWeights={relevanceWeights}
-              />
-            )}
-          </>
-        }
+    <div className="queue-view discover-page">
+      <DiscoverHead
+        title={title}
+        summary={count.toLocaleString()}
+        filtered={activeFilterCount > 0}
+        after={<HelpButton open={showIntro} onToggle={() => setShowIntro((v) => !v)} controls={introId} text={intro} label={`About ${title}`} />}
       >
+        <button
+          type="button"
+          className="discover-action"
+          onClick={() => handleGlobalResync()}
+          disabled={resyncing}
+          aria-busy={resyncing}
+          title="Match your Zotero library against the catalogue and the missing abstract list, save the result, and queue an import job for PDFs that are ready"
+        >
+          <RefreshIcon spinning={resyncing} />
+          {resyncing ? "Resyncing…" : "Resync Zotero"}
+        </button>
+      </DiscoverHead>
+      <p id={introId} className="discover-helptext" hidden={!showIntro}>
+        {intro}
+      </p>
+      {globalStatus && (
+        <div data-testid="resync-status" role="status" className={`discover-line ${globalStatus.tone === "error" ? "is-bad" : globalStatus.tone === "ok" ? "is-good" : ""}`}>
+          {globalStatus.tone === "ok" ? "✓ " : ""}
+          {globalStatus.text}
+        </div>
+      )}
+      <ZoteroJobPanel job={latestJob} quiet />
+      {needPasscode && (
+        <div className="discover-passcode">
+          <strong>Sync passcode:</strong>
+          <input
+            type="password"
+            className="search-input"
+            autoFocus
+            value={passcodeInput}
+            onChange={(e) => setPasscodeInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") submitPasscode();
+            }}
+            placeholder="Enter passcode..."
+            aria-label="Sync passcode"
+          />
+          <button type="button" className="discover-action" onClick={submitPasscode}>
+            Unlock &amp; Sync
+          </button>
+        </div>
+      )}
+
+      <div className="discover-toolbar">
+        {viewMode !== "missing_abstract" && <DiscoverSearch value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />}
+        <TextTabs<QueueViewMode>
+          label="Which works"
+          value={viewMode}
+          onChange={setViewMode}
+          items={[
+            { key: "to_get", label: "To fetch" },
+            { key: "in_zotero", label: "Awaiting conversion" },
+            { key: "all", label: "All works" },
+            {
+              key: "missing_abstract",
+              label: `Missing abstract (${missingAbstracts.length.toLocaleString()})`,
+              title: "Records with no abstract in any source: not screened for relevance until you fetch them",
+            },
+          ]}
+        />
+      </div>
+
+      <DiscoverFilter count={activeFilterCount} onClear={clearFilters}>
+        {viewMode === "missing_abstract" ? (
+          <p className="fs-note">These records have no abstract yet, so they have no agent score or venue filter. They are listed by relevance.</p>
+        ) : (
+          <UnifiedFilterSections
+            view="triage"
+            pool={modePool}
+            filters={filters}
+            onChange={setFilters}
+            lensNames={lensNames}
+            readingListIds={readingList?.ids}
+            relevanceWeights={relevanceWeights}
+          />
+        )}
+      </DiscoverFilter>
       {viewMode === "missing_abstract" && (
         <MissingAbstractList records={missingAbstracts} sortBy={sortBy} onSortChange={setSortBy} job={latestJob} />
       )}
 
-      <table className="queue-table work-table" style={viewMode === "missing_abstract" ? { display: "none" } : undefined}>
+      <div className="discover-table-wrap">
+      <table className="queue-table work-table browse-table discover-table" style={viewMode === "missing_abstract" ? { display: "none" } : undefined}>
         <thead>
           <tr>
             <th style={{ width: 28 }}>#</th>
@@ -402,25 +362,25 @@ export const QueueTable: React.FC<Props> = ({
                     <ScoreStrip score={agentScreenOf(n)} showKindLabel />
                   </div>
                 </td>
-                <td style={{ maxWidth: 380 }}>
-                  <div
-                    style={{ fontWeight: 600, cursor: "pointer", color: "var(--ink)" }}
-                    onClick={() => onSelectPaper(n.id)}
-                  >
+                <td className="discover-work">
+                  <div className="discover-work-title" style={{ cursor: "pointer" }} onClick={() => onSelectPaper(n.id)}>
                     <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
                     <WorkBadges work={n} />
                     {n.title}
                   </div>
-                  {onOpenPage && (
-                    <button type="button" className="pp-open" onClick={(e) => { e.stopPropagation(); onOpenPage(n.id); }} title="Abstract, tags and the broken-down extraction">
-                      Paper page →
-                    </button>
-                  )}
-                  <div style={{ color: "var(--ink-faint)", fontSize: 11 }}>
+                  <div className="discover-work-authors">
                     {n.authors.slice(0, 3).join(", ")}
                     {n.authors.length > 3 ? " et al." : ""}
-                    {" · "}
-                    <span>{formatOwnerReadLabel(n.read_depth, true, viewerConfig)}</span>
+                  </div>
+                  <div className="discover-work-links">
+                    {onOpenPage && (
+                      <button type="button" className="pp-open" onClick={(e) => { e.stopPropagation(); onOpenPage(n.id); }} title="Abstract, tags and the broken-down extraction">
+                        Paper page →
+                      </button>
+                    )}
+                    <span className="discover-work-depth" title="How far you have read it">
+                      {formatOwnerReadLabel(n.read_depth, true, viewerConfig)}
+                    </span>
                   </div>
                   {readingList && (readingList.byId.get(n.id)?.projects.length ?? 0) > 0 && (
                     <div className="project-tags" style={{ marginTop: 4 }}>
@@ -447,7 +407,7 @@ export const QueueTable: React.FC<Props> = ({
                 </td>
                 <td style={{ whiteSpace: "nowrap" }}>
                   <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
-                    <ZoteroStateBadge state={zoteroStateOfPaper(n, latestJob)} />
+                    <ZoteroStateBadge state={zoteroStateOfPaper(n, latestJob)} quiet />
                     <div className="link-row" style={{ flexWrap: "nowrap" }}>
                       <ZoteroOrFindIt work={n} compact />
                       {n.oa_pdf_url && (
@@ -468,7 +428,11 @@ export const QueueTable: React.FC<Props> = ({
                     </div>
                   </div>
                 </td>
-                <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 170 }}>{kws.slice(0, 4).join(" · ") || "–"}</td>
+                <td className="col-kw">
+                  <span className="discover-kw" title={kws.join(" · ") || undefined}>
+                    {kws.slice(0, 4).join(" · ") || "–"}
+                  </span>
+                </td>
                 <td>
                   <div className="link-row" style={{ flexWrap: "nowrap" }}>
                     {readingList && stageOf(n) >= 3 && (
@@ -509,7 +473,7 @@ export const QueueTable: React.FC<Props> = ({
           })}
         </tbody>
       </table>
-      </FilterLayout>
+      </div>
     </div>
   );
 };

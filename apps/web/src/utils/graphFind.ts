@@ -78,6 +78,8 @@ export function findSuggestions(
   index: AuthorIndex | null,
   query: string,
   limits: { authors: number; papers: number } = { authors: 5, papers: 7 },
+  /** Ranks authors with equal name hits, higher first (the author view passes citations here); by default their works shown. */
+  authorRank?: (id: string) => number,
 ): FindSuggestion[] {
   const raw = query.trim().toLowerCase();
   const q = foldText(query);
@@ -93,7 +95,7 @@ export function findSuggestions(
       const hit = authorNameHit([a.name, ...a.variants], q);
       if (hit) authors.push({ kind: "author", id: a.id, name: a.name, works: c, rank: hit });
     }
-    authors.sort((x, y) => y.rank - x.rank || y.works - x.works || x.name.localeCompare(y.name));
+    authors.sort((x, y) => y.rank - x.rank || (authorRank ? authorRank(y.id) - authorRank(x.id) : 0) || y.works - x.works || x.name.localeCompare(y.name));
   }
 
   const papers: { n: PaperNode; rank: number }[] = [];

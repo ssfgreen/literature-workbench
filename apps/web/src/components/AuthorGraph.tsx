@@ -39,6 +39,8 @@ interface Props {
   highlight?: Set<string> | null;
   /** bring this author into view; a new seq repeats the move for the same author */
   centreOn?: { id: string; seq: number } | null;
+  /** drawn at the bottom left beside the count (Browse puts its Key there) */
+  footer?: React.ReactNode;
 }
 
 interface AuthorGraphDebug {
@@ -78,6 +80,7 @@ const AuthorGraphImpl: React.FC<Props> = ({
   onClear,
   highlight = null,
   centreOn = null,
+  footer = null,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLCanvasElement>(null);
@@ -483,6 +486,8 @@ const AuthorGraphImpl: React.FC<Props> = ({
         onClick={onClick}
       />
       {graph.shown.length === 0 && <div className="ag-empty">No authors to show for these works</div>}
+      <div className="graph-foot">
+      {footer}
       <div className="graph-status ag-status">
         <div className="ag-status-row">
           <span>
@@ -497,6 +502,7 @@ const AuthorGraphImpl: React.FC<Props> = ({
         {graph.truncatedWorks > 0 && (
           <span className="ag-trunc">{fmt(graph.truncatedWorks)} candidate works may list only their first 6 authors</span>
         )}
+      </div>
       </div>
       <div className="sr-only" aria-live="polite">
         {announce}

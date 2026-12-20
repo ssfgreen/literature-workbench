@@ -340,26 +340,6 @@ body,
   flex-direction: column;
 }
 
-.canvas-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(6px);
-  font-size: 11.5px;
-  color: var(--ink-muted);
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.legend-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
 
 .legend-item {
   display: inline-flex;
@@ -942,7 +922,6 @@ body,
 }
 
 /* Graph tab controls that only exist for the phone layout. */
-.filters-toggle,
 .sidebar-drawer-head,
 .sidebar-backdrop,
 .hint-touch {
@@ -1149,43 +1128,6 @@ body,
     font-size: 14px;
   }
 
-  .filters-toggle {
-    display: inline-flex;
-    flex: none;
-    font-weight: 600;
-    color: var(--ink);
-    border-color: var(--ink-muted);
-  }
-
-  .canvas-toolbar {
-    padding: 6px 10px;
-    gap: 6px 8px;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-  }
-
-  .canvas-toolbar .legend-row {
-    flex: 1;
-    min-width: 0;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    white-space: nowrap;
-  }
-
-  .canvas-toolbar .legend-row::-webkit-scrollbar {
-    display: none;
-  }
-
-  .canvas-toolbar .legend-row > * {
-    flex: none;
-  }
-
-  .canvas-hint {
-    flex-basis: 100%;
-    font-size: 10.5px;
-    color: var(--ink-faint);
-  }
 
   .inspector {
     position: fixed;
@@ -2313,16 +2255,7 @@ button.pp-chip {
   padding: 3px 10px; cursor: pointer;
 }
 .view-toggle button + button { border-left: 1px solid var(--border); }
-/* On wide screens the toggle sits after the legend, on the hint's row, without making the toolbar taller,
-   so the paper graph keeps its canvas size. On phones it stays next to the Filters button. */
-@media (min-width: 761px) {
-  .canvas-toolbar .view-toggle { order: 3; margin: -3px 0; }
-  .canvas-toolbar .view-toggle button { padding: 1px 9px; font-size: 11px; line-height: 16px; }
-  .canvas-toolbar .canvas-hint { order: 4; margin-right: auto; }
-}
 .view-toggle button.active { background: var(--ink); color: var(--bg); font-weight: 600; }
-.ag-legend { border-left: 1px solid var(--border); padding-left: 10px; gap: 4px; }
-.ag-legend-text { color: var(--ink-faint); font-size: 10.5px; white-space: nowrap; }
 .ag-tip {
   position: fixed; width: 320px; background: #1c1917; color: #faf9f6; padding: 8px 10px; border-radius: 7px;
   font-size: 11.5px; pointer-events: none; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); z-index: 50;
@@ -2337,10 +2270,6 @@ button.pp-chip {
 
 .author-block { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .author-block h3 { margin: 0; }
-.ab-row { display: flex; flex-direction: column; gap: 4px; }
-.ab-label { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); }
-.ab-caption { font-size: 10.5px; color: var(--ink-faint); line-height: 1.35; }
-.ab-reset { border: none; background: none; padding: 0; font: inherit; font-size: 11px; color: var(--accent); cursor: pointer; text-decoration: underline; }
 .ab-stepper { display: inline-flex; align-items: center; gap: 8px; }
 .ab-stepper .pill { min-width: 28px; justify-content: center; }
 .ab-stepper .pill:disabled { opacity: 0.4; cursor: default; }
@@ -2355,17 +2284,6 @@ button.pp-chip {
 .ab-ranked button:hover, .ab-ranked button.active { border-color: var(--border); background: var(--bg); }
 .ab-ranked button.active { border-color: #dc2626; }
 
-.af-wrap { position: relative; }
-.af-list {
-  position: absolute; left: 0; right: 0; top: calc(100% + 3px); z-index: 20; list-style: none; margin: 0; padding: 4px;
-  background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 8px 24px rgba(28, 25, 23, 0.14);
-  max-height: min(540px, 62vh); overflow-y: auto;
-}
-.af-list li { padding: 5px 7px; border-radius: 4px; cursor: pointer; }
-.af-list li.active { background: var(--panel-alt); }
-.af-name { font-size: 12px; color: var(--ink); font-weight: 600; }
-.af-amb { font-weight: 400; color: var(--ink-faint); font-size: 10.5px; }
-.af-meta { font-size: 10.5px; color: var(--ink-muted); }
 .af-out { color: var(--ink-faint); }
 
 .ai-faint { color: var(--ink-faint); font-size: 11px; font-weight: 400; }
@@ -2393,7 +2311,6 @@ button.pp-chip {
 
 @media (max-width: 760px) {
   .view-toggle button { padding: 5px 11px; font-size: 12px; }
-  .ag-legend-text { display: none; }
   .author-block .pill { min-height: 32px; }
   .ab-ranked button { padding: 7px 6px; font-size: 13px; }
   .ai-between { margin: 0 -14px; padding: 11px 14px; }
@@ -2667,23 +2584,7 @@ button.pp-chip {
   .workspace.no-sidebar > .sidebar { display: none; }
 }
 .sidebar.fs-graph { gap: 0; padding-top: 0; }
-.fs-graph-head {
-  display: flex; align-items: center; gap: 8px; padding: 12px 0 8px; border-bottom: 1px solid var(--border);
-  position: sticky; top: 0; background: var(--panel); z-index: 1;
-}
-.fs-graph-head strong { font-size: 12.5px; }
-.sidebar.fs-graph > div:last-child { margin-top: 12px !important; }
-.canvas-toolbar .graph-search { width: 240px; padding: 4px 9px; font-size: 12px; }
-@media (max-width: 760px) {
-  .fs-graph-head strong { display: none; }
-  .fs-graph-head { padding-top: 4px; }
-  .canvas-toolbar .graph-search { flex: 1 1 140px; width: auto; min-width: 0; }
-}
 .fs-side .pill, .sidebar.fs-graph .pill { text-align: left; }
-@media (max-width: 760px) {
-  .fs-graph-head .fs-none, .fs-graph-close { display: none; }
-  .fs-graph-head:has(.fs-none) { display: none; }
-}
 .fs-searchbox { position: relative; display: inline-flex; width: 280px; max-width: 100%; }
 .fs-searchbox .search-input { width: 100% !important; padding-right: 28px; }
 .fs-searchbox-clear {
@@ -2691,12 +2592,9 @@ button.pp-chip {
   background: none; color: var(--ink-faint); font-size: 16px; line-height: 1; cursor: pointer;
 }
 .fs-searchbox-clear:hover { background: var(--panel-alt); color: var(--ink); }
-.canvas-toolbar .fs-searchbox.graph-search { width: 240px; padding: 0; }
-.canvas-toolbar .fs-searchbox.graph-search .search-input { padding: 4px 28px 4px 9px; font-size: 12px; }
 .topbar-dots { display: block; }
 @media (max-width: 760px) {
   .fs-toolbar .fs-searchbox { flex: 1 1 100%; order: 3; width: auto; }
-  .canvas-toolbar .fs-searchbox.graph-search { flex: 1 1 140px; width: auto; min-width: 0; }
 }
 
 /* Paper page actions: screen a candidate, put the work on the reading list with project tags. */
@@ -3015,7 +2913,6 @@ button.pp-chip {
 
 /* Browse (Library and Graph in one view): the table display fills the canvas area. */
 .canvas-area > .library-table-pane { flex: 1; min-height: 0; height: auto; }
-.canvas-toolbar .view-toggle + .view-toggle { margin-left: -4px; }
 .author-table tbody tr.is-selected td { background: #fef2f2; }
 .author-table-name { font-weight: 600; color: inherit; text-align: left; }
 
@@ -3317,16 +3214,6 @@ button.pp-chip {
 
 /* Graph search (GraphFind.tsx): finds rather than filters, with a list of matching authors and works. */
 .fs-searchbox.gf { position: relative; }
-/* The toolbar's blur makes its own layer: lift it so the list opens over the graph. */
-.canvas-toolbar:has(.gf) { position: relative; z-index: 30; }
-.fs-searchbox.gf .search-input { padding-right: 96px !important; }
-.canvas-toolbar .fs-searchbox.graph-search.gf { width: 300px; }
-.gf-count {
-  position: absolute; right: 28px; top: 50%; transform: translateY(-50%);
-  font-size: 10.5px; color: #854d0e; background: rgba(250, 204, 21, 0.28); border-radius: 8px; padding: 1px 6px;
-  pointer-events: none; white-space: nowrap;
-}
-.gf-count.none { color: var(--ink-faint); background: none; }
 .gf-list {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 60; width: max(100%, 380px); max-width: calc(100vw - 20px);
   max-height: 60vh; overflow-y: auto; margin: 0; padding: 4px 0; list-style: none;
@@ -3338,6 +3225,350 @@ button.pp-chip {
 .gf-title { color: var(--ink); line-height: 1.3; }
 .gf-meta { color: var(--ink-faint); font-size: 10.5px; }
 @media (max-width: 760px) {
-  .canvas-toolbar .fs-searchbox.graph-search.gf { width: auto; }
   .gf-list { width: calc(100vw - 20px); }
 }
+
+/* ------------------------------------------------------------------ */
+/* Browse, revised (BrowseParts.tsx): as Read. One header row under the */
+/* top bar, one search and every control in the sidebar, the legend as  */
+/* a Key card on the canvas, and hairline tables.                       */
+/* ------------------------------------------------------------------ */
+@media (min-width: 761px) {
+  .workspace.browse { grid-template-columns: 280px minmax(0, 1fr) 390px; }
+  .workspace.browse.no-inspector { grid-template-columns: 280px minmax(0, 1fr); }
+  .workspace.browse.no-sidebar { grid-template-columns: minmax(0, 1fr) 390px; }
+  .workspace.browse.no-sidebar.no-inspector { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The sidebar: « at the top right, then the view's controls, then the Filter block. */
+.sidebar.browse-side { background: var(--bg); padding: 0 14px 14px; gap: 0; }
+.browse-side-top { display: flex; justify-content: flex-end; padding: 8px 0 2px; margin-right: -4px; }
+.browse-side .author-block { gap: 10px; padding: 0 0 6px; border-bottom: none; }
+.bs-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.bs-head h3 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+.bs-link { border: none; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--ink-muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.bs-link:hover { color: var(--ink); }
+.bs-group { display: flex; flex-direction: column; gap: 5px; }
+.bs-group.bs-inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+.bs-inline .bs-label { white-space: nowrap; }
+.bs-label { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); }
+.bs-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.bs-note { margin: -5px 0 0; font-size: 11.5px; line-height: 1.35; color: var(--ink-faint); }
+.browse-side .pill { background: transparent; color: var(--ink-muted); padding: 2px 9px; font-size: 11.5px; }
+.browse-side .pill:hover:not(:disabled) { color: var(--ink); border-color: var(--ink-faint); }
+.browse-side .pill.active { background: transparent; border-color: var(--ink); box-shadow: inset 0 0 0 0.5px var(--ink); color: var(--ink); font-weight: 600; }
+.browse-side .pill .as-kind { display: none; }
+.browse-side .ab-stepper { gap: 6px; }
+.browse-side .ab-stepper .pill { min-width: 22px; height: 20px; padding: 0 5px; justify-content: center; border-radius: 50%; }
+.ab-step-value { min-width: 14px; text-align: center; font-size: 12.5px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.bs-disclosures { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.bs-disclose { display: inline-flex; align-items: baseline; gap: 5px; border: none; background: none; padding: 2px 0; font: inherit; font-size: 12px; color: var(--ink-muted); cursor: pointer; }
+.bs-disclose span { width: 8px; color: var(--ink-faint); }
+.bs-disclose:hover, .bs-disclose[aria-expanded="true"] { color: var(--ink); }
+.browse-side .ab-details[hidden] { display: none; }
+.browse-side .ab-details p { margin: 0 0 6px; }
+.browse-side .ab-ranked { margin: 0; }
+.browse-side :is(.pill, .bs-link, .bs-disclose, .proj-side-close, .fs-fold-btn, .ab-ranked button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The one search, at the top of the sidebar; its match count sits quietly under it. */
+.browse-find { position: relative; }
+.browse-find .fs-searchbox { display: flex; width: 100%; }
+.browse-find .gf-glass { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--ink-faint); pointer-events: none; }
+.browse-find .search-input { padding: 6px 28px 6px 28px; background: var(--panel); font-size: 12.5px; }
+.browse-find .search-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.gf-count { margin-top: 4px; font-size: 11px; color: #854d0e; }
+.gf-count.none { color: var(--ink-faint); }
+.browse-find .gf-list { left: 0; right: 0; width: auto; max-width: none; max-height: min(60vh, 520px); }
+
+/* The Filter block: Read's, with the shared sections made quiet (labels after which the caret sits). */
+.proj-sidefilter.browse-filter { margin-top: 6px; padding: 0 0 10px; }
+.browse-filter-body[hidden] { display: none; }
+.browse-filter-body { padding-top: 4px; }
+.browse-filter .fs-sec { padding: 7px 0 5px; border-bottom: none; }
+.browse-filter .fs-sec > h3 { margin: 0 0 6px; font-weight: 400; letter-spacing: 0.06em; color: var(--ink-faint); }
+.browse-filter .fs-fold > h3 { margin: 0; }
+.browse-filter .fs-fold.open > h3 { margin-bottom: 6px; }
+.browse-filter .fs-fold-btn { display: inline-flex; width: auto; gap: 5px; }
+.browse-filter .fs-caret { order: 2; width: auto; font-size: 8.5px; }
+.browse-filter .fs-fold-btn .fs-count { order: 3; margin-left: 2px; }
+.browse-filter .fs-crit-label { font-size: 11.5px; }
+.browse-ledger { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); font-size: 11px; color: var(--ink-faint); }
+
+/* The header row: Papers / Authors, the summary, and Graph / Table; then the stages. */
+.browse-top { flex: none; padding: 0 24px; }
+.browse-head { display: flex; align-items: stretch; justify-content: space-between; flex-wrap: wrap; gap: 0 18px; min-height: 52px; border-bottom: 1px solid var(--border); }
+.browse-head-left { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; min-width: 0; }
+.browse-head .proj-viewtabs { align-self: stretch; gap: 16px; }
+.browse-head .proj-viewtab { margin-bottom: -1px; }
+.browse-head-left .proj-viewtabs { min-height: 52px; }
+.browse-summary { font-size: 13px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.browse-summary:empty { display: none; }
+.browse-filtered { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.proj-side-dot-inline { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+.browse-side-open { margin-left: -8px; }
+.browse-stages { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 9px 0 6px; margin-left: -5px; }
+.browse-stage {
+  display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px 1px 5px; border: 1px solid transparent; border-radius: 999px;
+  background: none; font: inherit; font-size: 12px; color: var(--ink-muted); cursor: pointer; white-space: nowrap;
+}
+.browse-stage svg { width: 12px; height: 12px; }
+.browse-stage:hover { color: var(--ink); }
+.browse-stage.is-out { opacity: 0.5; }
+.browse-stage.active { border-color: var(--ink); box-shadow: inset 0 0 0 0.5px var(--ink); color: var(--ink); font-weight: 600; opacity: 1; }
+.browse-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* The graph's foot: the Key card, then the count chip. */
+.graph-foot { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; pointer-events: none; }
+.graph-foot > * { pointer-events: auto; }
+.graph-foot > .graph-status { position: static; max-width: 100%; }
+.graph-key { padding: 6px 10px 7px; border: 1px solid var(--border); border-radius: 6px; background: rgba(255, 255, 255, 0.92); font-size: 11px; color: var(--ink-muted); }
+.graph-key:not(.open) { padding: 3px 9px; }
+.graph-key-toggle { display: inline-flex; align-items: center; gap: 4px; border: none; background: none; padding: 0; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.graph-key-toggle span { font-size: 8.5px; color: var(--ink-faint); }
+.graph-key-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.graph-key-body[hidden] { display: none; }
+.graph-key-body { list-style: none; margin: 5px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.graph-key-body li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.graph-key-body li.sr-only { position: absolute; }
+.graph-key-body .dot { width: 7px; height: 7px; }
+.graph-key-selected { color: #dc2626; font-weight: 600; }
+.graph-key-hint { color: var(--ink-faint); margin-top: 1px; }
+
+/* The tables: one hairline box, a quiet header of small capitals, numbers in the text face. */
+.browse-table-pane.queue-view { padding: 16px 24px 24px; }
+@media (min-width: 761px) {
+  .queue-table.browse-table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); font-size: 12.5px; }
+  .browse-table th { padding: 8px 10px 7px; background: color-mix(in srgb, var(--panel-alt) 55%, var(--panel)); font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; color: var(--ink-muted); }
+  .browse-table thead th:first-child { border-top-left-radius: 4px; }
+  .browse-table thead th:last-child { border-top-right-radius: 4px; }
+  .browse-table td { padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  .browse-table tbody tr:last-child td { border-bottom: none; }
+  .browse-table tbody tr:hover { background: none; }
+  .browse-table tbody tr:hover td { background: color-mix(in srgb, var(--panel-alt) 35%, transparent); }
+  .browse-table.author-table tbody tr.is-selected td { background: #fef2f2; }
+}
+.browse-table .num { text-align: right; font-family: inherit; font-size: inherit; font-variant-numeric: tabular-nums; }
+.browse-table td.faint { text-align: left; color: var(--ink-faint); }
+.browse-table th:focus-visible, .browse-table button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+@media (max-width: 760px) {
+  .browse-top { padding: 0 12px; }
+  .browse-head { min-height: 44px; gap: 0 12px; }
+  .browse-head-left .proj-viewtabs { min-height: 44px; }
+  .browse-head .proj-viewtab { min-height: 36px; }
+  /* One row of tabs (☰, Papers, Authors, then Graph and Table at the right), the summary under it. */
+  .browse-head { align-items: center; }
+  .browse-head-left { display: contents; }
+  .browse-head-right { order: 3; margin-left: auto; }
+  .browse-summary { font-size: 12px; order: 4; flex-basis: 100%; padding-bottom: 6px; }
+  .browse-filtered { order: 5; margin: -4px 0 6px; font-size: 12px; }
+  .browse-side-open { margin-left: -6px; }
+  .browse-stages { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 7px 0 5px; }
+  .browse-stages::-webkit-scrollbar { display: none; }
+  .browse-stage { flex: none; min-height: 30px; }
+  .browse-side-top { display: none; }
+  .browse-side .pill { min-height: 32px; padding: 5px 11px; font-size: 12.5px; }
+  .browse-find .search-input { min-height: 38px; font-size: 16px; }
+  .graph-key { font-size: 10.5px; }
+  .browse-table-pane.queue-view { padding: 12px; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Discover, revised (DiscoverParts.tsx): as Read and Browse. The       */
+/* sidebar (Candidates, Searches, then the page's Filter block) closes  */
+/* with « and reopens with ☰ in the page's one header row; help sits    */
+/* behind a "?" or a link; tables are hairline.                         */
+/* ------------------------------------------------------------------ */
+.discover-layout { position: relative; }
+.sidebar.discover-side { width: 280px; flex: none; border-right: 1px solid var(--border); }
+.sidebar.discover-side[hidden] { display: none; }
+.discover-nav { display: flex; flex-direction: column; gap: 1px; }
+.discover-nav h3 { margin: 6px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+.discover-nav h3.discover-nav-group { margin-top: 16px; }
+.discover-nav .prisma-nav-btn {
+  width: calc(100% + 28px); margin: 0 -14px; padding: 4px 14px 4px 12px; border: none; border-left: 2px solid transparent; border-radius: 0;
+  font-size: 13px; color: var(--ink); align-items: center;
+}
+.discover-nav .prisma-nav-btn:hover { background: color-mix(in srgb, var(--panel-alt) 60%, transparent); }
+.discover-nav .prisma-nav-btn.active { background: var(--panel-alt); border-left-color: var(--ink); font-weight: 600; }
+.discover-nav .prisma-nav-btn .mono { font-family: inherit; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.discover-nav .prisma-nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.discover-nav .new-search-btn {
+  display: inline-flex; align-self: flex-start; width: auto; gap: 6px; margin: 2px 0 6px; padding: 3px 10px; border: 1px solid var(--border);
+  border-radius: 5px; background: var(--panel); color: var(--ink); font-size: 12px; font-weight: 400;
+}
+.discover-nav .new-search-btn:hover { opacity: 1; border-color: var(--ink-faint); }
+.discover-nav .new-search-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.discover-nav .new-search-btn .mono { margin-left: 2px; background: var(--ink); color: var(--panel); font-size: 10.5px; }
+.discover-filter-slot { margin-top: 14px; }
+.discover-filter-slot:empty { display: none; }
+.discover-filter-slot .proj-sidefilter.browse-filter { margin-top: 0; }
+
+/* The page. */
+.queue-view.discover-page { padding: 16px 24px 28px; }
+.discover-head {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 18px;
+  min-height: 36px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border);
+}
+.discover-head-left { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; min-width: 0; }
+.discover-head-right { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; }
+.discover-title { margin: 0; font-family: var(--font-serif); font-size: 19px; font-weight: 600; line-height: 1.2; }
+.discover-side-open { margin-left: -8px; }
+.discover-tally { color: var(--ink-muted); white-space: nowrap; }
+.discover-tally strong { color: var(--ink); }
+.discover-save { white-space: nowrap; color: var(--ink-muted); }
+.discover-save.is-good, .discover-line.is-good { color: #047857; }
+.discover-save.is-warn { color: var(--amber); }
+.discover-save.is-bad, .discover-line.is-bad { color: #b91c1c; }
+.discover-head-right .bs-link { font-size: 12.5px; white-space: nowrap; }
+.discover-head .bs-link:disabled, .discover-line .bs-link:disabled { color: var(--ink-faint); text-decoration: none; cursor: default; }
+.discover-action {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--ink); border-radius: 6px;
+  background: var(--panel); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.discover-action:hover:not(:disabled) { background: var(--panel-alt); }
+.discover-action:disabled { opacity: 0.45; cursor: default; }
+.discover-action[aria-busy="true"] { cursor: wait; }
+.discover-audit-links { display: inline-flex; align-items: baseline; gap: 6px; color: var(--ink-faint); }
+.discover-help {
+  display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 1px solid var(--border);
+  border-radius: 50%; background: none; color: var(--ink-faint); font: inherit; font-size: 11px; font-weight: 600; line-height: 1; cursor: pointer;
+}
+.discover-help:hover, .discover-help[aria-expanded="true"] { color: var(--ink); border-color: var(--ink-faint); }
+.discover-page :is(.discover-action, .discover-help, .discover-switch, .discover-decide, .bs-link, .proj-linkbtn, .run-inspect):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.discover-rule, .discover-note { margin: 0 0 10px; font-size: 12.5px; color: var(--ink-faint); }
+.discover-rule .proj-linkbtn { font-size: 12.5px; margin-left: 4px; }
+.discover-helptext { max-width: 780px; margin: -4px 0 12px; font-size: 12.5px; line-height: 1.5; color: var(--ink-muted); }
+.discover-helptext[hidden] { display: none; }
+.discover-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 10px; font-size: 12.5px; color: var(--ink-muted); }
+.discover-passcode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 12.5px; }
+.discover-passcode .search-input { width: 180px; }
+.discover-audit { max-width: 1240px; }
+
+/* The finished Zotero import, as one quiet line (a running or failed one keeps its box). */
+.discover-jobline { margin: 0 0 10px; font-size: 12.5px; color: var(--ink-muted); }
+.discover-jobline.is-good .discover-jobline-row > span:first-child { color: #047857; }
+.discover-jobline.is-warn .discover-jobline-row > span:first-child { color: var(--amber); }
+.discover-jobline-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.discover-jobline-run { color: var(--accent); text-decoration: none; white-space: nowrap; }
+.discover-jobline-run:hover { text-decoration: underline; }
+.discover-jobline .discover-helptext { margin: 6px 0 0; }
+.discover-joblist { margin: 6px 0 0; padding-left: 18px; }
+.queue-view.discover-page [data-testid="zotero-job-panel"][data-job-status]:not(.discover-jobline) { margin: 0 0 10px !important; }
+
+/* The second row: search, text tabs, the switch. */
+.discover-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin: 0 0 12px; }
+.discover-find { position: relative; display: inline-flex; width: 300px; max-width: 100%; }
+.discover-find .fs-searchbox { width: 100%; }
+.discover-find .gf-glass { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--ink-faint); pointer-events: none; z-index: 1; }
+.discover-find .search-input { padding: 6px 28px; background: var(--panel); font-size: 12.5px; }
+.discover-find .search-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.discover-tabs { gap: 16px; }
+.discover-tabs .proj-viewtab { min-height: 30px; white-space: nowrap; }
+.discover-switch { display: inline-flex; align-items: center; gap: 7px; padding: 2px 0; border: none; background: none; font: inherit; font-size: 13px; color: var(--ink-muted); cursor: pointer; white-space: nowrap; }
+.discover-switch.on { color: var(--ink); }
+.discover-switch-track { position: relative; width: 26px; height: 14px; border-radius: 7px; background: #d6d3d1; transition: background 0.15s; }
+.discover-switch-knob { position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+.discover-switch.on .discover-switch-track { background: var(--ink); }
+.discover-switch.on .discover-switch-knob { left: 14px; }
+
+/* The tables. */
+.discover-work-title { font-weight: 600; line-height: 1.35; }
+.discover-work-authors { margin-top: 3px; font-size: 11.5px; color: var(--ink-muted); }
+.discover-work-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; font-size: 11.5px; }
+.discover-zotero { color: #047857; }
+.discover-tag { padding: 0 4px; border: 1px solid var(--border); border-radius: 3px; font-family: var(--font-mono); font-size: 10px; line-height: 15px; color: var(--ink-muted); }
+.discover-work-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-top: 3px; font-size: 11.5px; }
+.discover-work-links .pp-open { padding: 0; font-size: 11.5px; }
+.discover-work-depth { color: var(--ink-faint); }
+.discover-kw { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11.5px; line-height: 1.45; color: var(--ink-muted); }
+.zstate-quiet { font-size: 11.5px; white-space: nowrap; cursor: help; }
+.discover-decide-row { display: flex; flex-wrap: nowrap; gap: 6px; }
+.discover-decide {
+  padding: 3px 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--ink);
+  font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
+}
+.discover-decide:hover { border-color: var(--ink-faint); }
+.discover-decide.is-include.on { background: #047857; border-color: #047857; color: #fff; }
+.discover-decide.is-exclude.on { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+@media (min-width: 761px) {
+  .discover-table .discover-work { min-width: 220px; max-width: 340px; }
+  .discover-table td.col-kw { max-width: 170px; min-width: 120px; }
+  .discover-table td:last-child { white-space: nowrap; }
+  .discover-table .ext-link { background: transparent; padding: 3px 6px; font-size: 11px; }
+  .discover-table .ext-link.icon-only { min-width: 24px; min-height: 22px; padding: 3px 5px; }
+}
+/* The search log. */
+.discover-jobs { margin: 0 0 16px; }
+.discover-jobs-title { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+.run-table tr.run-row { cursor: pointer; }
+.run-table tr.run-row.is-open > td { background: var(--panel-alt); }
+.run-id { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ink); }
+.run-date { margin-top: 2px; font-size: 11.5px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.run-channel { color: var(--ink-muted); min-width: 96px; }
+.run-channel .dot { width: 6px; height: 6px; margin: 0 6px 1px 0; vertical-align: middle; }
+.run-source { color: var(--ink-muted); min-width: 120px; max-width: 180px; }
+.run-lens { color: var(--ink-muted); max-width: 90px; overflow-wrap: anywhere; }
+.run-query { min-width: 220px; overflow-wrap: anywhere; }
+.run-query-text { font-weight: 600; line-height: 1.4; }
+.run-notes { margin-top: 3px; font-size: 11.5px; color: var(--ink-faint); }
+.run-breakdown { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
+.run-total { color: var(--ink-faint); }
+.run-actions { white-space: nowrap; }
+.run-inspect {
+  width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: none;
+  color: var(--ink-faint); font-size: 11px; cursor: pointer; vertical-align: middle;
+}
+.run-inspect:hover, .run-inspect[aria-expanded="true"] { border-color: var(--border); color: var(--ink); }
+.run-graph { margin-left: 4px; font-size: 12.5px; white-space: nowrap; }
+
+/* The "..." menu's Search audit group. */
+.topbar-audit { display: flex; flex-direction: column; gap: 2px; padding-bottom: 4px; margin-bottom: 2px; border-bottom: 1px solid var(--border); }
+.topbar-overflow-label { margin: 0; padding: 6px 10px 2px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); }
+.topbar-audit-item { display: flex; justify-content: space-between; align-items: baseline; gap: 28px; }
+.topbar-audit-count { color: var(--ink-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.topbar-audit-item.active { font-weight: 600; }
+.nav-actions .topbar-audit { border-bottom: none; }
+.nav-actions .topbar-overflow-label { padding: 6px 12px 2px; }
+
+@media (max-width: 1180px) and (min-width: 761px) {
+  .discover-head-right { gap: 6px 12px; }
+  .discover-find { width: 240px; }
+}
+@media (max-width: 760px) {
+  /* A drawer over the page, opened with ☰ in the header. */
+  .sidebar.discover-side {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 81; width: min(340px, 88vw); border-right: none;
+    box-shadow: 10px 0 32px rgba(28, 25, 23, 0.2); flex-direction: column; overflow-y: auto; padding-top: 0;
+  }
+  .discover-backdrop { z-index: 80; }
+  .discover-nav .prisma-nav-btn { width: calc(100% + 28px); white-space: normal; min-height: 38px; font-size: 14px; }
+  .discover-nav .new-search-btn { min-height: 34px; font-size: 13px; margin-bottom: 8px; }
+  .queue-view.discover-page { padding: 10px 12px 20px; }
+  .discover-head { gap: 6px 12px; padding-bottom: 8px; }
+  .discover-title { font-size: 17px; }
+  .discover-head-right { width: 100%; gap: 6px 14px; }
+  .discover-find { width: 100%; order: 1; }
+  .discover-find .search-input { min-height: 38px; font-size: 16px; }
+  .discover-tabs { order: 2; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .discover-tabs::-webkit-scrollbar { display: none; }
+  .discover-switch { order: 3; }
+  .discover-toolbar { gap: 6px 16px; }
+  .discover-decide { min-height: 34px; padding: 5px 12px; font-size: 13px; }
+  .run-id { max-width: 140px; }
+}
+@media (min-width: 761px) {
+  /* Years, dates and counts in the text face, as Browse's tables. */
+  .discover-table td.mono { font-family: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .discover-table .discover-work { min-width: 240px; }
+  .queue-table.discover-table th, .queue-table.discover-table td { padding-left: 8px; padding-right: 8px; }
+}
+@media (max-width: 760px) {
+  /* The summary stays beside the title (Browse's header puts it on its own line). */
+  .discover-head .discover-summary { order: 0; flex-basis: auto; padding-bottom: 0; font-size: 12.5px; }
+}
+/* A table wider than the page (a narrow window with the sidebar open) scrolls sideways on its own. */
+.discover-table-wrap { overflow-x: auto; }
+@media (max-width: 760px) { .discover-table-wrap { overflow-x: visible; } }

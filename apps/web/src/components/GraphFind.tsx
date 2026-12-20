@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import type { FindSuggestion } from "../utils/graphFind";
+import type { AuthorSuggestion, FindSuggestion } from "../utils/graphFind";
 
 interface Props {
   value: string;
@@ -9,7 +9,12 @@ interface Props {
   /** how many works or authors the search lights up on the graph; null for no search */
   matchCount: number | null;
   matchNoun: string;
+  /** the words after the count, e.g. "lit up" on the graph */
+  matchVerb?: string;
   onPick: (s: FindSuggestion) => void;
+  /** the second line under an author suggestion; by default how many works they have here */
+  authorMeta?: (s: AuthorSuggestion) => React.ReactNode;
+  label?: string;
   className?: string;
 }
 
@@ -17,13 +22,14 @@ const clip = (t: string, n = 80) => (t.length > n ? `${t.slice(0, n - 1).trimEnd
 const authorLine = (authors: string[]) => (authors.length > 2 ? `${authors[0]} et al.` : authors.join(", "));
 
 /**
- * The graph's search box. Typing lights up the matching works or authors on the graph; the list under it
- * names the best matching authors and works, and picking one selects it and brings it into view.
+ * Browse's one search box, at the top of the sidebar. On the graph, typing lights up the matching works or
+ * authors; on a table it filters the rows. The list under it names the best matching authors and works, and
+ * picking one selects it (and on the graph brings it into view). With no suggestions it is a plain search box.
  */
-export const GraphFind: React.FC<Props> = ({ value, onChange, placeholder, suggestions, matchCount, matchNoun, onPick, className = "" }) => {
+export const GraphFind: React.FC<Props> = ({ value, onChange, placeholder, suggestions, matchCount, matchNoun, matchVerb = "", onPick, authorMeta, label = "Find on the graph", className = "" }) => {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const wrapRef = useRef<HTMLSpanElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const listId = useId();
 
   useEffect(() => setActive(-1), [value]);
@@ -44,11 +50,16 @@ export const GraphFind: React.FC<Props> = ({ value, onChange, placeholder, sugge
   const firstPaper = suggestions.findIndex((s) => s.kind === "paper");
 
   return (
-    <span ref={wrapRef} className={`fs-searchbox gf ${className}`}>
+    <div ref={wrapRef} className={`gf-wrap ${className}`}>
+    <span className="fs-searchbox gf">
+      <svg className="gf-glass" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M10.4 10.4L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
       <input
         className="search-input"
         placeholder={placeholder}
-        aria-label="Find on the graph"
+        aria-label={label}
         role="combobox"
         aria-expanded={show && suggestions.length > 0}
         aria-controls={listId}
@@ -82,11 +93,6 @@ export const GraphFind: React.FC<Props> = ({ value, onChange, placeholder, sugge
           }
         }}
       />
-      {matchCount !== null && (
-        <span className={`gf-count ${matchCount === 0 ? "none" : ""}`} aria-live="polite">
-          {matchCount === 0 ? "No matches" : `${matchCount.toLocaleString("en-GB")} ${matchNoun}${matchCount === 1 ? "" : "s"}`}
-        </span>
-      )}
       {value && (
         <button type="button" className="fs-searchbox-clear" onClick={() => onChange("")} aria-label="Clear the search" title="Clear the search">
           ×
@@ -111,7 +117,7 @@ export const GraphFind: React.FC<Props> = ({ value, onChange, placeholder, sugge
                   <>
                     <span className="gf-title">{s.name}</span>
                     <span className="gf-meta">
-                      {s.works.toLocaleString("en-GB")} {s.works === 1 ? "work" : "works"}
+                      {authorMeta ? authorMeta(s) : `${s.works.toLocaleString("en-GB")} ${s.works === 1 ? "work" : "works"}`}
                     </span>
                   </>
                 ) : (
@@ -128,5 +134,11 @@ export const GraphFind: React.FC<Props> = ({ value, onChange, placeholder, sugge
         </ul>
       )}
     </span>
+      {matchCount !== null && (
+        <div className={`gf-count ${matchCount === 0 ? "none" : ""}`} aria-live="polite">
+          {matchCount === 0 ? "No matches" : `${matchCount.toLocaleString("en-GB")} ${matchNoun}${matchCount === 1 ? "" : "s"}${matchVerb ? ` ${matchVerb}` : ""}`}
+        </div>
+      )}
+    </div>
   );
 };

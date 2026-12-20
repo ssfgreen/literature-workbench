@@ -120,7 +120,7 @@ export const MissingAbstractList: React.FC<Props> = ({ records, sortBy, onSortCh
         </label>
       </div>
 
-      <table className="queue-table work-table">
+      <table className="queue-table work-table browse-table discover-table">
         <thead>
           <tr>
             <th style={{ width: 28 }}>#</th>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import {
   DISCIPLINE_COLORS,
   RELEVANCE_PART_LABELS,
@@ -11,7 +11,8 @@ import {
   type ScreeningChoice,
 } from "../types";
 import type { ScreeningSync } from "../App";
-import { FilterLayout, FilterSection, FilterToggle, SearchBox, useFilterSidebar } from "./FilterSidebar";
+import { FilterSection } from "./FilterSidebar";
+import { DiscoverFilter, DiscoverHead, DiscoverSearch, SmallSwitch, TextTabs } from "./DiscoverParts";
 import { ColumnLabel, hasColumnIcon } from "./ColumnLabel";
 import { ZoteroOrFindIt, sourceRank } from "./FindItLinks";
 import { RELEVANCE_PART_COLORS, RELEVANCE_PART_ORDER, RelevanceBar, RelevanceLegend } from "./RelevanceBadge";
@@ -86,6 +87,9 @@ function saveSort(sort: AnySortKey) {
     /* private mode */
   }
 }
+
+/** "Agent proximity 4+ ..." as it reads mid-sentence; an acronym ("PRISMA ...") is left as it is. */
+const lowerFirst = (s: string) => (s.length > 1 && /[A-Z]/.test(s[0]) && /[a-z]/.test(s[1]) ? s[0].toLowerCase() + s.slice(1) : s);
 
 /** Rows built from screening log records, which have no discipline, lens, keywords or relevance of their own. */
 const logRows = new WeakSet<PaperNode>();
@@ -266,108 +270,111 @@ export const ScreeningTable: React.FC<Props> = ({
     </th>
   );
 
-  const sidebar = useFilterSidebar();
   const unified = useUnifiedCount("screening", filters, setFilters);
   const activeFilterCount = unified.count + (linkedOnly ? 1 : 0);
   const clearFilters = () => {
     unified.clear();
     setLinkedOnly(false);
   };
+  const [showHow, setShowHow] = useState(false);
+  const howId = useId();
+
+  const useShow = mode === "admitted" || scope === "held";
+  const rowsLabel = !useShow ? "hidden" : show === "pending" ? "undecided" : show === "decided" ? "decided" : mode === "admitted" ? "admitted" : "held back";
+  const summary = `${rows.length.toLocaleString()} ${rowsLabel} · ${Math.min(limit, rows.length).toLocaleString()} shown`;
+  const ruleLine = admissionRule
+    ? `Admitted by rule: ${lowerFirst(admissionRule.label)}.`
+    : "Passed the automatic title and abstract pre-screen.";
+  const saveState =
+    sync.mode === "store"
+      ? sync.status === "saved"
+        ? { text: "✓ Saved", tone: "is-good", title: sync.message ?? "Every decision is saved to the database" }
+        : sync.status === "saving"
+          ? { text: "Saving…", tone: "", title: sync.message }
+          : sync.status === "unsaved"
+            ? { text: `${sync.unsaved} unsaved…`, tone: "is-warn", title: sync.message }
+            : sync.status === "passcode"
+              ? { text: `${sync.unsaved} unsaved: passcode needed`, tone: "is-bad", title: sync.message }
+              : { text: `${sync.unsaved} unsaved: save failed`, tone: "is-bad", title: sync.message }
+      : sync.mode === "browser"
+        ? { text: "Kept in this browser only", tone: "", title: sync.message }
+        : sync.mode === "error"
+          ? { text: `Database unreachable${sync.unsaved ? `, ${sync.unsaved} kept here` : ""}`, tone: "is-bad", title: sync.message }
+          : null;
 
   return (
-    <div className="queue-view">
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
-        <div style={{ maxWidth: 760 }}>
-          <h2 style={{ margin: "0 0 4px", fontFamily: "var(--font-serif)" }}>Screening: Filtered → Included</h2>
-          <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
-            {admissionRule ? (
-              <>
-                {admitted.length.toLocaleString()} works were admitted to screening by the rule ({admissionRule.label}) and wait for your decision.
-              </>
-            ) : (
-              <>{admitted.length.toLocaleString()} works passed the automatic title/abstract pre-screen and wait for your decision.</>
-            )}{" "}
-            They are sorted by the agent's proximity score (an agent draft, 0 to 10), then by a relevance score built from how each one connects to the works you
-            have already included.{" "}
-            {sync.mode === "error" ? (
-              <strong role="alert" style={{ color: "#b91c1c" }}>
-                {sync.message ?? "The database could not be reached."} Decisions you make now are kept in this browser and sent once the database is reachable again (retry or reload).
-              </strong>
-            ) : sync.mode === "browser" ? (
-              <>
-                The database is not available on this deployment, so decisions are kept in this browser: export them and run{" "}
-                <span className="mono">lit candidates apply &lt;file&gt;</span>.
-              </>
-            ) : (
-              <>Each decision is saved to the database as you make it. “Apply to catalogue” then moves the included ones into the catalogue.</>
-            )}
-          </div>
-        </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <span style={{ fontSize: 12, color: "var(--ink-muted)" }}>
-            <strong style={{ color: "#047857" }}>{includeCount}</strong> include ·{" "}
-            <strong style={{ color: "#b91c1c" }}>{decidedCount - includeCount}</strong> exclude
+    <div className="queue-view discover-page">
+      <DiscoverHead title="Screening" summary={summary} filtered={activeFilterCount > 0}>
+        <span className="discover-tally">
+          <strong>{includeCount}</strong> include · <strong>{decidedCount - includeCount}</strong> exclude
+        </span>
+        {saveState && (
+          <span className={`discover-save ${saveState.tone}`} title={saveState.title} role="status">
+            {saveState.text}
           </span>
-          {sync.mode === "store" && (
-            <span
-              className="badge"
-              style={{
-                fontSize: 11,
-                background: sync.status === "saved" ? "#ecfdf5" : sync.status === "saving" || sync.status === "unsaved" ? "#fffbeb" : "#fef2f2",
-                color: sync.status === "saved" ? "#047857" : sync.status === "saving" || sync.status === "unsaved" ? "#92400e" : "#b91c1c",
-              }}
-              title={sync.message}
-            >
-              {sync.status === "saved"
-                ? "✓ Saved to the database"
-                : sync.status === "saving"
-                  ? "Saving…"
-                  : sync.status === "unsaved"
-                    ? `${sync.unsaved} unsaved…`
-                    : sync.status === "passcode"
-                      ? `${sync.unsaved} unsaved: passcode needed`
-                      : `${sync.unsaved} unsaved: save failed`}
-            </span>
-          )}
-          {sync.mode === "browser" && (
-            <span className="badge" style={{ fontSize: 11 }} title={sync.message}>
-              Kept in this browser only
-            </span>
-          )}
-          {sync.mode === "error" && (
-            <button className="pill" onClick={onRetryLoad}>
-              Retry
-            </button>
-          )}
-          {sync.mode === "error" && (
-            <span className="badge" style={{ fontSize: 11, background: "#fef2f2", color: "#b91c1c" }} title={sync.message}>
-              Database unreachable{sync.unsaved ? `, ${sync.unsaved} kept here` : ""}
-            </span>
-          )}
-          {sync.mode === "store" && sync.status === "error" && (
-            <button className="pill" onClick={onRetrySave}>
-              Retry save
-            </button>
-          )}
-          {sync.mode === "store" && (
-            <button
-              className="tab-btn"
-              disabled={decidedCount === 0 || sync.status === "saving"}
-              onClick={onApply}
-              title="Move saved decisions into the catalogue and republish the viewer (takes a few minutes)"
-            >
-              Apply to catalogue ({decidedCount})
-            </button>
-          )}
-          <button className="tab-btn" disabled={decidedCount === 0} onClick={onExport} title="Download your decisions as JSON for `lit candidates apply`">
-            Export ({decidedCount})
+        )}
+        {sync.mode === "error" && (
+          <button type="button" className="bs-link" onClick={onRetryLoad}>
+            Retry
           </button>
-        </div>
+        )}
+        {sync.mode === "store" && sync.status === "error" && (
+          <button type="button" className="bs-link" onClick={onRetrySave}>
+            Retry save
+          </button>
+        )}
+        {sync.mode === "store" && (
+          <button
+            type="button"
+            className="discover-action"
+            disabled={decidedCount === 0 || sync.status === "saving"}
+            onClick={onApply}
+            title="Move saved decisions into the catalogue and republish the viewer (takes a few minutes)"
+          >
+            Apply to catalogue ({decidedCount})
+          </button>
+        )}
+        <button type="button" className="bs-link" disabled={decidedCount === 0} onClick={onExport} title="Download your decisions as JSON for `lit candidates apply`">
+          Export ({decidedCount})
+        </button>
+      </DiscoverHead>
+
+      <p className="discover-rule">
+        {ruleLine}{" "}
+        <button type="button" className="proj-linkbtn" aria-expanded={showHow} aria-controls={howId} onClick={() => setShowHow((v) => !v)}>
+          {showHow ? "Hide how this works" : "How this works"}
+        </button>
+      </p>
+      {sync.mode === "error" && (
+        <p role="alert" className="discover-line is-bad">
+          {sync.message ?? "The database could not be reached."} Decisions you make now are kept in this browser and sent once the database is reachable again (retry or reload).
+        </p>
+      )}
+      <div id={howId} className="discover-helptext" hidden={!showHow}>
+        {admissionRule ? (
+          <>
+            {admitted.length.toLocaleString()} works were admitted to screening by the rule ({admissionRule.label}) and wait for your decision.
+          </>
+        ) : (
+          <>{admitted.length.toLocaleString()} works passed the automatic title/abstract pre-screen and wait for your decision.</>
+        )}{" "}
+        They are sorted by the agent's proximity score (an agent draft, 0 to 10), then by a relevance score built from how each one connects to the works you have
+        already included.{" "}
+        {sync.mode === "error" ? (
+          <>Decisions you make now are kept in this browser until the database is reachable again.</>
+        ) : sync.mode === "browser" ? (
+          <>
+            The database is not available on this deployment, so decisions are kept in this browser: export them and run{" "}
+            <span className="mono">lit candidates apply &lt;file&gt;</span>.
+          </>
+        ) : (
+          <>Each decision is saved to the database as you make it. “Apply to catalogue” then moves the included ones into the catalogue.</>
+        )}
       </div>
 
       {sync.status === "passcode" && (
         <form
-          style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "center", fontSize: 12 }}
+          className="discover-passcode"
           onSubmit={(e) => {
             e.preventDefault();
             if (passcode.trim()) onSubmitPasscode(passcode.trim());
@@ -376,19 +383,19 @@ export const ScreeningTable: React.FC<Props> = ({
           <span style={{ color: "#b91c1c" }}>Enter the sync passcode to save your decisions to the database:</span>
           <input
             className="search-input"
-            style={{ width: 180 }}
             type="password"
             value={passcode}
             onChange={(e) => setPasscode(e.target.value)}
             placeholder="Passcode"
+            aria-label="Sync passcode"
           />
-          <button className="tab-btn" type="submit">
+          <button className="discover-action" type="submit">
             Save
           </button>
         </form>
       )}
       {sync.applyMessage && (
-        <div style={{ marginTop: 10, fontSize: 12, color: sync.applyUrl ? "#047857" : "#b91c1c" }}>
+        <div className={`discover-line ${sync.applyUrl ? "is-good" : "is-bad"}`}>
           {sync.applyMessage}{" "}
           {sync.applyUrl && (
             <a href={sync.applyUrl} target="_blank" rel="noreferrer">
@@ -398,56 +405,43 @@ export const ScreeningTable: React.FC<Props> = ({
         </div>
       )}
 
-      <div className="fs-toolbar">
-        <FilterToggle state={sidebar} activeCount={activeFilterCount} />
-        <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />
-        {(mode === "admitted" || scope === "held") && (
-          <div className="pill-group" role="group" aria-label="Decision">
-            {(["pending", "decided", "all"] as const).map((k) => (
-              <button key={k} className={`pill ${show === k ? "active" : ""}`} aria-pressed={show === k} onClick={() => setShow(k)}>
-                {k === "pending" ? "Undecided" : k === "decided" ? "Decided" : "All"}
-              </button>
-            ))}
-          </div>
+      <div className="discover-toolbar">
+        <DiscoverSearch value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />
+        {useShow && (
+          <TextTabs
+            label="Decision"
+            value={show}
+            onChange={setShow}
+            items={[
+              { key: "pending", label: "Undecided" },
+              { key: "decided", label: "Decided" },
+              { key: "all", label: "All" },
+            ]}
+          />
         )}
-        <button
-          className={`pill ${zoteroFirst ? "active" : ""}`}
-          aria-pressed={zoteroFirst}
-          onClick={() => setZoteroFirst(!zoteroFirst)}
-          title="List the papers you saved to Zotero first, most recently added first"
-        >
-          Zotero first
-        </button>
-        <span className="mono fs-shown">
-          {Math.min(limit, rows.length)} of {rows.length.toLocaleString()} shown
-        </span>
+        <SmallSwitch on={zoteroFirst} onChange={setZoteroFirst} label="Zotero first" title="List the papers you saved to Zotero first, most recently added first" />
       </div>
 
-      <FilterLayout
-        state={sidebar}
-        activeCount={activeFilterCount}
-        onClear={clearFilters}
-        resultLabel={`Show ${rows.length.toLocaleString()} works`}
-        sidebar={
-          <UnifiedFilterSections
-            view="screening"
-            pool={pool}
-            filters={filters}
-            onChange={setFilters}
-            lensNames={lensNames}
-            readingListIds={readingListIds}
-            relevanceWeights={weights}
-            after={
-              <FilterSection id="links" title="Citation links" defaultOpen={false} count={linkedOnly ? 1 : 0}>
-                <label className="fs-check" title="Only works with at least one citation link to or from an included work">
-                  <input type="checkbox" checked={linkedOnly} onChange={(e) => setLinkedOnly(e.target.checked)} />
-                  Linked to included works
-                </label>
-              </FilterSection>
-            }
-          />
-        }
-      >
+      <DiscoverFilter count={activeFilterCount} onClear={clearFilters}>
+        <UnifiedFilterSections
+          view="screening"
+          pool={pool}
+          filters={filters}
+          onChange={setFilters}
+          lensNames={lensNames}
+          readingListIds={readingListIds}
+          relevanceWeights={weights}
+          after={
+            <FilterSection id="links" title="Citation links" defaultOpen={false} count={linkedOnly ? 1 : 0}>
+              <label className="fs-check" title="Only works with at least one citation link to or from an included work">
+                <input type="checkbox" checked={linkedOnly} onChange={(e) => setLinkedOnly(e.target.checked)} />
+                Linked to included works
+              </label>
+            </FilterSection>
+          }
+        />
+      </DiscoverFilter>
+
       {mode === "excluded" && (
         <div className="as-exbanner">
           <strong>Showing hidden papers</strong>
@@ -478,7 +472,8 @@ export const ScreeningTable: React.FC<Props> = ({
         </div>
       )}
 
-      <table className="queue-table work-table screening-table">
+      <div className="discover-table-wrap">
+      <table className="queue-table work-table screening-table browse-table discover-table">
         <thead>
           <tr>
             <th style={{ width: 28 }}>#</th>
@@ -502,7 +497,7 @@ export const ScreeningTable: React.FC<Props> = ({
             {header("descendants", "Lib-Descendants", "Included library works that cite this candidate.")}
             {header("source", "Source", "Open this work in Zotero, or find it if it is not in your library yet. Missing links first.", "left")}
             <th className="col-kw">Keywords</th>
-            <th style={{ width: 150 }}>Actions</th>
+            <th className="discover-actions-th">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -533,22 +528,22 @@ export const ScreeningTable: React.FC<Props> = ({
                       <ScoreStrip score={score} showKindLabel />
                     </div>
                   </td>
-                  <td style={{ maxWidth: 380 }}>
-                    <div className="as-title" style={{ fontWeight: 600 }}>
+                  <td className="discover-work">
+                    <div className="as-title discover-work-title">
                       <span className="dot" style={{ background: DISCIPLINE_COLORS[n.discipline], marginRight: 6 }} />
                       <WorkBadges work={n} />
                       {n.title}
                     </div>
-                    <div style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                    <div className="discover-work-authors">
                       {n.authors.slice(0, 3).join(", ")}
                       {n.authors.length > 3 ? " et al." : ""}
                     </div>
                     {reason && <span className="as-reason">{reason}</span>}
-                    {n.zotero_item_key && <ZoteroAddedFlag addedAt={n.zotero_added_at} />}
-                    {(c?.found_by?.length ?? 0) > 0 && (
-                      <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3 }}>
+                    {(n.zotero_item_key || (c?.found_by?.length ?? 0) > 0) && (
+                      <div className="discover-work-meta">
+                        {n.zotero_item_key && <ZoteroAddedFlag addedAt={n.zotero_added_at} />}
                         {(c?.found_by ?? []).map((f) => (
-                          <span key={f.run_id} className="badge" style={{ fontSize: 10 }} title={`${f.search_id}: ${f.query}`}>
+                          <span key={f.run_id} className="discover-tag" title={`${f.search_id}: ${f.query}`}>
                             {f.search_id}
                           </span>
                         ))}
@@ -572,28 +567,34 @@ export const ScreeningTable: React.FC<Props> = ({
                   <td style={{ whiteSpace: "nowrap" }}>
                     <ZoteroOrFindIt work={n} compact />
                   </td>
-                  <td className="col-kw" style={{ fontSize: 11, color: "var(--ink-muted)", maxWidth: 170 }}>{keywordsOf(n).slice(0, 4).join(" · ") || "–"}</td>
+                  <td className="col-kw">
+                    <span className="discover-kw" title={keywordsOf(n).join(" · ") || undefined}>
+                      {keywordsOf(n).slice(0, 4).join(" · ") || "–"}
+                    </span>
+                  </td>
                   <td onClick={(e) => e.stopPropagation()}>
                     {isRecord ? (
                       <span className="badge" title={READ_ONLY_TITLE} style={{ fontWeight: 500 }}>
                         Read only
                       </span>
                     ) : mode === "excluded" && scope === "you" ? (
-                      <button className="pill" title="Withdraw your exclude decision" onClick={() => onDecide(n.id, null)}>
+                      <button type="button" className="discover-decide" title="Withdraw your exclude decision" onClick={() => onDecide(n.id, null)}>
                         Undo
                       </button>
                     ) : (
-                    <div style={{ display: "flex", gap: 4 }}>
+                    <div className="discover-decide-row">
                       <button
-                        className={`pill ${d?.decision === "include" ? "active" : ""}`}
-                        style={d?.decision === "include" ? { background: "#047857", borderColor: "#047857", color: "#fff" } : undefined}
+                        type="button"
+                        className={`discover-decide is-include ${d?.decision === "include" ? "on" : ""}`}
+                        aria-pressed={d?.decision === "include"}
                         onClick={() => onDecide(n.id, d?.decision === "include" ? null : { decision: "include" })}
                       >
                         Include
                       </button>
                       <button
-                        className={`pill ${d?.decision === "exclude" ? "active" : ""}`}
-                        style={d?.decision === "exclude" ? { background: "#b91c1c", borderColor: "#b91c1c", color: "#fff" } : undefined}
+                        type="button"
+                        className={`discover-decide is-exclude ${d?.decision === "exclude" ? "on" : ""}`}
+                        aria-pressed={d?.decision === "exclude"}
                         onClick={() => onDecide(n.id, d?.decision === "exclude" ? null : { decision: "exclude" })}
                       >
                         Exclude
@@ -733,6 +734,7 @@ export const ScreeningTable: React.FC<Props> = ({
           })}
         </tbody>
       </table>
+      </div>
       {mode === "excluded" && scope !== "held" && (scores.loading || scores.error) && (
         <div style={{ padding: "18px 4px", color: scores.error ? "#b91c1c" : "var(--ink-faint)", fontSize: 12.5 }}>
           {scores.error ? `Could not load the excluded records: ${scores.error}` : "Loading excluded records…"}
@@ -768,7 +770,6 @@ export const ScreeningTable: React.FC<Props> = ({
           </button>
         </div>
       )}
-      </FilterLayout>
     </div>
   );
 };
@@ -802,8 +803,7 @@ function ZoteroAddedFlag({ addedAt }: { addedAt?: string }) {
   const label = ok ? `Zotero · added ${d!.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: d!.getFullYear() === new Date().getFullYear() ? undefined : "numeric" })}` : "In your Zotero";
   return (
     <span
-      className="badge"
-      style={{ fontSize: 10, background: "#ecfdf5", color: "#047857", marginTop: 3, display: "inline-block" }}
+      className="discover-zotero"
       title={ok ? `You added this to Zotero on ${d!.toLocaleString("en-GB")}` : "You saved this to Zotero"}
     >
       {label}
