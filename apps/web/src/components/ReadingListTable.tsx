@@ -312,6 +312,23 @@ const SORTS: Array<{ key: SortKey; label: string; title: string }> = [
   { key: "added", label: "Date added", title: "Most recently added first" },
 ];
 
+/** On a phone the table's header is not shown, so every sort is offered in the filter drawer. */
+const PHONE_SORTS: Array<{ key: SortKey; label: string }> = [
+  { key: "manual", label: "Manual order" },
+  { key: "project", label: "Tag" },
+  { key: "added", label: "Date added" },
+  { key: "relevance", label: "Relevance" },
+  { key: "P", label: "Proximity" },
+  { key: "venue", label: "Venue" },
+  { key: "year", label: "Year" },
+  { key: "global", label: "Cites" },
+  { key: "ancestors", label: "Lib-Ancestors" },
+  { key: "descendants", label: "Lib-Descendants" },
+  { key: "source", label: "Source" },
+  { key: "status", label: "Status" },
+  { key: "depth", label: "Depth" },
+];
+
 const STATUS_RANK: Record<ReadingStatus, number> = { reading: 0, to_read: 1, done: 2 };
 /** Deepest first; entries with no depth set come last. */
 const DEPTH_RANK: Record<ReadingDepth | "none", number> = { full_read: 0, structured_skim: 1, abstract: 2, none: 3 };
@@ -428,12 +445,16 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   const listNodes = useMemo(() => list.items.map((it) => nodes.get(it.item_id)).filter((n): n is PaperNode => !!n), [list.items, nodes]);
   const sidebar = useFilterSidebar();
   const unified = useUnifiedCount("reading", filters, setFilters);
-  // The project and tag rows sit above the table, outside the filter panel, so they are not counted here.
-  const activeFilterCount = unified.count + statuses.length + depths.length;
+  // On a wide screen the project and tag rows sit above the table, outside the filter panel, so they are not
+  // counted here. On a phone they are in the drawer with the rest, so they count, and Clear clears them.
+  const phone = sidebar.phone;
+  const scopeCount = phone ? (projectFilter !== "__all__" ? 1 : 0) + (tagFilter ? 1 : 0) : 0;
+  const activeFilterCount = unified.count + statuses.length + depths.length + scopeCount;
   const clearFilters = () => {
     unified.clear();
     setStatuses([]);
     setDepths([]);
+    if (phone) setProjectFilter("__all__");
   };
 
   // Projects, and the tags inside each: see utils/projectTags.ts for how the two levels are told apart.
@@ -775,6 +796,73 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     </button>
   );
 
+  const groupButton = (
+    <button
+      className={`pill ${groupByTag ? "active" : ""}`}
+      aria-pressed={groupByTag}
+      onClick={toggleGroupByTag}
+      title="Show the papers in sections: by tag inside the chosen project, or by project when none is chosen"
+    >
+      Group by tag
+    </button>
+  );
+  const projectBar = (
+      <div className="project-bar" role="group" aria-label="Project">
+        <div className="project-bar-row">
+          <button className={`pill ${projectFilter === "__all__" ? "active" : ""}`} aria-pressed={projectFilter === "__all__"} onClick={() => setProjectFilter("__all__")}>
+            All {list.items.length}
+          </button>
+          {tagTree.projects.map((g) => {
+            const active = projectFilter.toLowerCase() === g.tag.toLowerCase();
+            return (
+              <button
+                key={g.tag}
+                className={`pill ${active ? "active" : ""}`}
+                aria-pressed={active}
+                style={active ? projectTagStyle(g.tag) : undefined}
+                onClick={() => setProjectFilter(active ? "__all__" : g.tag)}
+              >
+                {g.tag} {g.count}
+              </button>
+            );
+          })}
+          {tagTree.untagged > 0 && (
+            <button
+              className={`pill ${projectFilter === "__untagged__" ? "active" : ""}`}
+              aria-pressed={projectFilter === "__untagged__"}
+              onClick={() => setProjectFilter(projectFilter === "__untagged__" ? "__all__" : "__untagged__")}
+            >
+              Untagged {tagTree.untagged}
+            </button>
+          )}
+        </div>
+        {(() => {
+          const g = chosenProject ? tagTree.projects.find((p) => p.tag.toLowerCase() === chosenProject.toLowerCase()) : undefined;
+          if (!g || g.children.length === 0) return null;
+          return (
+            <div className="project-bar-row project-bar-tags" role="group" aria-label={`Tags in ${g.tag}`}>
+              <span className="project-bar-label">Tags</span>
+              {g.children.map((c) => {
+                const on = !!tagFilter && tagFilter.toLowerCase() === c.tag.toLowerCase();
+                return (
+                  <button
+                    key={c.tag}
+                    className={`pill ${on ? "active" : ""}`}
+                    aria-pressed={on}
+                    style={on ? projectTagStyle(c.tag) : undefined}
+                    title={c.tag}
+                    onClick={() => setTagFilter(on ? null : c.tag)}
+                  >
+                    {childLabel(c.tag, g.tag)} {c.count}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
+      </div>
+  );
+
   return (
     <div className="queue-view">
       {focusAt !== null && <ReadingListFocus list={list} nodes={nodes} rows={focusRows} startId={focusAt || null} onExit={() => setFocusAt(null)} />}
@@ -821,20 +909,13 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
             Focus mode ⤢
           </button>
           {list.mode === "database" && <ReadingListSyncButton onSynced={list.reload} />}
-          <span style={{ width: 6 }} />
-          {SORTS.map((s) => (
+          {!phone && <span style={{ width: 6 }} />}
+          {!phone && SORTS.map((s) => (
             <button key={s.key} className={`pill ${sortBy === s.key ? "active" : ""}`} onClick={() => setSortBy(s.key)} title={s.title}>
               {s.key === "manual" ? s.label : `Sort: ${s.label}`}
             </button>
           ))}
-          <button
-            className={`pill ${groupByTag ? "active" : ""}`}
-            aria-pressed={groupByTag}
-            onClick={toggleGroupByTag}
-            title="Show the papers in sections: by tag inside the chosen project, or by project when none is chosen"
-          >
-            Group by tag
-          </button>
+          {!phone && groupButton}
         </div>
       </div>
 
@@ -958,63 +1039,11 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
         </div>
       )}
 
-      {/* Projects, then the tags inside the chosen one: two rows above the table, not a sidebar. */}
-      <div className="project-bar" role="group" aria-label="Project">
-        <div className="project-bar-row">
-          <button className={`pill ${projectFilter === "__all__" ? "active" : ""}`} aria-pressed={projectFilter === "__all__"} onClick={() => setProjectFilter("__all__")}>
-            All {list.items.length}
-          </button>
-          {tagTree.projects.map((g) => {
-            const active = projectFilter.toLowerCase() === g.tag.toLowerCase();
-            return (
-              <button
-                key={g.tag}
-                className={`pill ${active ? "active" : ""}`}
-                aria-pressed={active}
-                style={active ? projectTagStyle(g.tag) : undefined}
-                onClick={() => setProjectFilter(active ? "__all__" : g.tag)}
-              >
-                {g.tag} {g.count}
-              </button>
-            );
-          })}
-          {tagTree.untagged > 0 && (
-            <button
-              className={`pill ${projectFilter === "__untagged__" ? "active" : ""}`}
-              aria-pressed={projectFilter === "__untagged__"}
-              onClick={() => setProjectFilter(projectFilter === "__untagged__" ? "__all__" : "__untagged__")}
-            >
-              Untagged {tagTree.untagged}
-            </button>
-          )}
-        </div>
-        {(() => {
-          const g = chosenProject ? tagTree.projects.find((p) => p.tag.toLowerCase() === chosenProject.toLowerCase()) : undefined;
-          if (!g || g.children.length === 0) return null;
-          return (
-            <div className="project-bar-row project-bar-tags" role="group" aria-label={`Tags in ${g.tag}`}>
-              <span className="project-bar-label">Tags</span>
-              {g.children.map((c) => {
-                const on = !!tagFilter && tagFilter.toLowerCase() === c.tag.toLowerCase();
-                return (
-                  <button
-                    key={c.tag}
-                    className={`pill ${on ? "active" : ""}`}
-                    aria-pressed={on}
-                    style={on ? projectTagStyle(c.tag) : undefined}
-                    title={c.tag}
-                    onClick={() => setTagFilter(on ? null : c.tag)}
-                  >
-                    {childLabel(c.tag, g.tag)} {c.count}
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })()}
-      </div>
+      {/* Projects, then the tags inside the chosen one: two rows above the table on a wide screen, in the
+          drawer on a phone. */}
+      {!phone && projectBar}
 
-      <div className="fs-toolbar">
+      <div className="fs-toolbar reading-toolbar">
         <FilterToggle state={sidebar} activeCount={activeFilterCount} />
         <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} />
         <span className="mono fs-shown">
@@ -1038,6 +1067,25 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
             relevanceWeights={relevanceWeights}
             before={
               <>
+                {phone && (
+                  <>
+                    <FilterSection id="reading-project" title="Project" count={scopeCount}>
+                      {projectBar}
+                    </FilterSection>
+                    <FilterSection id="reading-sort" title="Sort">
+                      <div className="pill-group" role="group" aria-label="Sort">
+                        {PHONE_SORTS.map((o) => (
+                          <button key={o.key} className={`pill ${sortBy === o.key ? "active" : ""}`} aria-pressed={sortBy === o.key} onClick={() => setSortBy(o.key)}>
+                            {o.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="pill-group" style={{ marginTop: 8 }}>
+                        {groupButton}
+                      </div>
+                    </FilterSection>
+                  </>
+                )}
                 <FilterSection id="reading-status" title="Status" count={statuses.length}>
                   <div className="pill-group">
                     {(Object.keys(READING_STATUS_LABELS) as ReadingStatus[]).map((st) => (

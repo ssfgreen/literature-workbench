@@ -3175,6 +3175,16 @@ button.pp-chip {
   color: var(--ink-faint);
   margin-right: 2px;
 }
+.fs-side .project-bar { margin-bottom: 0; }
+/* Phone: the reading list's sorts are in the filter drawer, so its table header does not turn into a row of
+   sort pills above the list. */
+@media (max-width: 760px) {
+  .reading-table.work-table thead { display: none; }
+  /* The Filters button and the search share one row; the heading already says how many are shown. */
+  .fs-toolbar.reading-toolbar { flex-wrap: nowrap; margin: 10px 0; }
+  .fs-toolbar.reading-toolbar .fs-searchbox { flex: 1 1 auto; order: 0; min-width: 0; }
+  .fs-toolbar.reading-toolbar .fs-shown { display: none; }
+}
 .reading-chapter-line td {
   padding: 5px 6px;
 }
