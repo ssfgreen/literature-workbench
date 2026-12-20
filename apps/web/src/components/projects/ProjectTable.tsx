@@ -8,6 +8,7 @@ import { PriorityChip } from "./PriorityChip";
 import type { ProjectCtx } from "./ctx";
 import type { Priority, ProjectTheme } from "../../utils/projectTypes";
 import { HighlightableAbstract } from "../HighlightableAbstract";
+import { WorkBadges } from "../WorkBadges";
 import { bookKind, coreChapters, chapterSearchWork, shortCite } from "../../utils/workGuide";
 import type { PaperNode } from "../../types";
 
@@ -76,6 +77,7 @@ const Row: React.FC<{ ctx: ProjectCtx; item: QueueItem; showTheme: boolean; rank
       </td>
       <td className="proj-c-work" data-label="Work">
         <button className="proj-title" onClick={() => ctx.openRead(e.id)} title="Open in the Read view">
+          {node && <WorkBadges work={node} />}
           {node?.title ?? e.title}
         </button>
         <div className="proj-faint">
@@ -194,6 +196,7 @@ const BookStandIns: React.FC<{ ctx: ProjectCtx; item: QueueItem; book: PaperNode
         <div className="proj-standin-head">
           <span className="proj-faint">In place of the book</span>{" "}
           <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(book.id)} title={book.title}>
+            <WorkBadges work={book} size={12} />
             {cite}, {book.title}
           </button>
         </div>
@@ -210,6 +213,7 @@ const BookStandIns: React.FC<{ ctx: ProjectCtx; item: QueueItem; book: PaperNode
                     {c.label && <b>{c.label} </b>}
                     {work ? (
                       <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(work.id)}>
+                        <WorkBadges work={work} size={12} />
                         {c.title}
                       </button>
                     ) : (
@@ -232,6 +236,7 @@ const BookStandIns: React.FC<{ ctx: ProjectCtx; item: QueueItem; book: PaperNode
                   <span className="proj-standin-title">
                     {work ? (
                       <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(work.id)}>
+                        <WorkBadges work={work} size={12} />
                         {p.title}
                       </button>
                     ) : (
