@@ -139,6 +139,16 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
             <span className="fr-switch-track" aria-hidden="true" />
             Dim the rest
           </button>
+          <button
+            type="button"
+            className="fr-switch"
+            aria-pressed={prefs.whole}
+            onClick={() => setPrefs((p) => ({ ...p, whole: !p.whole }))}
+            title={prefs.whole ? "Showing the whole text. Turn off to show only the passages" : "Showing only the passages. Turn on to show the whole text"}
+          >
+            <span className="fr-switch-track" aria-hidden="true" />
+            Whole text
+          </button>
           <div className="fr-legend" role="group" aria-label="Colours shown">
             {FOCUS_COLOURS.map((c) => {
               const on = !hidden.has(c);
@@ -179,6 +189,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
         workId={workId}
         paper={paper}
         highlights={shown}
+        condense={has && !prefs.whole}
         describePassage={has ? describePassage : undefined}
         lead={
           abstract ? (

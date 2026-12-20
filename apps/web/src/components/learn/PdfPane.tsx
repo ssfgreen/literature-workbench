@@ -95,6 +95,9 @@ interface Props {
   onPageTexts?: (pages: Array<PdfTextItem[] | undefined>, done: boolean) => void;
   /** Text view: what a click on a highlight shows in a pop-up (none: highlights have no pop-up). */
   describePassage?: (id: string) => React.ReactNode;
+  /** Text view: condense to the passages or not, set by the host (focus mode's own switch) in place of
+   * the bar's Condense box and its remembered choice. */
+  condense?: boolean;
 }
 
 interface PageSize {
@@ -153,6 +156,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       abstractText,
       onPageTexts,
       describePassage,
+      condense,
     },
     ref,
   ) => {
@@ -577,7 +581,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
               pageText={pageText}
               highlights={highlights}
               marking={marking}
-              condensed={condensed && view === "text"}
+              condensed={(condense ?? condensed) && view === "text" && !plain}
               keepHeadings={keepHeadings}
               fontScale={zoom}
               marks={view === "text" ? marks : undefined}

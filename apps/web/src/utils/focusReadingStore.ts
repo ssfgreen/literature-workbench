@@ -237,27 +237,41 @@ export function useFocusPaper(paperId: string | null | undefined): FocusPaper & 
 
 export const FOCUS_PREFS_KEY = "lit.focusReading.v1";
 
+/** The Learn view's Condense box (components/learn/PdfPane.tsx). */
+const LEARN_CONDENSE_KEY = "lit_learn_condense_v1";
+
 export interface FocusPrefs {
   dim: boolean;
   hidden: FocusColour[];
+  /** The PDF reader shows the whole text (true) or only the passages, with context to open (false). */
+  whole: boolean;
 }
 
-export const DEFAULT_FOCUS_PREFS: FocusPrefs = { dim: true, hidden: [] };
+export const DEFAULT_FOCUS_PREFS: FocusPrefs = { dim: true, hidden: [], whole: true };
 
-export function parseFocusPrefs(raw: string | null | undefined): FocusPrefs {
-  if (!raw) return { ...DEFAULT_FOCUS_PREFS };
+/**
+ * `wholeDefault`: what `whole` is when it was never chosen here. The PDF reader once took the Learn
+ * view's Condense box, so that choice is where it starts.
+ */
+export function parseFocusPrefs(raw: string | null | undefined, wholeDefault = DEFAULT_FOCUS_PREFS.whole): FocusPrefs {
+  if (!raw) return { ...DEFAULT_FOCUS_PREFS, whole: wholeDefault };
   try {
     const v = JSON.parse(raw) as Partial<FocusPrefs> | null;
     const hidden = Array.isArray(v?.hidden) ? FOCUS_COLOURS.filter((c) => (v!.hidden as unknown[]).includes(c)) : [];
-    return { dim: typeof v?.dim === "boolean" ? v.dim : DEFAULT_FOCUS_PREFS.dim, hidden };
+    return {
+      dim: typeof v?.dim === "boolean" ? v.dim : DEFAULT_FOCUS_PREFS.dim,
+      hidden,
+      whole: typeof v?.whole === "boolean" ? v.whole : wholeDefault,
+    };
   } catch {
-    return { ...DEFAULT_FOCUS_PREFS };
+    return { ...DEFAULT_FOCUS_PREFS, whole: wholeDefault };
   }
 }
 
 export function loadFocusPrefs(): FocusPrefs {
   try {
-    return parseFocusPrefs(typeof localStorage !== "undefined" ? localStorage.getItem(FOCUS_PREFS_KEY) : null);
+    if (typeof localStorage === "undefined") return { ...DEFAULT_FOCUS_PREFS };
+    return parseFocusPrefs(localStorage.getItem(FOCUS_PREFS_KEY), localStorage.getItem(LEARN_CONDENSE_KEY) !== "1");
   } catch {
     return { ...DEFAULT_FOCUS_PREFS };
   }
@@ -265,7 +279,7 @@ export function loadFocusPrefs(): FocusPrefs {
 
 export function saveFocusPrefs(prefs: FocusPrefs): void {
   try {
-    localStorage.setItem(FOCUS_PREFS_KEY, JSON.stringify({ dim: prefs.dim, hidden: FOCUS_COLOURS.filter((c) => prefs.hidden.includes(c)) }));
+    localStorage.setItem(FOCUS_PREFS_KEY, JSON.stringify({ dim: prefs.dim, hidden: FOCUS_COLOURS.filter((c) => prefs.hidden.includes(c)), whole: prefs.whole }));
   } catch {
     // Storage full or blocked: the choice lasts for this page only.
   }

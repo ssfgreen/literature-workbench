@@ -31,6 +31,8 @@ interface Props {
   onPageTexts?: (pages: Array<PdfTextItem[] | undefined>, done: boolean) => void;
   /** No PDF can be read here (none in Zotero, or it would not open): the host may show something else. */
   onUnavailable?: () => void;
+  /** Text only: condense the text to the passages (true) or show all of it (false). */
+  condense?: boolean;
 }
 
 const NONE: never[] = [];
@@ -39,7 +41,7 @@ const NONE: never[] = [];
  * Any paper read from its PDF in Zotero, as the PDF's pages or as text with its figures and tables: the
  * Learn view's paper pane on its own, without a lesson's passages.
  */
-const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, highlights, describePassage, lead, abstractText, onPageTexts, onUnavailable }) => {
+const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, highlights, describePassage, lead, abstractText, onPageTexts, onUnavailable, condense }) => {
   const marks = usePaperMarks(workId ?? null);
   const [passcode, setPasscode] = useState("");
   const [pdf, setPdf] = useState<PdfSource>({ state: "loading" });
@@ -126,6 +128,7 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, highlights, des
       abstractText={abstractText}
       onPageTexts={onPageTexts}
       describePassage={describePassage}
+      condense={condense}
       fixedView={textOnly ? "text" : undefined}
       focusKey="reader"
       title={title}
