@@ -229,6 +229,16 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void }> =
             Copy {missing.length} DOIs and links
           </button>
         </Group>
+        <Group label="Books">
+          <button
+            className={`pill ${nav.hideBooks ? "active" : ""}`}
+            aria-pressed={nav.hideBooks}
+            title="Hide each book and list in its place the chapters to get, or the papers that stand in for it"
+            onClick={() => setProjectNav({ hideBooks: !nav.hideBooks })}
+          >
+            Chapters and papers instead of books
+          </button>
+        </Group>
         <Group label="Order">
           <button className={`pill ${nav.order === "list" ? "active" : ""}`} aria-pressed={nav.order === "list"} onClick={() => setProjectNav({ order: "list" })}>
             List

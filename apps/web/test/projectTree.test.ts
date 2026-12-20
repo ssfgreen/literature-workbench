@@ -117,3 +117,9 @@ test("says all done when filters emptied a section that is entirely done", () =>
 test("handles a section with no works", () => {
   assert.equal(nothingToContinue([], []), "No works in this section");
 });
+
+test("parseNav keeps the hide-books choice and defaults it off", () => {
+  assert.equal(parseNav(JSON.stringify({ hideBooks: true })).hideBooks, true);
+  assert.equal(parseNav(JSON.stringify({ hideBooks: "yes" })).hideBooks, false);
+  assert.equal(parseNav(null).hideBooks, false);
+});

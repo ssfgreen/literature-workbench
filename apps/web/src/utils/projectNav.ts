@@ -17,6 +17,8 @@ export interface ProjectNav {
   statuses: Status[];
   availability: Availability[];
   order: OrderMode;
+  /** Show each book's chapters to get, or the papers that stand in for it, in place of the book. */
+  hideBooks: boolean;
   /** Section ids the owner has collapsed (true) or expanded (false). Set aside starts collapsed. */
   collapsed: Record<string, boolean>;
   /** Project ids whose node in the sidebar tree the owner has folded (true) or opened (false). Open by default. */
@@ -33,7 +35,7 @@ export interface ProjectNav {
 }
 
 const KEY = "lit_project_nav_v1";
-const PERSISTED = ["project", "view", "entry", "section", "priorities", "statuses", "availability", "order", "collapsed", "treeFolded"] as const;
+const PERSISTED = ["project", "view", "entry", "section", "priorities", "statuses", "availability", "order", "hideBooks", "collapsed", "treeFolded"] as const;
 
 const DEFAULTS: ProjectNav = {
   project: null,
@@ -44,6 +46,7 @@ const DEFAULTS: ProjectNav = {
   statuses: [],
   availability: [],
   order: "list",
+  hideBooks: false,
   collapsed: {},
   treeFolded: {},
   find: "",
@@ -81,6 +84,7 @@ export function parseNav(raw: string | null): ProjectNav {
       statuses: pick(o.statuses, ["to_read", "reading", "done"] as const),
       availability: pick(o.availability, ["library", "candidate", "none"] as const),
       order: o.order === "deepest" || o.order === "ranked" ? o.order : "list",
+      hideBooks: o.hideBooks === true,
       section: typeof o.section === "string" && o.section ? o.section : null,
       collapsed: boolMap(o.collapsed),
       treeFolded: boolMap(o.treeFolded),
