@@ -3227,7 +3227,7 @@ button.pp-chip {
    their own, so the row is never wider than the screen (which let the whole list slide sideways). */
 @media (max-width: 760px) {
   .reading-chapter { flex-wrap: wrap; row-gap: 4px; white-space: normal; }
-  .reading-chapter-title { flex: 1 1 60%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  .reading-chapter-title { flex: 1 1 60%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   .reading-chapter-links { flex-wrap: wrap; margin-left: 0; }
 }
 
