@@ -104,7 +104,7 @@ const AnnotationCard: React.FC<{ a: Annotation; paperTitle?: string; onOpenPaper
     <div className="hl-card" style={{ borderLeftColor: c.hex }}>
       <div className="hl-card-meta">
         <Swatch cls={a.colour_class} />
-        <span>{c.meaning}</span>
+        <span title={c.meaning}>{c.label}</span>
         {page && <span>p. {page}</span>}
         {paperTitle && (
           <button type="button" className="hl-link" onClick={onOpenPaper} title="Open this paper's highlights">

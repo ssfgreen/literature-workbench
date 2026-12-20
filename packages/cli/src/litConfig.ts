@@ -255,28 +255,28 @@ zotero:
   highlight_palette:
     purple:
       hex: "#a28ae5"
-      label: "framing: the problem and gap, or a section heading"
+      label: "the problem and gap; in a full text, a section heading"
     yellow:
       hex: "#ffd400"
-      label: "claim: what the authors found or contribute"
+      label: "what the authors found or contribute"
     green:
       hex: "#5fb236"
-      label: "use: for my own writing, to build on or argue against"
+      label: "for my own writing: to build on or argue against"
     red:
       hex: "#ff6666"
-      label: "doubt: the claim outruns the evidence, or I disagree"
+      label: "the claim outruns the evidence, or I disagree"
     blue:
       hex: "#2ea8e5"
-      label: "link: others' work, or the same idea in another field"
+      label: "others' work: a citation, another paper, or the same idea in another field"
     magenta:
       hex: "#e56eee"
-      label: "question: not understood yet, or to look up"
+      label: "not understood yet, or to look up"
     orange:
       hex: "#f19837"
-      label: "concept: a term, construct, framework or named artefact"
+      label: "a term, construct, framework or named artefact"
     grey:
       hex: "#aaaaaa"
-      label: "methods: how they know (design, system and test, or theory)"
+      label: "how they know: design and sample, system and test, or the theory relied on"
 
 pdf:
   converter: pymupdf4llm
@@ -341,28 +341,28 @@ zotero:
   highlight_palette:
     purple:
       hex: "#a28ae5"
-      label: "framing: the problem and gap, or a section heading"
+      label: "the problem and gap; in a full text, a section heading"
     yellow:
       hex: "#ffd400"
-      label: "claim: what the authors found or contribute"
+      label: "what the authors found or contribute"
     green:
       hex: "#5fb236"
-      label: "use: for my own writing, to build on or argue against"
+      label: "for my own writing: to build on or argue against"
     red:
       hex: "#ff6666"
-      label: "doubt: the claim outruns the evidence, or I disagree"
+      label: "the claim outruns the evidence, or I disagree"
     blue:
       hex: "#2ea8e5"
-      label: "link: others' work, or the same idea in another field"
+      label: "others' work: a citation, another paper, or the same idea in another field"
     magenta:
       hex: "#e56eee"
-      label: "question: not understood yet, or to look up"
+      label: "not understood yet, or to look up"
     orange:
       hex: "#f19837"
-      label: "concept: a term, construct, framework or named artefact"
+      label: "a term, construct, framework or named artefact"
     grey:
       hex: "#aaaaaa"
-      label: "methods: how they know (design, system and test, or theory)"
+      label: "how they know: design and sample, system and test, or the theory relied on"
 
 pdf:
   converter: pymupdf4llm
