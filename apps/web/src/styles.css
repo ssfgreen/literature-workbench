@@ -918,6 +918,8 @@ body,
 
   .queue-view {
     padding: 14px 12px;
+    /* Nothing in a list should scroll it sideways on a phone; a stray wide row is clipped, not panned to. */
+    overflow-x: hidden;
   }
 }
 
@@ -3220,6 +3222,13 @@ button.pp-chip {
   gap: 8px;
   margin-left: 6px;
   flex: none;
+}
+/* Phone: a chapter's line wraps, its title over two lines at most and its links and status on a line of
+   their own, so the row is never wider than the screen (which let the whole list slide sideways). */
+@media (max-width: 760px) {
+  .reading-chapter { flex-wrap: wrap; row-gap: 4px; white-space: normal; }
+  .reading-chapter-title { flex: 1 1 60%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  .reading-chapter-links { flex-wrap: wrap; margin-left: 0; }
 }
 
 /* Graph search (GraphFind.tsx): finds rather than filters, with a list of matching authors and works. */
