@@ -1,7 +1,7 @@
 // The sidebar tree: scoping the queue to a section, the section id in saved navigation, and the arrow keys.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nothingToContinue, scopeToSection, treeMove, isTypingTarget, type TreeRow } from "../src/utils/projectTree.ts";
+import { scopeToSection, treeMove, isTypingTarget, type TreeRow } from "../src/utils/projectTree.ts";
 import { parseNav, resolveSection } from "../src/utils/projectNav.ts";
 
 const q = (theme: string, id: string) => ({ entry: { theme, id } });
@@ -101,21 +101,6 @@ test("currentItem leaves a saved work outside the section for the section's next
 
 test("currentItem falls back to the section's first work when the queue is empty", () => {
   assert.equal(currentItem(all, [], "y1", "b1")?.entry.id, "x1");
-});
-
-const todo = { status: "to_read" };
-const done = { status: "done" };
-test("says all done when the shown works are done", () => {
-  assert.equal(nothingToContinue([done], [done, done]), "All done in this view");
-});
-test("says nothing matches when filters emptied a section that is not done", () => {
-  assert.equal(nothingToContinue([], [todo, done]), "No works match these filters");
-});
-test("says all done when filters emptied a section that is entirely done", () => {
-  assert.equal(nothingToContinue([], [done]), "All done in this view");
-});
-test("handles a section with no works", () => {
-  assert.equal(nothingToContinue([], []), "No works in this section");
 });
 
 test("parseNav keeps the hide-books choice and defaults it off", () => {

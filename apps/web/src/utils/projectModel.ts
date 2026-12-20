@@ -1,5 +1,5 @@
 // The project model: effective priority and status, the visible queue in order, progress and "next up".
-// Pure: no network, no storage. Both views and "Continue" read the queue from here.
+// Pure: no network, no storage. Both views read the queue from here.
 import type { PaperNode } from "../types.ts";
 import { availabilityOf, firstSurname, type Availability, type CatalogueLink } from "./projectMatch.ts";
 import type { Priority, ProjectEntry, ProjectSeed } from "./projectTypes.ts";
@@ -124,7 +124,7 @@ export function orderedItems(
   return rows.map((r) => r.item);
 }
 
-/** The visible works, in order. Both views and "Continue" use it. */
+/** The visible works, in order. Both views use it. */
 export function projectQueue(
   seed: ProjectSeed,
   state: StateMap,

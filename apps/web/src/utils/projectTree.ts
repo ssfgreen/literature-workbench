@@ -68,14 +68,3 @@ export function currentItem<T extends { entry: { id: string; theme: string }; st
   if (byNav && (!section || byNav.entry.theme === section)) return byNav;
   return queue.find((i) => i.status !== "done") ?? queue[0] ?? scopeToSection(all, section)[0];
 }
-
-/**
- * What to say beside "Continue" when no work is left to read in the view: all done, or (when filters
- * emptied the view and not every work is done) that nothing matches. `scoped` is the section's works
- * before filters, `queue` the ones the filters leave.
- */
-export function nothingToContinue(queue: readonly { status: string }[], scoped: readonly { status: string }[]): string {
-  if (queue.length > 0) return "All done in this view";
-  if (scoped.length === 0) return "No works in this section";
-  return scoped.every((i) => i.status === "done") ? "All done in this view" : "No works match these filters";
-}

@@ -4,7 +4,6 @@ import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, themeProgress } f
 import { clearFilters, setProjectNav, toggleIn } from "../../utils/projectNav";
 import { enterFocusMode } from "./FocusReader";
 import type { ProjectCtx } from "./ctx";
-import { nothingToContinue } from "../../utils/projectTree";
 import { copyText, shortLabel } from "./parts";
 
 const AVAILABILITIES: Availability[] = ["library", "candidate", "none"];
@@ -106,7 +105,6 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void }> =
   const inScope = ctx.scoped.length;
   const hidden = ctx.queue.length !== inScope;
   const missing = ctx.all.filter((it) => it.availability === "none");
-  const next = ctx.next ? ctx.entries.get(ctx.next) : undefined;
   const flash = (what: string) => {
     setCopied(what);
     setTimeout(() => setCopied((c) => (c === what ? null : c)), 2500);
@@ -154,13 +152,6 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void }> =
         ))}
       </p>
       <div className="proj-actions">
-        {next ? (
-          <button className="proj-continue" onClick={() => ctx.openRead(next.id)}>
-            Continue: <b>{shortLabel(next)}</b> →
-          </button>
-        ) : (
-          <span className="proj-faint">{nothingToContinue(ctx.queue, ctx.scoped)}</span>
-        )}
         {phone && (
           <button className="tab-btn proj-focus-start" onClick={() => enterFocusMode(nav.entry, nav.view)}>
             Focus mode ⤢
