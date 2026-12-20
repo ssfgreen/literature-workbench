@@ -28,7 +28,7 @@ import {
   type ZoteroScreeningResult,
 } from "./zoteroScreening.ts";
 import { readZoteroSyncState, writeZoteroSyncState } from "./zoteroSyncState.ts";
-import { formatCreators, isPdfAttachment, parseYear, zoteroItemArxivId, zoteroItemDoi, type ZoteroCreator } from "@lit-workbench/core/zoteroItem";
+import { formatCreators, isPdfAttachment, parseYear, isWebPageItem, zoteroItemArxivId, zoteroItemDoi, type ZoteroCreator } from "@lit-workbench/core/zoteroItem";
 
 export { formatCreators, isPdfAttachment, parseYear, type ZoteroCreator } from "@lit-workbench/core/zoteroItem";
 import { syncZoteroReading, type ReadingSyncResult } from "./zoteroReading.ts";
@@ -573,10 +573,13 @@ export async function runZoteroSync(opts: ZoteroSyncOptions = {}): Promise<{
 
     if (match && matchedIds.has(match.id)) {
       // Duplicate Zotero items for one paper: keep the best copy rather than whichever came last.
+      // A copy with a PDF, and the work's own record over a saved web page, break the remaining ties.
       const rank = (key: string, itemDoi?: string, itemType?: string) =>
         (key === originalItemKey.get(match!.id) ? 4 : 0) +
         (itemDoi && match!.doi && itemDoi.toLowerCase() === match!.doi.toLowerCase() ? 2 : 0) +
-        (itemType !== "preprint" && !(itemDoi ?? "").startsWith("10.48550/") ? 1 : 0);
+        (itemType !== "preprint" && !(itemDoi ?? "").startsWith("10.48550/") ? 1 : 0) +
+        (parentToPdf.has(key) ? 0.5 : 0) +
+        (isWebPageItem({ itemType }) ? 0 : 0.25);
       const current = topLevel.find((t) => t.key === match!.zotero_item_key);
       const currentRank = current ? rank(current.key, zoteroItemDoi(current.data), current.data.itemType) : -1;
       duplicates.push({ paper: match.id, keys: [match.zotero_item_key ?? "", z.key] });

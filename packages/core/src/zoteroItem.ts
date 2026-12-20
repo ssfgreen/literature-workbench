@@ -14,6 +14,7 @@ export interface ZoteroCreator {
 
 /** The fields of a Zotero item's `data` that these helpers read. */
 export interface ZoteroMatchData {
+  itemType?: string;
   title?: string;
   creators?: ZoteroCreator[];
   date?: string;
@@ -50,26 +51,46 @@ export function zoteroItemArxivId(d: ZoteroMatchData | null | undefined): string
   return normalizeArxivId(`${d.url ?? ""} ${d.extra ?? ""} ${d.archiveID ?? ""} ${(d.tags ?? []).map((t) => t.tag).join(" ")}`) ?? normalizeArxivId(d.DOI);
 }
 
+/** Item types for a saved web page rather than a work: a copy of a paper saved this way has no PDF. */
+const WEB_ITEM_TYPES = new Set(["webpage", "blogPost", "document", "forumPost"]);
+
+/** Whether a Zotero item is a saved web page (or blog post, or bare document) rather than a work's own record. */
+export function isWebPageItem(d: { itemType?: string } | null | undefined): boolean {
+  return WEB_ITEM_TYPES.has(d?.itemType ?? "");
+}
+
 /**
  * A Zotero item's DOI: its DOI field, else one on a "DOI:" line of Extra, else one in a publisher's
  * /doi/ link (journals.sagepub.com/doi/epub/10.1177/..., dl.acm.org/doi/10.1145/...). A paper saved
- * from the publisher's reader often arrives as a web page whose DOI field is empty.
+ * from the publisher's reader often arrives as a web page whose DOI field is empty. A chapter's link
+ * often points at its book, so a book section takes a DOI from its own fields only.
  */
-export function zoteroItemDoi(d: Pick<ZoteroMatchData, "DOI" | "url" | "extra"> | null | undefined): string | undefined {
+export function zoteroItemDoi(d: (Pick<ZoteroMatchData, "DOI" | "url" | "extra"> & { itemType?: string }) | null | undefined): string | undefined {
   if (!d) return undefined;
   const fromField = normalizeDoi(d.DOI);
   if (fromField) return fromField;
   const fromExtra = normalizeDoi(d.extra?.match(/^\s*DOI:\s*(\S+)/im)?.[1]);
   if (fromExtra) return fromExtra;
-  const fromUrl = d.url?.match(/\/doi\/(?:(?:abs|full|pdf|epdf|epub|book|reader)\/)?(10\.\d{4,9}\/[^?#\s]+)/i)?.[1];
-  if (!fromUrl) return undefined;
-  let decoded = fromUrl;
+  if (d.itemType === "bookSection") return undefined;
+  return doiFromUrl(d.url);
+}
+
+/** The DOI in a publisher's /doi/ link, without the view the link names after it (/full, /abstract, /html, ...). */
+export function doiFromUrl(url: string | null | undefined): string | undefined {
+  const m = url?.match(/\/doi\/(?:(?:abs|full|pdf|epdf|epub|reader|pdfdirect)\/)?(10\.\d{4,9}\/[^?#\s]+)/i);
+  if (!m) return undefined;
+  let raw = m[1];
   try {
-    decoded = decodeURIComponent(fromUrl);
+    raw = decodeURIComponent(raw);
   } catch {
     // A stray % in the link: use it as it is.
   }
-  return normalizeDoi(decoded);
+  for (;;) {
+    const next = raw.replace(/\/+$/, "").replace(/\/(?:full|abstract|abs|html|pdf|epdf|epub|references|figures|summary|meta|info)$/i, "");
+    if (next === raw) break;
+    raw = next;
+  }
+  return normalizeDoi(raw);
 }
 
 /** What `zoteroMatchStrength` needs from a Zotero item. */

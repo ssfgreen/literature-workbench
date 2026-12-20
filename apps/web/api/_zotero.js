@@ -4,7 +4,7 @@
 
 import { firstSurname, isPreprintDoi } from "@lit-workbench/core/dist/match.js";
 import { normalizeDoi as coreNormalizeDoi, normalizeTitle } from "@lit-workbench/core/dist/normalize.js";
-import { formatCreators, isPdfAttachment, matchStrength, parseYear, zoteroItemArxivId, zoteroItemDoi } from "@lit-workbench/core/dist/zoteroItem.js";
+import { formatCreators, isPdfAttachment, isWebPageItem, matchStrength, parseYear, zoteroItemArxivId, zoteroItemDoi } from "@lit-workbench/core/dist/zoteroItem.js";
 
 export { isPdfAttachment, zoteroItemArxivId };
 export { overrideTagOf } from "@lit-workbench/core/dist/highlights.js";
@@ -21,7 +21,9 @@ export function bestZoteroMatch(record, items) {
   for (const item of items) {
     const strength = matchStrength(record, item.data || {});
     if (!strength) continue;
-    const published = item.data.itemType !== "preprint" && !isPreprintDoi(item.data.DOI) ? 0.01 : 0;
+    // Published copies beat preprints, and the work's own record beats a saved web page of it.
+    const published =
+      (item.data.itemType !== "preprint" && !isPreprintDoi(item.data.DOI) ? 0.01 : 0) + (isWebPageItem(item.data) ? 0 : 0.005);
     if (!best || strength + published > best.strength + best.published) best = { item, strength, published };
   }
   return best;

@@ -5,7 +5,7 @@ import { titleTokens, zoteroMatchStrength, isPreprintDoi, recordArxivId } from "
 import { normalizeAuthors, normalizeTitle } from "../src/normalize.ts";
 import { cleanAbstract } from "../src/abstractPolicy.ts";
 import { inferLenses } from "../src/lensInfer.ts";
-import { matchStrength, matchableZoteroItem, zoteroItemDoi } from "../src/zoteroItem.ts";
+import { isWebPageItem, matchStrength, matchableZoteroItem, zoteroItemDoi } from "../src/zoteroItem.ts";
 import { preScreenCandidate, screenRecord } from "../src/preScreen.ts";
 import { disciplineFromVenue, resolveDiscipline } from "../src/discipline.ts";
 import { COLOUR_CLASSES, ZOTERO_HEX, colourClassOf, documentOrder, effectivePalette, overrideTagOf, pageOf, paperReadDepthFor } from "../src/highlights.ts";
@@ -172,4 +172,20 @@ test("zoteroItemDoi reads the DOI field, then Extra, then a publisher /doi/ link
   assert.equal(zoteroItemDoi({ url: "https://dl.acm.org/doi/10.1145/3630107?casa_token=x" }), "10.1145/3630107");
   assert.equal(zoteroItemDoi({ url: "https://www.fast.ai/posts/2026-01-21-reading-LLMs/" }), undefined);
   assert.equal(zoteroItemDoi(undefined), undefined);
+  // The view a link names after the DOI is not part of it.
+  assert.equal(zoteroItemDoi({ url: "https://onlinelibrary.wiley.com/doi/10.1111/j.1467-8721.2008.00599.x/full" }), "10.1111/j.1467-8721.2008.00599.x");
+  assert.equal(zoteroItemDoi({ url: "https://onlinelibrary.wiley.com/doi/abs/10.1002/kpm.378/abstract" }), "10.1002/kpm.378");
+  assert.equal(zoteroItemDoi({ url: "https://www.emerald.com/insight/content/doi/10.1108/JD-01-2020-0001/full/html" }), "10.1108/jd-01-2020-0001");
+  assert.equal(zoteroItemDoi({ url: "https://dl.acm.org/doi/10.1145/3630107/" }), "10.1145/3630107");
+  // A chapter's link often names its book: a book section, and a /doi/book/ link, give no DOI.
+  assert.equal(zoteroItemDoi({ itemType: "bookSection", url: "https://journals.sagepub.com/doi/10.4135/9781446200001.n3" }), undefined);
+  assert.equal(zoteroItemDoi({ url: "https://journals.sagepub.com/doi/book/10.4135/9781446200001" }), undefined);
+});
+
+test("a saved web page of a paper does not outrank the paper's own record in a match", () => {
+  const rec = { title: "Emotions and the Systematization of Connective Labor", authors: ["Allison J. Pugh"], year: 2021, doi: "10.1177/02632764211049475" };
+  const web = { itemType: "webpage", title: rec.title, url: "https://journals.sagepub.com/doi/epub/10.1177/02632764211049475" };
+  assert.ok(matchStrength(rec, web) > 0, "the web page matches by the DOI in its link");
+  assert.equal(isWebPageItem(web), true);
+  assert.equal(isWebPageItem({ itemType: "journalArticle" }), false);
 });
