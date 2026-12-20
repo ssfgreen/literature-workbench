@@ -1,15 +1,74 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PaperNode } from "../../types";
 import { loadProjectIndex, loadProjectSeed } from "../../utils/projectLoad";
 import { resolveEntries } from "../../utils/projectMatch";
 import type { ListStatuses, Status } from "../../utils/projectModel";
-import { useProjectNav } from "../../utils/projectNav";
+import { activeFilterCount, setProjectNav, useProjectNav } from "../../utils/projectNav";
 import { useProjectState } from "../../utils/projectStore";
 import type { ProjectIndexItem, ProjectSeed } from "../../utils/projectTypes";
 import type { ReadingList } from "../../utils/readingListStore";
+import type { TabKey } from "../../utils/urlRouter";
+import { ReadSwitch } from "../ReadSwitch";
 import { publishModel, retryProjectLoads, useLoadAttempt, useModels, withdrawModel } from "./bridge";
 import { ProjectTree } from "./ProjectTree";
+import { SideFilters } from "./SideFilters";
 import "./projects.css";
+
+// Whether the wide sidebar can be shown beside the page (a wide screen, and projects to list). The page's
+// header reads it to offer the menu button that reopens a closed sidebar, and the Read switch to know it
+// lives in the sidebar.
+let sideAvailable = false;
+const sideListeners = new Set<() => void>();
+function setSideAvailable(v: boolean) {
+  if (sideAvailable === v) return;
+  sideAvailable = v;
+  for (const l of [...sideListeners]) l();
+}
+const subscribeSide = (fn: () => void) => {
+  sideListeners.add(fn);
+  return () => {
+    sideListeners.delete(fn);
+  };
+};
+export const useSideAvailable = (): boolean => useSyncExternalStore(subscribeSide, () => sideAvailable, () => false);
+
+/** Opens or closes the wide sidebar, and puts the focus on the button that undoes it. */
+export function setSideClosed(closed: boolean): void {
+  setProjectNav({ sideClosed: closed });
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(closed ? ".proj-side-open" : ".proj-side-close")?.focus());
+}
+
+/**
+ * The menu button that reopens the closed sidebar, at the left of the page's header. When filters are set
+ * it says so, so they are not hidden state.
+ */
+export const SideOpener: React.FC = () => {
+  const nav = useProjectNav();
+  const filtered = !!nav.project && activeFilterCount(nav) > 0;
+  return (
+    <span className="proj-side-opener">
+      <button
+        type="button"
+        className="proj-side-open"
+        aria-expanded={false}
+        aria-controls="proj-side"
+        aria-label={filtered ? "Open the sidebar (filters are set)" : "Open the sidebar"}
+        title="Open the sidebar: lists, projects and filters"
+        onClick={() => setSideClosed(false)}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+        {filtered && <span className="proj-side-dot" aria-hidden="true" />}
+      </button>
+      {filtered && (
+        <button type="button" className="proj-side-filtered" onClick={() => setSideClosed(false)} title="Filters are set: open the sidebar to see or clear them">
+          Filtered
+        </button>
+      )}
+    </span>
+  );
+};
 
 /**
  * Holds one project's data for the sidebar and the project view: loads the seed, owns the owner's saved
@@ -57,7 +116,7 @@ const Where: React.FC<{ index: ProjectIndexItem[] }> = ({ index }) => {
   const nav = useProjectNav();
   const models = useModels();
   const item = index.find((p) => p.id === nav.project);
-  if (!item) return <span className="proj-faint">Reading list</span>;
+  if (!item) return <span className="proj-faint">All works</span>;
   const theme = models.get(item.id)?.seed.themes.find((t) => t.id === nav.section);
   return <span className="proj-faint">{theme ? `${item.title} · ${theme.code}` : item.title}</span>;
 };
@@ -66,7 +125,7 @@ const Where: React.FC<{ index: ProjectIndexItem[] }> = ({ index }) => {
  * The left sidebar of the Reading List tab: the plain list, then each project with its sections (and, in
  * the Read view, the works of one section) as a tree. On a phone it is a button that opens the tree as a sheet.
  */
-export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, PaperNode>; list: ReadingList }> = ({ listCount, nodes, list }) => {
+export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, PaperNode>; list: ReadingList; onTab: (t: TabKey) => void }> = ({ listCount, nodes, list, onTab }) => {
   const [index, setIndex] = useState<ProjectIndexItem[]>([]);
   const [indexFailed, setIndexFailed] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -75,23 +134,6 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
   const sheetEl = useRef<HTMLDivElement>(null);
   const phone = usePhone();
   const opener = useRef<HTMLButtonElement>(null);
-  // On a wide screen the sidebar can fold away to a thin rail; remembered in this browser.
-  const [hidden, setHidden] = useState(() => {
-    try {
-      return localStorage.getItem("lit_reading_sidebar_hidden") === "1";
-    } catch {
-      return false;
-    }
-  });
-  const toggleHidden = () =>
-    setHidden((v) => {
-      try {
-        localStorage.setItem("lit_reading_sidebar_hidden", v ? "0" : "1");
-      } catch {
-        /* private mode */
-      }
-      return !v;
-    });
   useEffect(() => {
     let live = true;
     void loadProjectIndex().then((i) => {
@@ -109,7 +151,13 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
   }, [phone]);
   // No projects: no sidebar, and the tab is as it was. But if the index failed while a project is chosen,
   // say so and offer to try again, or the sidebar would stay away for good.
-  if (index.length === 0 && !(indexFailed && nav.project)) return null;
+  const shown = !(index.length === 0 && !(indexFailed && nav.project));
+  const available = shown && !phone;
+  useEffect(() => {
+    setSideAvailable(available);
+  }, [available]);
+  useEffect(() => () => setSideAvailable(false), []);
+  if (!shown) return null;
 
   // The hosts sit beside the sidebar element, never inside it, so crossing the phone breakpoint (which
   // swaps <aside> for <div>) does not remount them and lose their state.
@@ -148,19 +196,19 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
     return (
       <>
         {hosts}
-        <aside className={`proj-side ${hidden ? "is-hidden" : ""}`} aria-label="Projects and sections">
-          <button
-            type="button"
-            className="proj-side-toggle"
-            aria-expanded={!hidden}
-            title={hidden ? "Show the projects sidebar" : "Hide the projects sidebar"}
-            aria-label={hidden ? "Show the projects sidebar" : "Hide the projects sidebar"}
-            onClick={toggleHidden}
-          >
-            {hidden ? "»" : "«"}
-          </button>
-          {!hidden && (tree ?? <ProjectTree index={index} listCount={listCount} />)}
-        </aside>
+        {/* Closed, the sidebar is gone; the page's header has the button that brings it back. */}
+        {!nav.sideClosed && (
+          <aside id="proj-side" className="proj-side" aria-label="Read sidebar">
+            <div className="proj-side-top">
+              <button type="button" className="proj-side-close" aria-expanded={true} aria-controls="proj-side" title="Close the sidebar" aria-label="Close the sidebar" onClick={() => setSideClosed(true)}>
+                «
+              </button>
+              <ReadSwitch tab="reading" onTab={onTab} />
+            </div>
+            {tree ?? <ProjectTree index={index} listCount={listCount} />}
+            {nav.project && <SideFilters />}
+          </aside>
+        )}
       </>
     );
   return (
@@ -168,7 +216,7 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
       {hosts}
       <div className="proj-side proj-side-phone">
         <button ref={opener} className="proj-side-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}>
-          <span>Projects and sections</span>
+          <span>{nav.project ? "Sections and filters" : "Projects and sections"}</span>
           <Where index={index} />
           <span aria-hidden="true">▾</span>
         </button>
@@ -177,12 +225,15 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
             <div className="proj-sheet-back" onClick={close} />
             <div ref={sheetEl} className="proj-sheet" role="dialog" aria-modal="true" aria-label="Projects and sections" onKeyDown={trap}>
               <div className="proj-sheet-head">
-                <b>Projects and sections</b>
+                <b>{nav.project ? "Sections and filters" : "Projects and sections"}</b>
                 <button className="tab-btn" onClick={close}>
                   Close
                 </button>
               </div>
-              {tree ?? <ProjectTree index={index} listCount={listCount} onPick={close} autoFocus />}
+              <div className="proj-sheet-body">
+                {tree ?? <ProjectTree index={index} listCount={listCount} onPick={close} autoFocus />}
+                {nav.project && <SideFilters idSuffix="-sheet" />}
+              </div>
             </div>
           </>
         )}

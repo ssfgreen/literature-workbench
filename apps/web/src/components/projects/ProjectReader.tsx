@@ -1,15 +1,15 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkBadges } from "../WorkBadges";
-import { ReadingListButton } from "../ReadingListTable";
-import { ZoteroOrFindIt, FindItButtons } from "../FindItLinks";
+import { OpenInZoteroLink, FindItButtons } from "../FindItLinks";
 import { AVAILABILITY_LABELS, resolveCompanion } from "../../utils/projectMatch";
 import { PRIORITY_LABELS, stepTarget } from "../../utils/projectModel";
 import { setProjectNav } from "../../utils/projectNav";
 import { currentItem } from "../../utils/projectTree";
 import type { ProjectCtx } from "./ctx";
+import type { HeaderSlotProps } from "./ProjectHeader";
 import { NotesEditor } from "./NotesEditor";
 import type { RichNotesHandle } from "./RichNotes";
-import { AvailChip, ListNotes, shortLabel, sourceLink, workOf } from "./parts";
+import { sourceLink, workOf } from "./parts";
 import { PriorityChip } from "./PriorityChip";
 import { ReaderRail } from "./ReaderRail";
 import { enterFocusMode } from "./FocusReader";
@@ -21,6 +21,8 @@ import { notesPlain } from "../../utils/notesText";
 
 // The paper as text from its PDF in Zotero, with the agent's passages: loaded only when it is asked for.
 const FocusPdfReader = lazy(() => import("../FocusPdfReader"));
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 const LIST_SAID = { not_in_store: "not in store", parked: "parked", in_library: "in library", in_store: "in store" } as const;
 
@@ -56,6 +58,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const wide = useWide();
   // Full text in place of the abstract, as in focus mode. The choice is kept while moving through the list.
   const [full, setFull] = useState(false);
+  const [checksOpen, setChecksOpen] = useState(false);
   const focusIndex = useFocusIndex();
 
   const current = useMemo(
@@ -181,14 +184,15 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
           </button>
         </div>
         <div className="proj-paper" ref={pane} tabIndex={-1} aria-label="The work">
-          <div className="proj-crumb">
-            <span>{theme?.code}</span>
-            <PriorityChip priority={current.priority} listPriority={e.priority} disabled={ctx.locked} onChange={(p) => store.setPriority(e.id, p)} />
-            <span className="proj-faint">
+          <div className="proj-meta">
+            <PriorityChip variant="text" priority={current.priority} listPriority={e.priority} disabled={ctx.locked} onChange={(p) => store.setPriority(e.id, p)} />
+            {e.read_first && <span>· read first</span>}
+            <span title={AVAILABILITY_LABELS[current.availability]}>· {lower(AVAILABILITY_LABELS[current.availability])}</span>
+            {!agrees && <span title="What the reading list said about where this work is">· the list said {LIST_SAID[e.source_tag]}</span>}
+            <span title={[`${posInGroup} of ${sameGroup.length} ${PRIORITY_LABELS[current.priority]} in ${theme?.code ?? "this theme"}`, groupTitle, e.number ? `Number ${e.number} in the list` : ""].filter(Boolean).join(" · ")}>
+              · {theme?.code ? `${theme.code} ` : ""}
               {posInGroup} of {sameGroup.length}
             </span>
-            {groupTitle && <span className="proj-faint">· {groupTitle}</span>}
-            {e.read_first && <span className="proj-first">first</span>}
           </div>
           <h3 className="proj-ptitle">
             {node && <WorkBadges work={node} size={16} />}
@@ -198,52 +202,66 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
             {node ? node.authors.join(", ") : e.authors} · {node?.year ?? e.year}
             {(node?.venue ?? e.container) ? ` · ${node?.venue ?? e.container}` : ""}
           </p>
-          <div className="proj-flags">
-            <AvailChip availability={current.availability} />
-            {!agrees && <span className="proj-faint">The list said: {LIST_SAID[e.source_tag]}</span>}
-            {e.number && <span className="proj-faint">Number {e.number} in the list</span>}
-          </div>
-          {e.checks?.map((c) => (
-            <p key={c} className="proj-check">
-              Check: {c}
-            </p>
-          ))}
           <div className="proj-links">
             {src && !(src.label === "DOI" && !node?.zotero_item_key && (!node || node.doi)) && (
               <a className="ext-link" href={src.href} target="_blank" rel="noreferrer">
                 {src.label}
               </a>
             )}
-            {node ? <ZoteroOrFindIt work={node} /> : <FindItButtons work={workOf(e)} />}
+            {node?.zotero_item_key ? <OpenInZoteroLink work={node} label="Zotero" /> : <FindItButtons work={node ?? workOf(e)} />}
             {node && (
               <>
-                <button className="ext-link" onClick={() => ctx.onOpenPage(node.id)}>
-                  Paper page →
+                <button type="button" className="ext-link" onClick={() => ctx.onOpenPage(node.id)}>
+                  Paper page
                 </button>
-                <button className="ext-link" onClick={() => ctx.onSelectPaper(node.id)}>
-                  Show in graph
+                <button type="button" className="ext-link" onClick={() => ctx.onSelectPaper(node.id)} title="Show in the graph">
+                  Graph
                 </button>
               </>
             )}
+            {!!e.checks?.length && (
+              <button type="button" className="ext-link proj-checks-link" aria-expanded={checksOpen} onClick={() => setChecksOpen((o) => !o)} title={e.checks.map((c) => `Check: ${c}`).join("\n")}>
+                {e.checks.length} {e.checks.length === 1 ? "check" : "checks"}
+              </button>
+            )}
             {node && current.availability === "library" && (
-              <ReadingListButton mode={ctx.list.mode} onList={onList} onToggle={() => ctx.list.toggleProject(node.id, ctx.seed.reading_list_tag)} />
+              <button
+                type="button"
+                className={`ext-link proj-listlink ${onList ? "is-on" : ""}`}
+                disabled={ctx.list.mode === "loading" || ctx.list.mode === "error"}
+                onClick={() => ctx.list.toggleProject(node.id, ctx.seed.reading_list_tag)}
+                title={`${onList ? "On reading list: click to remove" : "Add to reading list"}${ctx.list.mode === "browser" ? ". No database connection here: the reading list is kept in this browser only." : ""}`}
+                aria-pressed={onList}
+                data-reading-toggle
+              >
+                {onList ? "On reading list ✓" : "Add to reading list"}
+              </button>
             )}
           </div>
+          {checksOpen &&
+            e.checks?.map((c) => (
+              <p key={c} className="proj-check">
+                Check: {c}
+              </p>
+            ))}
           <section className="proj-fromlist" aria-label="From the reading list">
-            <h4>From the reading list</h4>
-            <ListNotes entry={e} />
-            {e.reading_hint && <p className="proj-faint">Reading hint: {e.reading_hint}</p>}
+            {e.notes.map((n) => (
+              <p key={n.label} className="proj-listblock">
+                <span className="proj-listblock-label">{n.label}</span> {n.text}
+              </p>
+            ))}
+            {e.reading_hint && <p className="proj-listblock proj-faint">Reading hint: {e.reading_hint}</p>}
             {e.companions?.map((c) => {
               const l = resolveCompanion(c, nodesArr);
               return (
                 <p key={c.citation} className="proj-companion">
-                  <b>Read with:</b> {c.citation}{" "}
+                  <span className="proj-listblock-label">Read with</span> {c.citation}{" "}
                   {l ? (
                     <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(l.node.id)}>
                       Paper page →
                     </button>
                   ) : c.doi ? (
-                    <a className="ext-link" href={`https://doi.org/${c.doi}`} target="_blank" rel="noreferrer">
+                    <a className="proj-linkbtn" href={`https://doi.org/${c.doi}`} target="_blank" rel="noreferrer">
                       DOI
                     </a>
                   ) : null}
@@ -251,20 +269,22 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
               );
             })}
           </section>
-          <div className="proj-texthead">
-            <h4>{showFull ? "Full text" : "Abstract"}</h4>
-            {canFull && (
+          {canFull && (
+            <div className="proj-texthead" role="group" aria-label="Show the abstract or the full text">
+              <button type="button" className="proj-texttab" aria-pressed={!showFull} onClick={() => setFull(false)}>
+                Abstract
+              </button>
               <button
                 type="button"
-                className="proj-linkbtn"
+                className="proj-texttab"
                 aria-pressed={showFull}
-                onClick={() => setFull((f) => !f)}
-                title={showFull ? "Back to the abstract" : canRead ? "Read the paper here as text from its PDF in Zotero, with the AI focus passages where there are some" : "Read the full text, with the AI focus highlights where there are some"}
+                onClick={() => setFull(true)}
+                title={canRead ? "Read the paper here as text from its PDF in Zotero, with the AI focus passages where there are some" : "Read the full text, with the AI focus highlights where there are some"}
               >
-                {showFull ? "Abstract" : "Full text"}
+                Full text
               </button>
-            )}
-          </div>
+            </div>
+          )}
           {showFull && canRead ? (
             <Suspense fallback={<p className="proj-faint">Loading the paper...</p>}>
               <FocusPdfReader
@@ -314,29 +334,22 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
               store.setStatus(e.id, "done");
               step(1, true);
             }}
+            footStart={
+              <button type="button" className="proj-steplink" onClick={() => step(-1)} disabled={!prevId} title="Previous work (k or ←)">
+                ← Prev
+              </button>
+            }
+            footEnd={
+              <>
+                <button type="button" className="proj-steplink" onClick={() => step(1)} disabled={!nextId} title="Next work (j or →)">
+                  Next →
+                </button>
+                <button type="button" className="proj-steplink proj-keyshelp" onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
+                  ?
+                </button>
+              </>
+            }
           />
-          <div className="proj-stepper">
-            <button className="tab-btn" onClick={() => step(-1)} disabled={!prevId}>
-              ← Prev
-            </button>
-            {position}
-            <button className="tab-btn" onClick={() => step(1)} disabled={!nextId}>
-              Next →
-            </button>
-            <button
-              className="tab-btn proj-focus-enter"
-              onClick={() => {
-                store.flushNotes(e.id);
-                enterFocusMode(e.id);
-              }}
-              title="Full screen: one abstract and your notes, nothing else (f)"
-            >
-              Focus
-            </button>
-            <button className="proj-linkbtn proj-keyshelp" onClick={() => setHelp(true)} title="Keyboard shortcuts">
-              Keys ?
-            </button>
-          </div>
         </div>
         <div className="proj-bottombar">
           <button className="tab-btn" onClick={() => step(-1)} disabled={!prevId}>
@@ -399,5 +412,20 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
         </div>
       )}
     </div>
+  );
+};
+
+/**
+ * The Read view's part of the page header (see HeaderSlotProps in ProjectHeader.tsx): where the open work
+ * is in the queue, "1 of 20". The breadcrumb before it is the header's own.
+ */
+export const ReadHeaderSlot: React.FC<HeaderSlotProps> = ({ ctx }) => {
+  const current = currentItem(ctx.all, ctx.queue, ctx.nav.entry, ctx.section) ?? ctx.all[0];
+  if (!current) return null;
+  const index = ctx.queue.findIndex((q) => q.entry.id === current.entry.id);
+  return (
+    <span className="proj-headpos">
+      {index >= 0 ? `${index + 1} of ${ctx.queue.length}` : ctx.queue.length === 0 ? "None shown" : `Not in queue (${ctx.queue.length})`}
+    </span>
   );
 };

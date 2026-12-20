@@ -1,12 +1,12 @@
-import React, { useEffect, useRef, useState } from "react";
-import { AVAILABILITY_LABELS, entryIdentifier, type Availability } from "../../utils/projectMatch";
-import { PRIORITIES, PRIORITY_LABELS, STATUSES, STATUS_LABELS, themeProgress } from "../../utils/projectModel";
-import { clearFilters, setProjectNav, toggleIn } from "../../utils/projectNav";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { entryIdentifier } from "../../utils/projectMatch";
+import { PRIORITIES, PRIORITY_LABELS, themeProgress } from "../../utils/projectModel";
+import { clearFilters, setProjectNav } from "../../utils/projectNav";
+import { currentItem } from "../../utils/projectTree";
 import { enterFocusMode } from "./FocusReader";
+import { SideOpener, useSideAvailable } from "./ProjectScopeBar";
 import type { ProjectCtx } from "./ctx";
 import { copyText, shortLabel } from "./parts";
-
-const AVAILABILITIES: Availability[] = ["library", "candidate", "none"];
 
 /** Markdown of the owner's notes, grouped by theme, in the list's order. */
 export function notesMarkdown(ctx: ProjectCtx): string {
@@ -19,13 +19,6 @@ export function notesMarkdown(ctx: ProjectCtx): string {
   }
   return out.join("\n") + "\n";
 }
-
-const Group: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <div className="proj-fgroup" role="group" aria-label={label}>
-    <span className="proj-flabel">{label}</span>
-    <div className="proj-fpills">{children}</div>
-  </div>
-);
 
 /** The sync passcode prompt and the notices about notes not saved. Shown in the header, or in focus mode. */
 export const SaveNotices: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
@@ -85,22 +78,152 @@ export const SaveNotices: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   );
 };
 
-export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void }> = ({ ctx, onAbout }) => {
+/** "107 works · Read in full 0 of 30 done · Skim 0 of 38 · Cite only 0 of 32": the whole project's progress. */
+export function projectStats(ctx: ProjectCtx): string {
+  const progress = themeProgress(ctx.seed, ctx.state, ctx.links, undefined, ctx.listStatuses);
+  const parts = PRIORITIES.filter((p) => p !== "aside").map((p) => `${PRIORITY_LABELS[p]} ${progress.byPriority[p].done} of ${progress.byPriority[p].total}${p === "full" ? " done" : ""}`);
+  return [`${ctx.seed.entries.length} works`, ...parts].join(" · ");
+}
+
+/** A section's name as the tree shows it: "B1 Lesson planning as teachers' work", or "Discussion". */
+export const sectionLabel = (t: { code: string; title: string }, sep = " "): string => (t.code === t.title ? t.title : `${t.code}${sep}${t.title}`);
+
+export interface MenuItem {
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  checked?: boolean;
+  title?: string;
+}
+
+/**
+ * A button that drops down a short menu. Arrow keys move through the items, Escape or a click elsewhere
+ * closes it and gives the focus back to the button. While it is open the Read view's single keys pause
+ * (they look for .proj-menu).
+ */
+export const PopMenu: React.FC<{
+  label: React.ReactNode;
+  ariaLabel?: string;
+  title?: string;
+  className?: string;
+  align?: "left" | "right";
+  items: MenuItem[];
+  note?: React.ReactNode;
+}> = ({ label, ariaLabel, title, className, align = "left", items, note }) => {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    menu.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus();
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("touchstart", onDown);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("touchstart", onDown);
+    };
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      return close();
+    }
+    if (e.key === "Tab") return setOpen(false);
+    const list = [...(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
+    if (list.length === 0) return;
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    let next = -1;
+    if (e.key === "ArrowDown") next = (at + 1) % list.length;
+    else if (e.key === "ArrowUp") next = (at - 1 + list.length) % list.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = list.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    list[next].focus();
+  };
+  const checkable = items.some((i) => i.checked !== undefined);
+  return (
+    <span className={`proj-popmenu ${className ?? ""}`} ref={wrap} onKeyDown={open ? onKeyDown : undefined}>
+      <button ref={button} type="button" className="proj-popmenu-btn" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={ariaLabel} title={title} onClick={() => setOpen(!open)}>
+        {label}
+      </button>
+      {open && (
+        <div id={id} ref={menu} className={`proj-menu proj-menu-${align}`} role="menu">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              type="button"
+              role={checkable ? "menuitemradio" : "menuitem"}
+              aria-checked={checkable ? !!it.checked : undefined}
+              className="proj-menu-item"
+              disabled={it.disabled}
+              title={it.title}
+              onClick={() => {
+                close();
+                it.onSelect();
+              }}
+            >
+              {it.label}
+            </button>
+          ))}
+          {note && <div className="proj-menu-note">{note}</div>}
+        </div>
+      )}
+    </span>
+  );
+};
+
+/** The ▾ after the section's name: go to another section of the project, or the whole project. */
+export const SectionMenu: React.FC<{ ctx: ProjectCtx; label?: React.ReactNode; className?: string }> = ({ ctx, label, className }) => (
+  <PopMenu
+    className={`proj-secmenu ${className ?? ""}`}
+    label={
+      <>
+        {label}
+        <span className="proj-caret" aria-hidden="true">
+          ▾
+        </span>
+      </>
+    }
+    ariaLabel={label ? undefined : "Go to another section"}
+    title="Go to another section, or the whole project"
+    items={[
+      { label: "The whole project", checked: ctx.section === null, onSelect: () => setProjectNav({ section: null }) },
+      ...ctx.seed.themes.map((t) => ({ label: sectionLabel(t), checked: ctx.section === t.id, onSelect: () => setProjectNav({ section: t.id }) })),
+    ]}
+  />
+);
+
+/** What the view puts in the header row, after the breadcrumb: its position, title or progress. */
+export interface HeaderSlotProps {
+  ctx: ProjectCtx;
+  /** The sidebar is beside the page, so it already shows the project and section. */
+  sideOpen: boolean;
+}
+
+/**
+ * The project page's one header row: the sidebar's menu button when it is closed, a breadcrumb (when the
+ * sidebar is not there to show where you are), the view's own summary (`Slot`), then the Table, Read and
+ * Focus tabs and a "..." menu with the list's other actions. Notices about saving sit under it.
+ *
+ * `ownsTitle`: the view's slot shows the section's name itself (the Table), so the breadcrumb stops at the project.
+ */
+export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void; Slot: React.ComponentType<HeaderSlotProps>; ownsTitle?: boolean }> = ({ ctx, onAbout, Slot, ownsTitle }) => {
   const { seed, nav, store } = ctx;
   const [copied, setCopied] = useState<string | null>(null);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [phone, setPhone] = useState(() => typeof matchMedia === "function" && matchMedia("(max-width: 760px)").matches);
-  useEffect(() => {
-    const m = matchMedia("(max-width: 760px)");
-    const on = () => setPhone(m.matches);
-    on();
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  // The filters fold away in the Read view and on a phone, behind one button.
-  const reading = nav.view === "read" || phone;
-  const active = nav.priorities.length + nav.statuses.length + nav.availability.length + (nav.find.trim() ? 1 : 0);
-  const progress = themeProgress(seed, ctx.state, ctx.links, undefined, ctx.listStatuses);
+  const side = useSideAvailable();
+  const sideOpen = side && !nav.sideClosed;
   const sectionTheme = seed.themes.find((t) => t.id === ctx.section);
   const inScope = ctx.scoped.length;
   const hidden = ctx.queue.length !== inScope;
@@ -113,70 +236,95 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void }> =
 
   return (
     <section className="proj-header" aria-label={`${seed.title} project`}>
-      <div className="proj-title-row">
-        <h2>{seed.title}</h2>
-        <div className="proj-toggle" role="group" aria-label="View">
-          <button className={`pill ${nav.view === "table" ? "active" : ""}`} aria-pressed={nav.view === "table"} onClick={() => setProjectNav({ view: "table" })}>
+      <div className="proj-headrow">
+        {side && nav.sideClosed && <SideOpener />}
+        {!sideOpen && (
+          <nav className="proj-crumbs" aria-label="Where you are">
+            <button
+              type="button"
+              className="proj-crumb-project"
+              aria-current={ctx.section === null ? "page" : undefined}
+              title={ctx.section ? "Show the whole project" : projectStats(ctx)}
+              onClick={() => setProjectNav({ section: null })}
+            >
+              {seed.title}
+            </button>
+            <span className="proj-crumb-sep" aria-hidden="true">
+              /
+            </span>
+            {!ownsTitle && <SectionMenu ctx={ctx} className="proj-crumb-section" label={sectionTheme ? sectionLabel(sectionTheme) : "All sections"} />}
+          </nav>
+        )}
+        <div className="proj-headslot">
+          <Slot ctx={ctx} sideOpen={sideOpen} />
+        </div>
+        {hidden && (
+          <span className="proj-showing" role="status">
+            Showing {ctx.queue.length} of {inScope} ·{" "}
+            <button className="proj-linkbtn" onClick={clearFilters}>
+              Clear filters
+            </button>
+          </span>
+        )}
+        <span className="proj-spacer" />
+        <div className="proj-viewtabs" role="group" aria-label="View">
+          <button type="button" className={`proj-viewtab ${nav.view === "table" ? "active" : ""}`} aria-pressed={nav.view === "table"} onClick={() => setProjectNav({ view: "table" })}>
             Table
           </button>
           <button
-            className={`pill ${nav.view === "read" ? "active" : ""}`}
+            type="button"
+            className={`proj-viewtab ${nav.view === "read" ? "active" : ""}`}
             aria-pressed={nav.view === "read"}
             onClick={() => setProjectNav({ view: "read", entry: nav.entry ?? ctx.next })}
           >
             Read
           </button>
-          <button className="pill" onClick={() => enterFocusMode(nav.entry, nav.view)} title="Full screen: one abstract and your notes, in priority order">
+          <button
+            type="button"
+            className="proj-viewtab"
+            onClick={() => {
+              // From the Read view: the work on screen (which may not be nav.entry), its notes sent first.
+              const open = nav.view === "read" ? (currentItem(ctx.all, ctx.queue, nav.entry, ctx.section) ?? ctx.all[0])?.entry.id ?? nav.entry : nav.entry;
+              if (open) store.flushNotes(open);
+              enterFocusMode(open, nav.view);
+            }}
+            title="Full screen: one abstract and your notes, in priority order (f)"
+          >
             Focus
           </button>
         </div>
-      </div>
-      {sectionTheme && (
-        <p className="proj-section-line">
-          Section in view: <b>{sectionTheme.code === sectionTheme.title ? sectionTheme.title : `${sectionTheme.code} ${sectionTheme.title}`}</b> ({inScope} {inScope === 1 ? "work" : "works"}) ·{" "}
-          <button className="proj-linkbtn" onClick={() => setProjectNav({ section: null })}>
-            Show the whole project
-          </button>
-        </p>
-      )}
-      <p className="proj-counts">
-        {seed.entries.length} works
-        {PRIORITIES.filter((p) => p !== "aside").map((p) => (
-          <span key={p}>
-            {" "}
-            · {PRIORITY_LABELS[p]} {progress.byPriority[p].done}
-            {p === "full" ? " of " : " of "}
-            {progress.byPriority[p].total}
-            {p === "full" ? " done" : ""}
-          </span>
-        ))}
-      </p>
-      <div className="proj-actions">
-        {phone && (
-          <button className="tab-btn proj-focus-start" onClick={() => enterFocusMode(nav.entry, nav.view)}>
-            Focus mode ⤢
-          </button>
-        )}
-        <span className="proj-spacer" />
-        {reading && (
-          <button className="tab-btn" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
-            Filters{active ? ` (${active})` : ""} {filtersOpen ? "▴" : "▾"}
-          </button>
-        )}
-        <button className="tab-btn" onClick={onAbout}>
-          About this list ▸
-        </button>
-        <button
-          className="tab-btn"
-          disabled={withNotes === 0}
-          title="Copy all your notes as Markdown, grouped by theme"
-          onClick={() => void copyText(notesMarkdown(ctx)).then((ok) => flash(ok ? "notes" : "notes-failed"))}
-        >
-          Copy my notes
-        </button>
-        <span className="proj-faint" role="status">
-          {copied === "notes" ? "Copied." : copied === "notes-failed" ? "Could not copy." : copied === "ids" ? "Copied." : copied === "ids-failed" ? "Could not copy." : ""}
+        <span className="proj-faint proj-copied" role="status">
+          {copied === "notes" || copied === "ids" ? "Copied." : copied === "notes-failed" || copied === "ids-failed" ? "Could not copy." : ""}
         </span>
+        <PopMenu
+          className="proj-more"
+          align="right"
+          ariaLabel="More for this list"
+          title="More for this list"
+          label={
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="3" cy="8" r="1.5" fill="currentColor" />
+              <circle cx="8" cy="8" r="1.5" fill="currentColor" />
+              <circle cx="13" cy="8" r="1.5" fill="currentColor" />
+            </svg>
+          }
+          items={[
+            { label: "About this list", onSelect: onAbout },
+            {
+              label: "Copy my notes",
+              disabled: withNotes === 0,
+              title: "Copy all your notes as Markdown, grouped by theme",
+              onSelect: () => void copyText(notesMarkdown(ctx)).then((ok) => flash(ok ? "notes" : "notes-failed")),
+            },
+            {
+              label: `Copy ${missing.length} DOIs and links`,
+              disabled: missing.length === 0,
+              title: "Copy the DOI or link of each work the catalogue lacks, one per line, to search a store for",
+              onSelect: () => void copyText(missing.map((m) => entryIdentifier(m.entry)).join("\n")).then((ok) => flash(ok ? "ids" : "ids-failed")),
+            },
+          ]}
+          note={projectStats(ctx)}
+        />
       </div>
 
       {store.mode === "browser" && <p className="proj-notice">No database connection here: notes and statuses are kept in this browser only.</p>}
@@ -189,75 +337,6 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void }> =
         </p>
       )}
       {!nav.focusMode && <SaveNotices ctx={ctx} />}
-
-      <div className="proj-filters" hidden={reading && !filtersOpen}>
-        <Group label="Priority">
-          {PRIORITIES.map((p) => (
-            <button key={p} className={`pill ${nav.priorities.includes(p) ? "active" : ""}`} aria-pressed={nav.priorities.includes(p)} onClick={() => setProjectNav({ priorities: toggleIn(nav.priorities, p) })}>
-              {PRIORITY_LABELS[p]}
-            </button>
-          ))}
-        </Group>
-        <Group label="Status">
-          {STATUSES.map((s) => (
-            <button key={s} className={`pill ${nav.statuses.includes(s) ? "active" : ""}`} aria-pressed={nav.statuses.includes(s)} onClick={() => setProjectNav({ statuses: toggleIn(nav.statuses, s) })}>
-              {STATUS_LABELS[s]}
-            </button>
-          ))}
-        </Group>
-        <Group label="In store">
-          {AVAILABILITIES.map((a) => (
-            <button key={a} className={`pill ${nav.availability.includes(a) ? "active" : ""}`} aria-pressed={nav.availability.includes(a)} onClick={() => setProjectNav({ availability: toggleIn(nav.availability, a) })}>
-              {AVAILABILITY_LABELS[a]}
-            </button>
-          ))}
-          <button
-            className="pill"
-            disabled={missing.length === 0}
-            title="Copy the DOI or link of each work the catalogue lacks, one per line, to search a store for"
-            onClick={() => void copyText(missing.map((m) => entryIdentifier(m.entry)).join("\n")).then((ok) => flash(ok ? "ids" : "ids-failed"))}
-          >
-            Copy {missing.length} DOIs and links
-          </button>
-        </Group>
-        <Group label="Books">
-          <button
-            className={`pill ${nav.hideBooks ? "active" : ""}`}
-            aria-pressed={nav.hideBooks}
-            title="Hide each book and list in its place the chapters to get, or the papers that stand in for it"
-            onClick={() => setProjectNav({ hideBooks: !nav.hideBooks })}
-          >
-            Chapters and papers instead of books
-          </button>
-        </Group>
-        <Group label="Order">
-          <button className={`pill ${nav.order === "list" ? "active" : ""}`} aria-pressed={nav.order === "list"} onClick={() => setProjectNav({ order: "list" })}>
-            List
-          </button>
-          <button className={`pill ${nav.order === "deepest" ? "active" : ""}`} aria-pressed={nav.order === "deepest"} onClick={() => setProjectNav({ order: "deepest" })}>
-            Deepest first
-          </button>
-          <button className={`pill ${nav.order === "ranked" ? "active" : ""}`} aria-pressed={nav.order === "ranked"} onClick={() => setProjectNav({ order: "ranked" })}>
-            Ranked
-          </button>
-        </Group>
-        <div className="proj-fgroup proj-find">
-          <label className="proj-flabel" htmlFor="proj-find">
-            Find
-          </label>
-          <input id="proj-find" className="search-input" type="search" placeholder="Title, author, notes" value={nav.find} onChange={(e) => setProjectNav({ find: e.target.value })} />
-        </div>
-      </div>
-      <p className="proj-showing" role="status" aria-live="polite">
-        {hidden && (
-          <>
-            Showing {ctx.queue.length} of {inScope} ·{" "}
-            <button className="proj-linkbtn" onClick={clearFilters}>
-              Clear filters
-            </button>
-          </>
-        )}
-      </p>
     </section>
   );
 };

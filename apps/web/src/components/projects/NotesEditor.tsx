@@ -2,7 +2,7 @@ import React, { forwardRef, useState } from "react";
 import { MAX_NOTES } from "../../utils/projectStore";
 import { PRIORITY_LABELS, STATUSES, STATUS_LABELS, type QueueItem } from "../../utils/projectModel";
 import type { ProjectCtx } from "./ctx";
-import { PriorityChip } from "./PriorityChip";
+import { PopMenu } from "./ProjectHeader";
 import { shortLabel } from "./parts";
 import { RichNotes, type RichNotesHandle } from "./RichNotes";
 
@@ -18,13 +18,19 @@ interface Props {
   onFinish: () => void;
   onEscape: () => void;
   onFocusChange: (focused: boolean) => void;
-  /** Focus mode: only the editor and its save line, without the heading, status or priority. */
+  /** Focus mode: only the editor and its save line, without the status. */
   bare?: boolean;
   placeholder?: string;
+  /** The Read view's footer row: what goes before the save line and status (Prev), and after them (Next). */
+  footStart?: React.ReactNode;
+  footEnd?: React.ReactNode;
 }
 
-/** the owner's free text notes for one work: the editor, its save line, the conflict bar, status and priority. */
-export const NotesEditor = forwardRef<RichNotesHandle, Props>(({ ctx, item, onFinish, onEscape, onFocusChange, bare, placeholder }, ref) => {
+/**
+ * the owner's free text notes for one work: the editor, the conflict bar, and a footer row with the save
+ * line and the status (with the caller's Prev and Next either side). Bare (focus mode): the save line above.
+ */
+export const NotesEditor = forwardRef<RichNotesHandle, Props>(({ ctx, item, onFinish, onEscape, onFocusChange, bare, placeholder, footStart, footEnd }, ref) => {
   const { store } = ctx;
   const id = item.entry.id;
   const text = store.notesFor(id);
@@ -71,15 +77,15 @@ export const NotesEditor = forwardRef<RichNotesHandle, Props>(({ ctx, item, onFi
   }
   if (store.mode === "error" && store.unsavedIds.includes(id)) line = "Not saved";
   const conflict = state.kind === "conflict" ? state.conflict : undefined;
+  const saveline = (
+    <span className={`proj-saveline ${state.kind === "unsaved" || state.kind === "conflict" || (store.mode === "error" && store.unsavedIds.includes(id)) ? "bad" : ""}`} role="status" aria-live="polite">
+      {line}
+    </span>
+  );
 
   return (
     <div className={`proj-notes ${bare ? "is-bare" : ""}`}>
-      <div className="proj-notes-head">
-        {!bare && <h3>My notes</h3>}
-        <span className={`proj-saveline ${state.kind === "unsaved" || state.kind === "conflict" || (store.mode === "error" && store.unsavedIds.includes(id)) ? "bad" : ""}`} role="status" aria-live="polite">
-          {line}
-        </span>
-      </div>
+      {bare && <div className="proj-notes-head">{saveline}</div>}
       {conflict && (
         <div className="proj-conflict" role="alert">
           <p>These notes were changed on another device.</p>
@@ -130,22 +136,28 @@ export const NotesEditor = forwardRef<RichNotesHandle, Props>(({ ctx, item, onFi
         </p>
       )}
       {!bare && (
-      <div className="proj-notes-foot">
-        <div className="proj-fgroup" role="group" aria-label="Status">
-          <span className="proj-flabel">Status</span>
-          <div className="proj-fpills">
-            {STATUSES.map((s) => (
-              <button key={s} className={`pill ${item.status === s ? "active" : ""}`} aria-pressed={item.status === s} disabled={locked} onClick={() => store.setStatus(id, s)}>
-                {STATUS_LABELS[s]}
-              </button>
-            ))}
+        <div className="proj-readfoot">
+          <div className="proj-readfoot-start">{footStart}</div>
+          <div className="proj-readfoot-mid">
+            {saveline}
+            <PopMenu
+              className={`proj-statusmenu is-${item.status}`}
+              align="right"
+              ariaLabel={`Status: ${STATUS_LABELS[item.status]}`}
+              title="Change the status (d toggles done)"
+              label={
+                <>
+                  {STATUS_LABELS[item.status]}
+                  <span className="proj-caret" aria-hidden="true">
+                    ▾
+                  </span>
+                </>
+              }
+              items={STATUSES.map((st) => ({ label: STATUS_LABELS[st], checked: item.status === st, disabled: locked, onSelect: () => store.setStatus(id, st) }))}
+            />
           </div>
+          <div className="proj-readfoot-end">{footEnd}</div>
         </div>
-        <div className="proj-fgroup">
-          <span className="proj-flabel">Priority</span>
-          <PriorityChip priority={item.priority} listPriority={item.entry.priority} disabled={locked} onChange={(p) => store.setPriority(id, p)} />
-        </div>
-      </div>
       )}
       <span className="proj-sr">Priority is {PRIORITY_LABELS[item.priority]}.</span>
     </div>

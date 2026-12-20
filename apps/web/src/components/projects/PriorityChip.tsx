@@ -8,10 +8,12 @@ interface Props {
   listPriority: Priority;
   disabled?: boolean;
   onChange: (p: Priority | null) => void;
+  /** "text": a quiet word with a caret (the Read view's meta line) in place of the filled chip. */
+  variant?: "chip" | "text";
 }
 
 /** The priority chip. Its words carry the meaning; the menu changes it (stored as an override). */
-export const PriorityChip: React.FC<Props> = ({ priority, listPriority, disabled, onChange }) => {
+export const PriorityChip: React.FC<Props> = ({ priority, listPriority, disabled, onChange, variant = "chip" }) => {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   const changed = priority !== listPriority;
@@ -43,10 +45,11 @@ export const PriorityChip: React.FC<Props> = ({ priority, listPriority, disabled
     >
       <button
         type="button"
-        className={`proj-chip proj-chip-${priority}`}
+        className={variant === "text" ? `proj-chip-text proj-chip-text-${priority}` : `proj-chip proj-chip-${priority}`}
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={variant === "text" ? `Priority: ${PRIORITY_LABELS[priority]}${changed ? `, changed from ${PRIORITY_LABELS[listPriority]}` : ""}` : undefined}
         title={changed ? `The list says ${PRIORITY_LABELS[listPriority]}` : "Change priority"}
         onClick={() => setOpen((o) => !o)}
       >

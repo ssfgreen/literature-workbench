@@ -3,39 +3,80 @@
 /* The sidebar: a tree of the plain list, the projects and their sections. It is a second column of the
    shell beside the page, so the top bar spans both columns. */
 .app-shell:has(> .proj-side) {
-  grid-template-columns: 252px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   grid-template-rows: 52px minmax(0, 1fr);
 }
 .app-shell:has(> .proj-side) > .topbar { grid-column: 1 / -1; }
-.app-shell:has(> .proj-side.is-hidden) { grid-template-columns: 32px minmax(0, 1fr); }
-.proj-side { position: relative; }
-.proj-side:not(.is-hidden):not(.proj-side-phone) { padding-top: 32px; }
-.proj-side.is-hidden { padding: 8px 0; overflow: hidden; }
-.proj-side-toggle {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 1;
+/* The wide sidebar: the Read switch, the tree, and the filters at the foot when there is room. Closed, it
+   is not there at all (the header's menu button brings it back). */
+.proj-side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  padding: 0 0 12px;
+}
+.proj-side-top { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 6px; }
+.proj-side-close {
+  align-self: flex-end;
   width: 22px;
   height: 22px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel);
+  border-radius: 5px;
+  background: transparent;
   color: var(--ink-muted);
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
 }
-.proj-side-toggle:hover { color: var(--ink); }
-.proj-side.is-hidden .proj-side-toggle { right: 4px; }
-.proj-side {
-  min-height: 0;
-  overflow-y: auto;
-  background: #fbfaf7;
-  border-right: 1px solid var(--border);
-  padding: 8px 0 16px;
+.proj-side-close:hover { color: var(--ink); border-color: var(--ink-faint); }
+.proj-side-close:focus-visible, .proj-side-open:focus-visible, .proj-side-filtered:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.proj-side-top .read-switch-pills button { flex: 1; min-width: 0; padding: 3px 6px; }
+.proj-side .proj-tree-wrap { flex: none; }
+
+/* The sidebar's filters: small uppercase labels over outline pills. */
+.proj-sidefilter { flex: none; margin-top: auto; padding: 18px 14px 4px; }
+.proj-sidefilter-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.proj-sidefilter-toggle { border: none; background: none; padding: 2px 0; font: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); cursor: pointer; }
+.proj-sidefilter-toggle:hover { color: var(--ink); }
+.proj-sidefilter-toggle span { font-size: 9px; margin-left: 2px; }
+.proj-sidefilter-clear { font-size: 12px; }
+.proj-sidefilter-body[hidden] { display: none; }
+.proj-sidefilter-body { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
+.proj-sidefilter .proj-fgroup { display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
+.proj-sidefilter .proj-flabel { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); }
+.proj-sidefilter .proj-fpills { display: flex; flex-wrap: wrap; gap: 5px; }
+.proj-sidefilter .pill { background: transparent; color: var(--ink-muted); padding: 2px 9px; font-size: 11.5px; }
+.proj-sidefilter .pill:hover { color: var(--ink); border-color: var(--ink-faint); }
+.proj-sidefilter .pill.active { background: transparent; border-color: var(--ink); box-shadow: inset 0 0 0 0.5px var(--ink); color: var(--ink); }
+.proj-sidefilter .pill:focus-visible, .proj-sidefilter-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.proj-sidefilter .search-input { width: 100%; background: var(--panel); }
+
+/* The menu button that reopens the closed sidebar, and the word that says filters are set. */
+.proj-side-opener { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.proj-side-open {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-left: -6px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-muted);
+  cursor: pointer;
 }
+.proj-side-open:hover { color: var(--ink); background: var(--panel-alt); }
+.proj-side-dot { position: absolute; top: 5px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 1.5px var(--bg); }
+.proj-side-filtered { border: none; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--amber); cursor: pointer; }
+.proj-side-filtered:hover { text-decoration: underline; }
 .proj-tree, .proj-tree ul { list-style: none; margin: 0; padding: 0; }
 .proj-tree-heading { padding: 14px 14px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-faint); }
 .proj-node {
@@ -62,7 +103,6 @@
 .proj-node.lv4 .proj-node-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 .proj-node-count { flex: none; margin-left: 4px; font-size: 11px; font-weight: 400; color: var(--ink-faint); white-space: nowrap; }
 .proj-node-none { padding: 4px 12px 4px 38px; font-size: 12px; }
-.proj-section-line { margin: 4px 0 0; padding: 6px 10px; background: var(--panel-alt); border-left: 3px solid var(--ink); font-size: 12.5px; }
 
 /* Phone: the sidebar is one button, and the tree opens as a sheet. */
 .proj-side-phone { overflow: visible; padding: 0; border-right: none; border-bottom: 1px solid var(--border); background: var(--panel); }
@@ -97,14 +137,16 @@
   box-shadow: 0 -8px 28px rgba(28, 25, 23, 0.2);
 }
 .proj-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border); }
-.proj-sheet .proj-tree-wrap { overflow-y: auto; padding-bottom: 16px; }
+.proj-sheet-body { overflow-y: auto; padding-bottom: 16px; }
+.proj-sheet .proj-sidefilter { margin-top: 8px; }
+.proj-sheet .proj-sidefilter .pill { min-height: 32px; }
 .proj-sheet .proj-node { min-height: 40px; font-size: 14px; }
 .proj-sheet .proj-node.lv4 { min-height: 36px; font-size: 13px; }
 @media (max-width: 760px) {
   .app-shell:has(> .proj-side) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
 }
 @media (max-width: 1000px) and (min-width: 761px) {
-  .app-shell:has(> .proj-side) { grid-template-columns: 210px minmax(0, 1fr); }
+  .app-shell:has(> .proj-side) { grid-template-columns: 232px minmax(0, 1fr); }
 }
 
 .proj-faint { color: var(--ink-faint); }
@@ -135,17 +177,67 @@
   padding-bottom: 14px;
 }
 
-/* Header */
-.proj-header h2 {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-size: 20px;
+/* Header: one row. The sidebar's menu button (when closed), a breadcrumb (when the sidebar is not there to
+   say where you are), the view's summary, then the Table, Read and Focus tabs and the "..." menu. */
+.proj-header { margin-bottom: 4px; }
+.proj-headrow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; min-height: 40px; padding-bottom: 6px; }
+.proj-root.is-read .proj-headrow { border-bottom: none; }
+.proj-crumbs { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; }
+.proj-crumb-project { border: none; background: none; padding: 0; font: inherit; color: var(--ink-muted); cursor: pointer; }
+.proj-crumb-project:hover { color: var(--ink); text-decoration: underline; }
+.proj-crumb-project[aria-current="page"] { color: var(--ink); }
+.proj-crumb-sep { color: var(--ink-faint); }
+.proj-headslot { display: inline-flex; align-items: center; gap: 14px; min-width: 0; }
+.proj-headslot:empty { display: none; }
+.proj-headpos { color: var(--ink-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.proj-headtitle-wrap { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; min-width: 0; }
+.proj-headtitle { margin: 0; font-family: var(--font-serif); font-size: 18px; font-weight: 700; line-height: 1.3; }
+.proj-headcaret { margin-right: -8px; }
+.proj-headcaret .proj-popmenu-btn { padding: 2px 3px; color: var(--ink); }
+.proj-showing { color: var(--ink-muted); font-size: 12px; }
+.proj-copied { font-size: 12px; }
+.proj-copied:empty { display: none; }
+.proj-viewtabs { display: flex; align-self: stretch; gap: 20px; }
+.proj-viewtab {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 1px 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink-muted);
+  cursor: pointer;
 }
-.proj-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.proj-toggle { display: flex; gap: 4px; }
-.proj-toggle .pill { padding: 4px 14px; font-size: 12.5px; }
-.proj-counts { margin: 3px 0 8px; color: var(--ink-muted); }
-.proj-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.proj-viewtab:hover { color: var(--ink); }
+.proj-viewtab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+.proj-viewtab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* A button that drops down a menu (PopMenu): the section menu, and "...". */
+.proj-popmenu { position: relative; display: inline-flex; align-items: center; }
+.proj-popmenu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  padding: 3px 6px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.proj-popmenu-btn:hover, .proj-popmenu-btn[aria-expanded="true"] { background: var(--panel-alt); }
+.proj-popmenu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.proj-caret { font-size: 10px; color: var(--ink-muted); }
+.proj-crumb-section .proj-popmenu-btn { margin-left: -6px; font-weight: 600; color: var(--ink); }
+.proj-more .proj-popmenu-btn { padding: 6px 8px; color: var(--ink-muted); }
+.proj-more .proj-popmenu-btn:hover { color: var(--ink); }
+.proj-menu.proj-menu-right { left: auto; right: 0; }
+.proj-popmenu .proj-menu { min-width: 220px; max-height: 70vh; overflow-y: auto; }
+.proj-menu-note { margin-top: 3px; padding: 6px 9px 4px; border-top: 1px solid var(--border); color: var(--ink-faint); font-size: 11.5px; line-height: 1.5; }
+.proj-menu-item:disabled { color: var(--ink-faint); cursor: default; background: none; }
 .proj-notice {
   margin: 0 0 8px;
   padding: 6px 10px;
@@ -158,13 +250,6 @@
 .proj-notice-bad { border-color: #fecaca; background: #fef2f2; color: #991b1b; }
 .proj-passcode { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .proj-passcode .search-input { width: 160px; }
-.proj-filters[hidden] { display: none; }
-.proj-filters { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; }
-.proj-fgroup { display: flex; align-items: center; gap: 7px; }
-.proj-flabel { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); }
-.proj-fpills { display: flex; gap: 5px; flex-wrap: wrap; }
-.proj-find .search-input { width: 200px; }
-.proj-showing { min-height: 20px; margin: 6px 0 4px; color: var(--ink-muted); font-size: 12px; }
 
 /* Chips */
 .proj-chip-wrap { position: relative; display: inline-block; }
@@ -329,31 +414,31 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
   margin-top: 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
   overflow: hidden;
 }
-.proj-reader-main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); min-height: 0; min-width: 0; }
+/* The paper and the notes sit on the page itself; whitespace between them, no cards. */
+.proj-reader-main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); column-gap: 30px; min-height: 0; min-width: 0; }
 .proj-phone-switch, .proj-bottombar { display: none; }
-.proj-paper { overflow-y: auto; padding: 16px 22px 24px; min-width: 0; outline: none; border-right: 1px solid var(--border); }
+/* The 22px left padding is the gutter for the full text's margin dots; the negative margin keeps the words on the header's left edge. */
+.proj-paper { overflow-y: auto; padding: 4px 26px 32px 22px; margin-left: -22px; min-width: 0; outline: none; }
 .proj-paper:focus-visible { box-shadow: inset 0 0 0 2px var(--border); }
 .proj-crumb { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; }
-.proj-ptitle { margin: 8px 0 2px; font-family: var(--font-serif); font-size: 20px; line-height: 1.25; }
-.proj-pcite { margin: 0 0 4px; color: var(--ink-muted); }
-.proj-links { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.proj-ptitle { margin: 6px 0 10px; max-width: 34em; font-family: var(--font-serif); font-size: 28px; font-weight: 700; line-height: 1.2; color: var(--ink); }
+.proj-pcite { margin: 0 0 6px; max-width: 72ch; color: var(--ink-muted); font-size: 13px; line-height: 1.55; }
+.proj-links { display: flex; gap: 4px 16px; flex-wrap: wrap; align-items: center; margin: 6px 0 14px; font-size: 13px; }
 button.ext-link { cursor: pointer; font-family: inherit; background: transparent; }
-.proj-fromlist { background: #f7f3ea; border-left: 3px solid var(--ink); border-radius: 0 6px 6px 0; padding: 8px 14px 6px; margin: 12px 0; }
-.proj-fromlist h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-muted); }
-.proj-fromlist .proj-listnotes p { font-size: 13px; }
-.proj-companion { margin: 4px 0; }
-.proj-paper h4 { margin: 16px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); }
-.proj-fromlist h4 { margin-top: 0; }
+/* The reading list's notes (Why, Use, ...): quiet blocks, each with a thin rule and a small caps label. */
+.proj-fromlist { display: flex; flex-direction: column; gap: 10px; max-width: 72ch; margin: 0 0 22px; }
+.proj-fromlist:empty { display: none; }
+.proj-listblock, .proj-companion { margin: 0; padding: 1px 0 1px 12px; border-left: 1px solid var(--border); color: var(--ink-muted); font-size: 13px; line-height: 1.55; }
+.proj-listblock-label { margin-right: 4px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); }
+.proj-paper h4 { margin: 22px 0 4px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-faint); }
 .proj-abstract { font-family: var(--font-serif); font-size: 14px; line-height: 1.6; max-width: 70ch; }
+.proj-paper .proj-abstract { font-size: 17px; line-height: 1.7; max-width: 68ch; }
 .proj-listnote p { margin: 0; }
-.proj-cited { margin-top: 14px; color: var(--ink-muted); }
+.proj-cited { margin-top: 14px; max-width: 72ch; color: var(--ink-muted); font-size: 13px; }
 .proj-cited summary { cursor: pointer; }
-.proj-notes-pane { display: flex; flex-direction: column; min-height: 0; padding: 14px 18px 12px; min-width: 0; }
+.proj-notes-pane { display: flex; flex-direction: column; min-height: 0; padding: 4px 0 0; min-width: 0; }
 .proj-notes { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .proj-notes-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .proj-notes-head h3 { margin: 0; font-family: var(--font-serif); font-size: 15px; }
@@ -386,10 +471,8 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 .proj-conflict-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .proj-theirs { width: 100%; min-height: 80px; margin-top: 8px; font: inherit; font-size: 13px; padding: 6px; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; }
 .proj-notes-foot { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
-.proj-stepper { display: flex; gap: 10px; align-items: center; padding-top: 8px; border-top: 1px solid var(--border); }
 .proj-pos { border: none; background: none; font: inherit; color: var(--ink-muted); cursor: default; padding: 0 4px; }
 .proj-pos:not(:disabled) { cursor: pointer; color: var(--ink); text-decoration: underline; }
-.proj-keyshelp { margin-left: auto; }
 
 /* Rail */
 .proj-rail { overflow-y: auto; border-right: 1px solid var(--border); background: #fbfaf7; min-height: 0; padding-bottom: 12px; }
@@ -414,18 +497,16 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 
 /* Phone */
 @media (max-width: 760px) {
-  .proj-filters .pill, .proj-toggle .pill, .proj-phone-switch .pill { min-height: 32px; justify-content: center; }
+  .proj-phone-switch .pill { min-height: 32px; justify-content: center; }
+  .proj-viewtab, .proj-popmenu-btn { min-height: 36px; }
+  /* The sheet's button above already says where you are, and its tree moves between sections. */
+  .proj-crumbs { display: none; }
+  .proj-headrow { gap: 4px 12px; }
   .proj-root { padding: 10px 12px 28px; }
   .proj-root.is-read { padding-bottom: 0; }
-  .proj-filters { flex-wrap: nowrap; flex-direction: column; align-items: stretch; gap: 6px; }
-  .proj-fgroup { overflow-x: auto; }
-  .proj-fpills { flex-wrap: nowrap; }
-  .proj-fpills .pill, .proj-fpills + * { white-space: nowrap; flex: none; }
-  .proj-find .search-input { width: 100%; min-height: 36px; font-size: 16px; }
-  .proj-find { flex: 1; }
-  .proj-actions .tab-btn { min-height: 32px; }
-  .proj-root.is-read .proj-counts, .proj-root.is-read .proj-notice, .proj-root.is-read .proj-actions > .tab-btn:last-of-type { display: none; }
   .proj-row .proj-c-status { justify-self: end; }
+  .proj-root.is-read .proj-notice { display: none; }
+  .proj-sidefilter .search-input { min-height: 36px; font-size: 16px; }
   .proj-modal-back { padding: 0; }
   .proj-about { max-width: none; min-height: 100%; border-radius: 0; }
   .proj-jump { top: -10px; }
@@ -475,7 +556,6 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .proj-pop { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-height: 65vh; border-radius: 12px 12px 0 0; }
   .proj-pop-back { background: rgba(28, 25, 23, 0.35); }
 }
-.proj-root.is-read .proj-showing:empty { display: none; }
 
 /* Unsaved notes, in the Table and the rail. */
 .proj-flag-bad { border-color: #fecaca; background: #fef2f2; color: #991b1b; cursor: default; margin-left: 6px; }
@@ -887,12 +967,225 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 }
 
 /* The Read view: Full text in place of the abstract, in the pane's own type. */
-.proj-texthead { display: flex; align-items: baseline; gap: 12px; margin: 16px 0 4px; }
-.proj-texthead h4 { margin: 0; }
+/* A quiet switch above the text: the word shown is ink, the other a muted link. */
+.proj-texthead { display: flex; align-items: baseline; gap: 14px; margin: 0 0 8px; font-size: 12px; }
 .proj-paper .proj-focus-fulltext { height: calc(100vh - 260px); max-width: 76ch; }
 .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded { margin-left: -22px; }
 .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded .learn-text-dots { margin-right: 4px; }
-.proj-paper .proj-focus-fulltext .learn-pdf.is-embedded .learn-text { padding-left: 22px; font-family: var(--font-serif); font-size: 14.5px !important; line-height: 1.65; }
+.proj-paper .proj-focus-fulltext .learn-pdf.is-embedded .learn-text { padding-left: 22px; font-family: var(--font-serif); font-size: 17px !important; line-height: 1.7; max-width: calc(68ch + 22px); }
 @media (max-width: 760px) {
   .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded { margin-left: -14px; }
+}
+
+/* Table view, revised: one table in a hairline box, a quiet header of small capitals, hairlines between
+   rows, and the controls as text (priority, status) so the work and the notes carry the page. When the
+   table is too narrow for seven columns (sidebar open on a small laptop or tablet) each row folds into
+   two lines; on a phone each row is a card, as before. */
+.proj-table-view { container: projtable / inline-size; }
+.proj-section.is-headless { margin-top: 4px; }
+/* Whole project: each section's name over its table; the table's own border is the rule under it. */
+.proj-table-view .proj-sec-head { border-bottom: none; padding: 12px 0 8px; }
+.proj-table-view .proj-section { margin-bottom: 28px; }
+/* Wide: the work and my notes at the frame's widths, the list's notes take what is left (more with the sidebar closed). */
+@container projtable (min-width: 1100px) {
+  .proj-table thead th:nth-child(2) { width: 296px; }
+  .proj-table thead th:nth-child(6) { width: 193px; }
+}
+.proj-table-wrap { background: color-mix(in srgb, var(--panel) 60%, var(--bg)); border-radius: 4px; }
+.proj-table { font-size: 12.5px; line-height: 1.42; }
+.proj-table thead th { padding: 8px 8px 7px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; color: var(--ink-muted); }
+.proj-table thead th:first-child { border-top-left-radius: 4px; }
+.proj-table thead th:last-child { border-top-right-radius: 4px; }
+.proj-table td { padding: 10px 8px 11px; }
+.proj-table .proj-sub th { padding: 7px 8px 6px; font-size: 11.5px; background: var(--bg); }
+.proj-table .proj-sub th .proj-faint { font-weight: 500; color: var(--ink-muted); }
+.proj-table .proj-sub-more { font-size: 11.5px; font-weight: 500; margin-left: 4px; }
+.proj-table .proj-sub-summary td { padding: 2px 8px 10px; background: var(--bg); color: var(--ink-muted); font-size: 12.5px; line-height: 1.5; }
+.proj-sub-summary-text { margin: 0; max-width: 100ch; }
+.proj-row:hover td { background: color-mix(in srgb, var(--panel-alt) 35%, transparent); }
+.proj-row.is-open td { background: var(--panel); }
+.proj-table .proj-c-num { color: var(--ink); font-variant-numeric: tabular-nums; }
+.proj-table .proj-title { font-size: 12.5px; line-height: 1.42; }
+.proj-table .proj-title .work-badges { vertical-align: -1px; }
+.proj-table .proj-title .work-badge-book, .proj-table .proj-title .work-badge-chapter { background: transparent; border-color: #ea580c; color: #c2410c; padding: 0 5px 0 4px; border-radius: 2px; }
+.proj-workmeta { margin-top: 3px; }
+.proj-table :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+
+/* Priority: the chip, as a quiet text menu ("Read in full ▾"). The menu itself is unchanged. */
+.proj-table .proj-chip,
+.proj-table .proj-chip-full,
+.proj-table .proj-chip-skim,
+.proj-table .proj-chip-cite,
+.proj-table .proj-chip-aside { border: none; background: none; color: var(--ink-faint); font-size: 12px; font-weight: 400; padding: 0; border-radius: 2px; gap: 4px; }
+.proj-table .proj-chip-aside { font-style: italic; }
+.proj-table .proj-chip:hover:not(:disabled) { color: var(--ink); }
+.proj-table .proj-chip-full .proj-chip-dot { background: var(--amber); }
+
+/* Status: a native select drawn as text, amber while reading, green when done. */
+.proj-table .proj-status {
+  appearance: none;
+  -webkit-appearance: none;
+  border: none;
+  border-radius: 2px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='%23000' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 1px center / 8px 5px;
+  padding: 0 14px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  max-width: 100%;
+}
+.proj-table .proj-status-reading { color: #92400e; background-color: transparent; }
+.proj-table .proj-status-done { color: var(--emerald); background-color: transparent; }
+.proj-table .proj-status:disabled { cursor: default; opacity: 0.7; }
+
+/* The list's notes: the WHY clamped, More opens the rest in place. */
+.proj-table .proj-listnotes p { margin: 0 0 2px; }
+.proj-table .proj-listnotes b { font-size: 10px; letter-spacing: 0.06em; color: var(--ink); margin-right: 5px; }
+.proj-moreline { display: flex; align-items: baseline; gap: 8px; margin-top: 5px; }
+.proj-table .proj-morebtn { font-size: 12.5px; }
+.proj-checkmark { font-size: 10.5px; color: var(--amber); cursor: help; }
+.proj-expand-flags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.proj-table .proj-expand { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+
+/* My notes: a pencil, then about five lines of them. */
+.proj-table .proj-notesbtn { display: flex; align-items: flex-start; gap: 6px; width: 100%; line-height: 1.42; border-radius: 2px; }
+.proj-table .proj-notesbtn.has { color: var(--ink-muted); }
+.proj-pencil { flex: none; color: var(--ink); font-size: 11px; line-height: 1.6; }
+.proj-notesbtn:not(.has) .proj-pencil { color: var(--ink-faint); }
+.proj-notes-preview { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.proj-table .proj-notesbtn:hover .proj-notes-preview { color: var(--accent); }
+
+/* Source: small outline buttons. */
+.proj-table .proj-c-src .link-row { gap: 6px; flex-wrap: wrap; }
+.proj-table .proj-c-src .ext-link { background: transparent; padding: 3px 7px; font-size: 12px; border-radius: 4px; }
+.proj-table .proj-c-src .ext-link.icon-only { min-height: 24px; padding: 4px 6px; }
+
+/* Too narrow for seven columns: each row in two lines. #, the work, the list's notes, priority and status;
+   then my notes under the notes, and the source. */
+@media (min-width: 761px) {
+  @container projtable (max-width: 899px) {
+    .proj-table, .proj-table tbody, .proj-table tr, .proj-table td, .proj-table th { display: block; width: auto; }
+    .proj-table thead { display: none; }
+    .proj-table .proj-sub th, .proj-table .proj-sub-summary td { border-bottom: 1px solid var(--border); }
+    .proj-table .proj-sub[hidden] { display: none; }
+    .proj-table .proj-row {
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr) 104px;
+      grid-template-areas: 'num work list prio' 'num work list status' 'num work list .' 'num work notes src';
+      grid-template-rows: auto auto 1fr auto;
+      gap: 4px 14px;
+      padding: 11px 8px 13px;
+      border-bottom: 1px solid var(--border);
+    }
+    .proj-row td { border: none; padding: 0; }
+    .proj-row .proj-c-num { grid-area: num; }
+    .proj-row .proj-c-work { grid-area: work; }
+    .proj-row .proj-c-prio { grid-area: prio; }
+    .proj-row .proj-c-status { grid-area: status; }
+    .proj-row .proj-c-list { grid-area: list; }
+    .proj-row .proj-c-notes { grid-area: notes; padding-top: 6px; }
+    .proj-row .proj-c-src { grid-area: src; padding-top: 6px; }
+    .proj-table .proj-standin-row { display: flex; gap: 14px; padding: 11px 8px 13px; border-bottom: 1px solid var(--border); }
+    .proj-table .proj-standin-row td { border: none; padding: 0; }
+  }
+}
+
+/* Phone: the cards keep their own look; only the text controls and the pencil carry over. */
+@media (max-width: 760px) {
+  .proj-table-wrap { background: none; }
+  .proj-table .proj-sub-summary td { display: block; padding: 0 2px 8px; background: none; }
+  .proj-table .proj-sub[hidden] { display: none; }
+  .proj-table .proj-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .proj-table .proj-row td { padding: 0; }
+  .proj-row .proj-status { min-height: 32px; font-size: 13px; }
+  .proj-row .proj-chip { min-height: 32px; font-size: 13px; }
+}
+
+/* Read view, revised: the paper and the notes on the page, without cards. A muted meta line, links as
+   text, the notes' footer (Prev, save line, status, Next) pinned under the editor. */
+.proj-root.is-read .proj-reader { width: 100%; max-width: 1180px; margin-left: auto; margin-right: auto; overflow: visible; }
+.proj-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 5px; color: var(--ink-muted); font-size: 13px; }
+.proj-chip-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+.proj-chip-text:hover:not(:disabled) { text-decoration: underline; }
+.proj-chip-text:disabled { cursor: default; color: var(--ink-muted); }
+.proj-chip-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.proj-chip-text .proj-chip-caret { font-size: 9px; opacity: 0.8; }
+.proj-chip-text .proj-chip-dot { align-self: center; background: var(--amber); }
+.proj-chip-text-aside { font-style: italic; color: var(--ink-muted); }
+
+/* Links as underlined words; the find it icons (DiscoverEd, Google) stay icons. */
+.proj-paper .proj-links .link-row { display: inline-flex; gap: 4px 16px; align-items: center; }
+.proj-paper .proj-links .ext-link {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--ink-faint);
+  text-underline-offset: 3px;
+}
+.proj-paper .proj-links .ext-link:hover { color: var(--ink); text-decoration-color: currentColor; }
+.proj-paper .proj-links .ext-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.proj-paper .proj-links .ext-link:disabled { color: var(--ink-faint); cursor: default; }
+.proj-paper .proj-links .ext-link.icon-only { min-width: 0; min-height: 0; text-decoration: none; }
+.proj-paper .proj-links .ext-link:not(.icon-only) svg { display: none; }
+.proj-paper .proj-links .proj-checks-link { color: var(--amber); text-decoration-color: currentColor; }
+.proj-paper .proj-links .proj-listlink.is-on { color: var(--emerald); text-decoration-color: currentColor; }
+.proj-paper .proj-check { max-width: 72ch; margin: -6px 0 14px; padding: 1px 0 1px 12px; border-left: 1px solid var(--amber); background: none; color: var(--amber); font-size: 13px; }
+.proj-companion .proj-linkbtn { font-size: 13px; }
+
+.proj-texttab { border: none; background: none; padding: 0; font: inherit; color: var(--ink-faint); cursor: pointer; }
+.proj-texttab:hover { color: var(--ink); text-decoration: underline; }
+.proj-texttab[aria-pressed="true"] { color: var(--ink); font-weight: 600; cursor: default; text-decoration: none; }
+.proj-texttab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.proj-paper .proj-listnote { max-width: 72ch; color: var(--ink-muted); font-size: 13px; line-height: 1.55; }
+.proj-paper details > summary { color: var(--ink-muted); font-size: 13px; }
+
+/* The notes: the editor straight on the page; its "Aa" stays at the top right. */
+.proj-notes-pane .proj-rich-wrap { margin: 0; border: none; border-radius: 0; background: none; font-size: 15px; line-height: 1.6; }
+.proj-notes-pane .proj-rich-wrap:focus-within { outline: none; box-shadow: -10px 0 0 -9px var(--border); }
+.proj-notes-pane .proj-rich-wrap.is-disabled { background: none; }
+.proj-notes-pane .proj-rich { padding: 0 40px 16px 0; }
+
+/* The footer: Prev at the left, the save line and status in the middle, Next at the right. */
+.proj-readfoot { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; padding: 10px 0 2px; font-size: 13px; }
+.proj-readfoot-start { justify-self: start; }
+.proj-readfoot-mid { display: inline-flex; align-items: center; gap: 18px; }
+.proj-readfoot-end { justify-self: end; display: inline-flex; align-items: center; gap: 14px; }
+.proj-readfoot .proj-saveline { font-size: 13px; }
+.proj-steplink { border: none; background: none; padding: 4px 2px; font: inherit; color: var(--ink-muted); cursor: pointer; white-space: nowrap; }
+.proj-steplink:hover:not(:disabled) { color: var(--ink); }
+.proj-steplink:disabled { color: var(--ink-faint); opacity: 0.6; cursor: default; }
+.proj-steplink:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+.proj-keyshelp { color: var(--ink-faint); font-size: 12px; }
+.proj-statusmenu .proj-popmenu-btn { padding: 4px 4px; font-weight: 600; gap: 5px; color: var(--ink-muted); }
+.proj-statusmenu.is-reading .proj-popmenu-btn, .proj-statusmenu.is-reading .proj-caret { color: var(--amber); }
+.proj-statusmenu.is-done .proj-popmenu-btn, .proj-statusmenu.is-done .proj-caret { color: var(--emerald); }
+.proj-statusmenu .proj-popmenu-btn:hover, .proj-statusmenu .proj-popmenu-btn[aria-expanded="true"] { background: none; text-decoration: underline; }
+.proj-readfoot .proj-popmenu .proj-menu { top: auto; bottom: calc(100% + 4px); min-width: 140px; }
+
+@media (max-width: 1000px) and (min-width: 761px) {
+  .proj-notes-pane { padding-top: 12px; }
+}
+@media (max-width: 760px) {
+  .proj-paper { margin-left: 0; }
+  .proj-paper .proj-ptitle { font-size: 23px; }
+  .proj-paper .proj-abstract { font-size: 16px; }
+  .proj-notes-pane { padding: 10px 14px 0; }
+  /* The bottom bar steps between works here. */
+  .proj-readfoot-start, .proj-readfoot-end .proj-steplink:not(.proj-keyshelp) { visibility: hidden; }
 }

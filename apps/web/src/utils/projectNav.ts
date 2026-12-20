@@ -23,6 +23,10 @@ export interface ProjectNav {
   collapsed: Record<string, boolean>;
   /** Project ids whose node in the sidebar tree the owner has folded (true) or opened (false). Open by default. */
   treeFolded: Record<string, boolean>;
+  /** The Read section's left sidebar is closed (gone, reopened from the header's menu button). */
+  sideClosed: boolean;
+  /** The sidebar's Filter block is folded away. */
+  filterFolded: boolean;
   /** Not saved: the text of the Find box. */
   find: string;
   /** Not saved: the full screen, distraction free reader is open over the Read view. */
@@ -35,7 +39,7 @@ export interface ProjectNav {
 }
 
 const KEY = "lit_project_nav_v1";
-const PERSISTED = ["project", "view", "entry", "section", "priorities", "statuses", "availability", "order", "hideBooks", "collapsed", "treeFolded"] as const;
+const PERSISTED = ["project", "view", "entry", "section", "priorities", "statuses", "availability", "order", "hideBooks", "collapsed", "treeFolded", "sideClosed", "filterFolded"] as const;
 
 const DEFAULTS: ProjectNav = {
   project: null,
@@ -49,6 +53,8 @@ const DEFAULTS: ProjectNav = {
   hideBooks: false,
   collapsed: {},
   treeFolded: {},
+  sideClosed: false,
+  filterFolded: false,
   find: "",
   focusMode: false,
   focusFrom: "read",
@@ -88,15 +94,24 @@ export function parseNav(raw: string | null): ProjectNav {
       section: typeof o.section === "string" && o.section ? o.section : null,
       collapsed: boolMap(o.collapsed),
       treeFolded: boolMap(o.treeFolded),
+      sideClosed: o.sideClosed === true,
+      filterFolded: o.filterFolded === true,
     };
   } catch {
     return DEFAULTS;
   }
 }
 
+/** The sidebar's open or closed state was once kept under its own key: carried over until the nav is saved with it. */
+const LEGACY_SIDEBAR_KEY = "lit_reading_sidebar_hidden";
+
 function load(): ProjectNav {
   try {
-    return parseNav(typeof localStorage === "undefined" ? null : localStorage.getItem(KEY));
+    if (typeof localStorage === "undefined") return DEFAULTS;
+    const raw = localStorage.getItem(KEY);
+    const nav = parseNav(raw);
+    if (!raw || !raw.includes('"sideClosed"')) return { ...nav, sideClosed: localStorage.getItem(LEGACY_SIDEBAR_KEY) === "1" };
+    return nav;
   } catch {
     return DEFAULTS;
   }
@@ -130,6 +145,11 @@ const subscribe = (fn: () => void) => {
 
 export function useProjectNav(): ProjectNav {
   return useSyncExternalStore(subscribe, getProjectNav, getProjectNav);
+}
+
+/** How many of the project filters are set (the order and the books choice are ways of showing, not filters). */
+export function activeFilterCount(nav: Pick<ProjectNav, "priorities" | "statuses" | "availability" | "find">): number {
+  return nav.priorities.length + nav.statuses.length + nav.availability.length + (nav.find.trim() ? 1 : 0);
 }
 
 export function clearFilters(): void {
