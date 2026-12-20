@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import { FindItButtons, ZoteroOrFindIt } from "../FindItLinks";
 import { notesPlain } from "../../utils/notesText";
 import { PRIORITIES, PRIORITY_LABELS, themeProgress, type QueueItem } from "../../utils/projectModel";
@@ -6,6 +6,7 @@ import { setProjectNav } from "../../utils/projectNav";
 import { copyText, AvailChip, ListNotes, StatusSelect, shortLabel, sourceLink, workOf } from "./parts";
 import { PriorityChip } from "./PriorityChip";
 import type { ProjectCtx } from "./ctx";
+import { SectionMenu, projectStats, sectionLabel, type HeaderSlotProps } from "./ProjectHeader";
 import type { Priority, ProjectTheme } from "../../utils/projectTypes";
 import { HighlightableAbstract } from "../HighlightableAbstract";
 import { WorkBadges } from "../WorkBadges";
@@ -53,6 +54,32 @@ const Summary: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
+/**
+ * A priority group's row that also carries the section's summary: "Read in full (7) · Ordered by ... More".
+ * More opens the summary in a full-width row under it.
+ */
+const SummaryGroupRow: React.FC<{ name: string; summary: string; children: React.ReactNode }> = ({ name, summary, children }) => {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <tr className="proj-sub">
+        <th colSpan={7} scope="colgroup">
+          {children}{" "}
+          <button className="proj-linkbtn proj-sub-more" aria-expanded={open} aria-controls={id} aria-label={`${open ? "Less" : "More"} about ${name}`} onClick={() => setOpen(!open)}>
+            {open ? "Less" : "More"}
+          </button>
+        </th>
+      </tr>
+      <tr className="proj-sub proj-sub-summary" id={id} hidden={!open}>
+        <td colSpan={7}>
+          <p className="proj-sub-summary-text">{summary}</p>
+        </td>
+      </tr>
+    </>
+  );
+};
+
 const Row: React.FC<{ ctx: ProjectCtx; item: QueueItem; showTheme: boolean; rankNum?: number }> = ({ ctx, item, showTheme, rankNum }) => {
   const [open, setOpen] = useState(false);
   const { entry: e, link } = item;
@@ -71,49 +98,48 @@ const Row: React.FC<{ ctx: ProjectCtx; item: QueueItem; showTheme: boolean; rank
         setOpen(!open);
       }}
     >
-      <td className="proj-c-num" data-label="#">
+      <td className="proj-c-num" data-label="#" title={e.read_first ? "The list says to read this one first" : undefined}>
         {rankNum ?? e.number ?? ""}
-        {e.read_first && <span className="proj-first" title="The list says to read this one first">first</span>}
+        {e.read_first && <span className="proj-sr"> (read first)</span>}
       </td>
       <td className="proj-c-work" data-label="Work">
         <button className="proj-title" onClick={() => ctx.openRead(e.id)} title="Open in the Read view">
           {node && <WorkBadges work={node} />}
           {node?.title ?? e.title}
         </button>
-        <div className="proj-faint">
+        <div className="proj-faint proj-workmeta">
           {label}
           {(node?.venue ?? e.container) ? ` · ${node?.venue ?? e.container}` : ""}
           {showTheme && theme ? ` · ${theme.code}` : ""}
-        </div>
-        <div className="proj-flags">
-          <AvailChip availability={item.availability} />
-          {e.checks && e.checks.length > 0 && (
-            <span className="proj-flag" title={e.checks.join("\n")}>
-              check
-            </span>
-          )}
-          {e.companions && e.companions.length > 0 && (
-            <span className="proj-flag" title={e.companions.map((c) => c.citation).join("\n")}>
-              +{e.companions.length}
-            </span>
-          )}
-          {node && (
-            <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(node.id)}>
-              Paper page →
-            </button>
-          )}
         </div>
       </td>
       <td className="proj-c-prio" data-label="Priority">
         <PriorityChip priority={item.priority} listPriority={e.priority} disabled={ctx.locked} onChange={(p) => store.setPriority(e.id, p)} />
       </td>
       <td className="proj-c-list" data-label="The list's notes">
-        <ListNotes entry={e} clamp={open ? undefined : 3} />
-        <button className="proj-linkbtn proj-morebtn" aria-expanded={open} aria-label={`${open ? "Less" : "More"} on ${label}`} onClick={() => setOpen(!open)}>
-          {open ? "Less" : "More"}
-        </button>
+        {/* Closed: the first of the list's notes (its WHY), clamped. Open: all of them, then the rest. */}
+        <ListNotes entry={open ? e : { ...e, notes: e.notes.slice(0, 1) }} clamp={open ? undefined : 3} />
+        <span className="proj-moreline">
+          <button className="proj-linkbtn proj-morebtn" aria-expanded={open} aria-label={`${open ? "Less" : "More"} on ${label}`} onClick={() => setOpen(!open)}>
+            {open ? "Less" : "More"}
+          </button>
+          {!open && e.checks && e.checks.length > 0 && (
+            <span className="proj-checkmark" title={e.checks.join("\n")}>
+              check
+            </span>
+          )}
+        </span>
         {open && (
           <div className="proj-expand">
+            {e.read_first && <p className="proj-faint">The list says to read this one first.</p>}
+            <p className="proj-expand-flags">
+              <AvailChip availability={item.availability} />
+              {node && (
+                <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(node.id)}>
+                  Paper page →
+                </button>
+              )}
+            </p>
             {e.reading_hint && <p className="proj-faint">Reading hint: {e.reading_hint}</p>}
             {e.companions?.map((c) => (
               <p key={c.citation} className="proj-faint">
@@ -139,7 +165,10 @@ const Row: React.FC<{ ctx: ProjectCtx; item: QueueItem; showTheme: boolean; rank
       </td>
       <td className="proj-c-notes" data-label="My notes">
         <button className={`proj-notesbtn ${notes ? "has" : ""}`} onClick={() => ctx.openRead(e.id, true)} aria-label={`${notes ? "Open" : "Add"} notes on ${label}`}>
-          {notes ? `✎ ${clip(notesPlain(notes), 120)}` : "Add notes"}
+          <span className="proj-pencil" aria-hidden="true">
+            ✎
+          </span>
+          {notes ? <span className="proj-notes-preview">{clip(notesPlain(notes), 400)}</span> : "Add note"}
         </button>
         {store.failedIds.includes(e.id) && <span className="proj-flag proj-flag-bad">Not saved</span>}
       </td>
@@ -333,13 +362,18 @@ export const ProjectTable: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
         ))}
       </nav>}
       {sections.map((s) => {
-        const collapsed = isCollapsed(s.id);
+        // One section of the list, chosen in the sidebar: the page header already names it and shows its
+        // progress, so the table goes straight under it, with no heading of its own (and no collapsing).
+        const headless = !!s.theme && s.theme.id === ctx.section && sections.length === 1;
+        const collapsed = !headless && isCollapsed(s.id);
         const total = s.theme ? seed.entries.filter((e) => e.theme === s.theme!.id).length : s.items.length;
+        const summary = s.theme?.summary?.trim();
         let lastPriority: Priority | null = null;
         let lastGroup: string | undefined;
+        let summaryPlaced = false;
         return (
-          <section key={s.id} id={`proj-sec-${s.id}`} className="proj-section">
-            <header className="proj-sec-head">
+          <section key={s.id} id={`proj-sec-${s.id}`} className={`proj-section ${headless ? "is-headless" : ""}`} aria-label={headless && s.theme ? sectionLabel(s.theme, " · ") : undefined}>
+            {!headless && <header className="proj-sec-head">
               <button className="proj-collapse" aria-expanded={!collapsed} onClick={() => setProjectNav({ collapsed: { ...nav.collapsed, [s.id]: !collapsed } })}>
                 <span aria-hidden="true">{collapsed ? "▸" : "▾"}</span>
                 <h3>
@@ -351,21 +385,25 @@ export const ProjectTable: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
                 {s.items.length === total ? total : `${s.items.length} of ${total}`} {total === 1 ? "work" : "works"}
               </span>
               {s.theme && <ThemeBar ctx={ctx} themeId={s.theme.id} />}
-            </header>
-            {!collapsed && s.theme && <Summary text={s.theme.summary} />}
-            {!collapsed && s.items.length === 0 && <p className="proj-faint proj-none">No works</p>}
+            </header>}
+            {!collapsed && s.items.length === 0 && (
+              <>
+                {summary && <Summary text={summary} />}
+                <p className="proj-faint proj-none">No works</p>
+              </>
+            )}
             {!collapsed && s.items.length > 0 && (
               <div className="proj-table-wrap">
                 <table className="proj-table">
                   <thead>
                     <tr>
-                      <th>#</th>
-                      <th>Work</th>
-                      <th>Priority</th>
-                      <th>The list's notes</th>
-                      <th>Status</th>
-                      <th>My notes</th>
-                      <th>Source</th>
+                      <th scope="col">#</th>
+                      <th scope="col">Work</th>
+                      <th scope="col">Priority</th>
+                      <th scope="col">The list's notes</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">My notes</th>
+                      <th scope="col">Source</th>
                     </tr>
                   </thead>
                   {s.items.map((it, idx) => {
@@ -374,13 +412,23 @@ export const ProjectTable: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
                       lastPriority = it.priority;
                       lastGroup = undefined;
                       const count = s.items.filter((x) => x.priority === it.priority).length;
+                      // The section's summary hangs off its first group row, behind a "More".
+                      const withSummary = !!summary && !summaryPlaced;
+                      summaryPlaced = true;
                       subs.push(
-                        <tr key={`p-${it.priority}`} className="proj-sub">
-                          <th colSpan={7}>
+                        withSummary ? (
+                          <SummaryGroupRow key={`p-${it.priority}`} name={s.theme ? sectionLabel(s.theme, " · ") : s.title} summary={summary!}>
                             {PRIORITY_LABELS[it.priority]} ({count})
                             {s.theme?.priority_notes[it.priority] && <span className="proj-faint"> · {s.theme.priority_notes[it.priority]}</span>}
-                          </th>
-                        </tr>
+                          </SummaryGroupRow>
+                        ) : (
+                          <tr key={`p-${it.priority}`} className="proj-sub">
+                            <th colSpan={7} scope="colgroup">
+                              {PRIORITY_LABELS[it.priority]} ({count})
+                              {s.theme?.priority_notes[it.priority] && <span className="proj-faint"> · {s.theme.priority_notes[it.priority]}</span>}
+                            </th>
+                          </tr>
+                        )
                       );
                     }
                     const group = it.entry.group && it.priority === "full" ? it.entry.group : undefined;
@@ -443,5 +491,33 @@ const TaggedElsewhere: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
         })}
       </ul>
     </details>
+  );
+};
+
+/**
+ * The Table view's part of the page header (see HeaderSlotProps in ProjectHeader.tsx): the section's name
+ * as a heading, its size and its progress; for the whole project, its name and progress in words.
+ * The ▾ before the name goes to another section.
+ */
+export const TableHeaderSlot: React.FC<HeaderSlotProps> = ({ ctx }) => {
+  const theme = ctx.seed.themes.find((t) => t.id === ctx.section);
+  if (!theme)
+    return (
+      <span className="proj-headtitle-wrap">
+        <SectionMenu ctx={ctx} className="proj-headcaret" />
+        <h2 className="proj-headtitle">{ctx.seed.title}</h2>
+        <span className="proj-faint">{projectStats(ctx)}</span>
+      </span>
+    );
+  const total = ctx.scoped.length;
+  return (
+    <span className="proj-headtitle-wrap">
+      <SectionMenu ctx={ctx} className="proj-headcaret" />
+      <h2 className="proj-headtitle">{sectionLabel(theme, " · ")}</h2>
+      <span className="proj-faint">
+        {total} {total === 1 ? "work" : "works"}
+      </span>
+      <ThemeBar ctx={ctx} themeId={theme.id} />
+    </span>
   );
 };

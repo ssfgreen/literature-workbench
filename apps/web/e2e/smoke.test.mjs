@@ -107,8 +107,8 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
 
   await page.goto(`${BASE}/?tab=library`);
   await page.getByText("Smoke Test Paper One").first().waitFor();
-  // The candidate tier arrives in the background and fills the Discover tab's count.
-  await tab(/^Discover \(1\)$/).waitFor();
+  // The candidate tier arrives in the background and fills the Discover tab's count (kept out of the label, in its tooltip).
+  await page.locator('.tabs .tab-btn[data-count="1"]', { hasText: /^Discover$/ }).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("lit_sync_passcode_v1")), null);
 
   // Browse: the old Library link opens the table; the switch shows the graph, then the author table.
@@ -152,9 +152,14 @@ test("loads progressively, switches tabs, saves a screening decision and opens a
   await page.goto(`${BASE}/`);
   await page.locator(".read-switch").waitFor();
   assert.deepEqual(
-    (await page.locator(".tabs > .tab-btn").allInnerTexts()).slice(0, 3).map((t) => t.replace(/ \(.*$/, "")),
+    (await page.locator(".tabs > .tab-btn").allInnerTexts()).slice(0, 3),
     ["Read", "Browse", "Discover"]
   );
+  // The bar carries no counts or catalogue stats: those are in the "..." menu.
+  assert.equal(await page.locator(".brand .subtitle").count(), 0);
+  await page.locator(".topbar-overflow > .tab-btn").click();
+  await page.locator(".topbar-overflow-note", { hasText: /works · .* links/ }).first().waitFor();
+  await page.keyboard.press("Escape");
   await page.goto(`${BASE}/?paper=smoke-paper-one`);
   await page.locator(".graph-wrap canvas").first().waitFor();
 
@@ -179,7 +184,7 @@ test("on a phone the tabs open from a burger menu", async () => {
   await burger.click();
   await nav.waitFor({ state: "visible" });
   assert.equal(await burger.getAttribute("aria-expanded"), "true");
-  await nav.locator(".tab-btn", { hasText: /^Read \(/ }).click();
+  await nav.locator(".tab-btn", { hasText: /^Read$/ }).click();
   await nav.waitFor({ state: "hidden" });
   assert.equal(await burger.innerText(), "Read");
   assert.doesNotMatch(page.url(), /tab=/, "Read is the home page");

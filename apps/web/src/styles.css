@@ -151,6 +151,38 @@ body,
   cursor: default;
 }
 
+/* Wide screens: the wordmark, then Read, Browse and Discover as plain text tabs (the active one underlined),
+   and the "..." menu at the far right. The catalogue's counts live in the tabs' tooltips and that menu. */
+@media (min-width: 761px) {
+  .topbar { justify-content: flex-start; gap: 28px; padding: 0 20px; position: relative; }
+  .brand h1 { font-size: 18px; }
+  .tabs { flex: 1; align-self: stretch; gap: 22px; }
+  .tabs > .topbar-tab {
+    align-self: stretch;
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 1px 0;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: var(--ink-muted);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .tabs > .topbar-tab:hover { color: var(--ink); }
+  .tabs > .topbar-tab.active { background: none; color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+  .tabs > .topbar-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .tabs .topbar-overflow { margin-left: auto; }
+  .tabs .topbar-overflow > .tab-btn { border-color: transparent; background: none; color: var(--ink-muted); padding: 5px 8px; }
+  .tabs .topbar-overflow > .tab-btn:hover, .tabs .topbar-overflow > .tab-btn[aria-expanded="true"] { color: var(--ink); background: var(--panel-alt); }
+  .tabs .topbar-overflow > .tab-btn.active { color: var(--ink); background: var(--panel-alt); border-color: transparent; }
+  /* A background load's status sits beside the "..." menu, so the tabs never move. */
+  .brand .topbar-status-pill { position: absolute; right: 64px; top: 50%; transform: translateY(-50%); }
+}
+.topbar-overflow-note { margin: 0; padding: 6px 10px 8px; border-bottom: 1px solid var(--border); margin-bottom: 2px; color: var(--ink-faint); font-size: 11.5px; line-height: 1.5; white-space: nowrap; }
+.nav-actions .topbar-overflow-note { border-bottom: none; padding: 4px 12px; white-space: normal; }
+
 /* The burger menu and its extras exist only on phones. */
 .nav-burger,
 .nav-actions,
@@ -2994,7 +3026,23 @@ button.pp-chip {
 
 /* Read: the reading list or its highlights, chosen by a switch above them. */
 .read-layout { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.read-switch { flex: none; padding: 10px 24px 0; }
+.read-switch { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 24px 0; }
+/* List / Highlights / Learn: three outline pills, the current one with a dark outline. */
+.read-switch-pills { display: flex; gap: 6px; }
+.read-switch-pills button {
+  min-width: 76px;
+  padding: 3px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.read-switch-pills button:hover { color: var(--ink); border-color: var(--ink-faint); }
+.read-switch-pills button.active { border-color: var(--ink); box-shadow: inset 0 0 0 0.5px var(--ink); color: var(--ink); font-weight: 600; }
+.read-switch-pills button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .read-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .read-body > * { flex: 1; min-height: 0; }
 @media (max-width: 760px) {

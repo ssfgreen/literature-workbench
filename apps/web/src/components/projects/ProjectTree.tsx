@@ -171,7 +171,7 @@ const ProjectBranch: React.FC<{ item: ProjectIndexItem; model: ProjectModel | un
   );
 };
 
-/** The tree: Reading list, then a Projects heading and each project with its sections. */
+/** The tree: All works (the plain reading list), then a Projects heading and each project with its sections. */
 export const ProjectTree: React.FC<{ index: ProjectIndexItem[]; listCount: number; onPick?: () => void; autoFocus?: boolean }> = ({ index, listCount, onPick, autoFocus }) => {
   const nav = useProjectNav();
   const models = useModels();
@@ -242,7 +242,7 @@ export const ProjectTree: React.FC<{ index: ProjectIndexItem[]; listCount: numbe
             pick();
           }}
         >
-          <span className="proj-node-label">Reading list</span>
+          <span className="proj-node-label">All works</span>
           <Count>({listCount})</Count>
         </Node>
         <li role="presentation" className="proj-tree-heading">

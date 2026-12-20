@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scopeToSection, treeMove, isTypingTarget, type TreeRow } from "../src/utils/projectTree.ts";
-import { parseNav, resolveSection } from "../src/utils/projectNav.ts";
+import { activeFilterCount, parseNav, resolveSection } from "../src/utils/projectNav.ts";
 
 const q = (theme: string, id: string) => ({ entry: { theme, id } });
 const queue = [q("b1", "x1"), q("b1", "x2"), q("b2", "y1"), q("disc", "z1"), q("b1", "x3")];
@@ -107,4 +107,19 @@ test("parseNav keeps the hide-books choice and defaults it off", () => {
   assert.equal(parseNav(JSON.stringify({ hideBooks: true })).hideBooks, true);
   assert.equal(parseNav(JSON.stringify({ hideBooks: "yes" })).hideBooks, false);
   assert.equal(parseNav(null).hideBooks, false);
+});
+
+test("parseNav keeps the sidebar's closed state and the folded filter block, off by default", () => {
+  assert.equal(parseNav(JSON.stringify({ sideClosed: true })).sideClosed, true);
+  assert.equal(parseNav(JSON.stringify({ sideClosed: "1" })).sideClosed, false);
+  assert.equal(parseNav(null).sideClosed, false);
+  assert.equal(parseNav(JSON.stringify({ filterFolded: true })).filterFolded, true);
+  assert.equal(parseNav(null).filterFolded, false);
+});
+
+test("activeFilterCount counts each set filter and the Find text, not the order", () => {
+  const none = { priorities: [], statuses: [], availability: [], find: "" };
+  assert.equal(activeFilterCount(none), 0);
+  assert.equal(activeFilterCount({ ...none, find: "  " }), 0);
+  assert.equal(activeFilterCount({ priorities: ["full", "skim"], statuses: ["done"], availability: [], find: "biesta" }), 4);
 });

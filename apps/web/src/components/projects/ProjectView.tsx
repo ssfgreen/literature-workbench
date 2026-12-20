@@ -11,9 +11,10 @@ import { retryProjectLoads, useLoadAttempt, useModel } from "./bridge";
 import { AboutList } from "./AboutList";
 import type { ProjectCtx } from "./ctx";
 import { ProjectHeader } from "./ProjectHeader";
+import { SideOpener, useSideAvailable } from "./ProjectScopeBar";
 import { FocusReader } from "./FocusReader";
-import { ProjectReader } from "./ProjectReader";
-import { ProjectTable } from "./ProjectTable";
+import { ProjectReader, ReadHeaderSlot } from "./ProjectReader";
+import { ProjectTable, TableHeaderSlot } from "./ProjectTable";
 import "./projects.css";
 
 interface Props {
@@ -23,7 +24,7 @@ interface Props {
   onSelectPaper: (id: string) => void;
 }
 
-/** One project of the Reading List tab: header, filters, and the Table or Read view. */
+/** One project of the Reading List tab: its header row, and the Table or Read view (the filters are in the sidebar). */
 export const ProjectView: React.FC<Props> = ({ list, nodes, onOpenPage, onSelectPaper }) => {
   const nav = useProjectNav();
   const [item, setItem] = useState<ProjectIndexItem | null>(null);
@@ -56,6 +57,7 @@ export const ProjectView: React.FC<Props> = ({ list, nodes, onOpenPage, onSelect
   if (failed)
     return (
       <div className="queue-view proj-root">
+        <WaitingOpener />
         <div className="proj-empty" role="alert">
           <p>The project {item ? "file" : "list"} could not be loaded.</p>
           <button className="tab-btn" onClick={retryProjectLoads}>
@@ -67,6 +69,7 @@ export const ProjectView: React.FC<Props> = ({ list, nodes, onOpenPage, onSelect
   if (!seed || !item)
     return (
       <div className="queue-view proj-root">
+        <WaitingOpener />
         <p className="proj-faint" role="status">
           Loading {item?.title ?? "the project"}...
         </p>
@@ -75,12 +78,20 @@ export const ProjectView: React.FC<Props> = ({ list, nodes, onOpenPage, onSelect
   return <Loaded seed={seed} list={list} nodes={nodes} onOpenPage={onOpenPage} onSelectPaper={onSelectPaper} />;
 };
 
+/** The way back to a closed sidebar while there is no project header to hold it (loading, or the load failed). */
+const WaitingOpener: React.FC = () => {
+  const nav = useProjectNav();
+  const side = useSideAvailable();
+  return side && nav.sideClosed ? <SideOpener /> : null;
+};
+
 const Loaded: React.FC<Props & { seed: ProjectSeed }> = ({ seed, list, nodes, onOpenPage, onSelectPaper }) => {
   // The sidebar owns the owner's saved state and the catalogue links, so its counts and this view agree.
   const model = useModel(seed.id);
   if (!model)
     return (
       <div className="queue-view proj-root">
+        <WaitingOpener />
         <p className="proj-faint" role="status">
           Loading {seed.title}...
         </p>
@@ -113,7 +124,7 @@ const Shown: React.FC<Props & { seed: ProjectSeed; model: ProjectModel }> = ({ s
 
   return (
     <div className={`proj-root ${nav.view === "read" ? "is-read" : ""}`}>
-      <ProjectHeader ctx={ctx} onAbout={() => setAbout(true)} />
+      <ProjectHeader ctx={ctx} onAbout={() => setAbout(true)} Slot={nav.view === "read" ? ReadHeaderSlot : TableHeaderSlot} ownsTitle={nav.view === "table"} />
       {nav.view === "read" && nav.focusMode ? <FocusReader ctx={ctx} /> : nav.view === "read" ? <ProjectReader ctx={ctx} /> : <ProjectTable ctx={ctx} />}
       {about && <AboutList seed={seed} onClose={() => setAbout(false)} />}
     </div>

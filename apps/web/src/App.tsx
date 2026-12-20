@@ -32,7 +32,8 @@ import { PrismaView } from "./components/PrismaView";
 import { EvidenceTable } from "./components/EvidenceTable";
 import { QueueTable } from "./components/QueueTable";
 import { ReadingListNotice, ReadingListTable } from "./components/ReadingListTable";
-import { ProjectScopeBar } from "./components/projects/ProjectScopeBar";
+import { ProjectScopeBar, SideOpener, useSideAvailable } from "./components/projects/ProjectScopeBar";
+import { ReadSwitch } from "./components/ReadSwitch";
 import { ProjectView } from "./components/projects/ProjectView";
 import { useProjectNav } from "./utils/projectNav";
 import { ThesisIdeaView } from "./components/ThesisIdeaView";
@@ -126,25 +127,30 @@ export interface ScreeningSync {
 // The Learn view brings pdf.js with it, so it is loaded only when opened.
 const LearnView = lazy(() => import("./components/learn/LearnView"));
 
-/** Read: the reading list, its highlights, or the critical reading lessons, chosen by the switch above them. */
-const ReadLayout: React.FC<{ tab: TabKey; onTab: (t: TabKey) => void; children: React.ReactNode }> = ({ tab, onTab, children }) => (
-  <div className="read-layout">
-    <div className="read-switch">
-      <div className="view-toggle" role="group" aria-label="Read">
-        <button type="button" className={tab === "reading" ? "active" : ""} aria-pressed={tab === "reading"} onClick={() => onTab("reading")}>
-          Reading list
-        </button>
-        <button type="button" className={tab === "highlights" ? "active" : ""} aria-pressed={tab === "highlights"} onClick={() => onTab("highlights")}>
-          Highlights
-        </button>
-        <button type="button" className={tab === "learn" ? "active" : ""} aria-pressed={tab === "learn"} onClick={() => onTab("learn")} title="Practise reading a paper critically, step by step">
-          Learn
-        </button>
-      </div>
+/**
+ * Read: the reading list, its highlights, or the critical reading lessons. Beside the reading list on a wide
+ * screen the List / Highlights / Learn switch is at the top of the sidebar; elsewhere it sits above the page.
+ * With the sidebar closed over the plain list, the button that reopens it takes the switch's place.
+ */
+const ReadLayout: React.FC<{ tab: TabKey; onTab: (t: TabKey) => void; children: React.ReactNode }> = ({ tab, onTab, children }) => {
+  const side = useSideAvailable();
+  const nav = useProjectNav();
+  const inSide = tab === "reading" && side;
+  return (
+    <div className="read-layout">
+      {!inSide ? (
+        <div className="read-switch">
+          <ReadSwitch tab={tab} onTab={onTab} />
+        </div>
+      ) : nav.sideClosed && !nav.project ? (
+        <div className="read-switch">
+          <SideOpener />
+        </div>
+      ) : null}
+      <div className="read-body">{children}</div>
     </div>
-    <div className="read-body">{children}</div>
-  </div>
-);
+  );
+};
 
 export const App: React.FC = () => {
   const viewerConfig = useViewerConfig();
@@ -1137,6 +1143,8 @@ export const App: React.FC = () => {
   // The paper table opens a work in its own row, so the paper inspector belongs to the graph only.
   const hasInspector = authorsMode ? !!selectedIdentity : !!selectedPaper && !isTable;
   const screeningCount = Object.keys(screeningDecisions).length;
+  // The catalogue's size, kept out of the bar: in the "..." menu, and on hover over the wordmark.
+  const statsLine = `${data.stats.total_papers} works · ${data.stats.total_edges} links · ${data.stats.total_cards} cards · ${data.prisma?.runs.length ?? 0} PRISMA runs`;
 
   return (
     <AbstractHighlightsContext.Provider value={abstractHighlights}>
@@ -1148,15 +1156,11 @@ export const App: React.FC = () => {
               type="button"
               className="brand-link"
               onClick={() => goTab("reading")}
-              title="Go to Read"
+              title={`Go to Read · ${statsLine}`}
             >
               {viewerConfig.projectName}
             </button>
           </h1>
-          <span className="subtitle">
-            {data.stats.total_papers} works · {data.stats.total_edges} links · {data.stats.total_cards} cards ·{" "}
-            {data.prisma?.runs.length ?? 0} PRISMA runs
-          </span>
           {bgStatus.kind === "refreshing" || bgStatus.kind === "hydrating" ? (
             <span className="topbar-status-pill" role="status" aria-live="polite">
               <span className="topbar-status-spinner" aria-hidden="true" />
@@ -1189,29 +1193,33 @@ export const App: React.FC = () => {
           </svg>
         </button>
         <nav id="main-nav" className={`tabs ${navOpen ? "open" : ""}`} aria-label="Views">
+          {/* Plain text tabs; their counts are in the tooltips, so the bar stays quiet. */}
           <button
-            className={`tab-btn ${isReadTab(tab) ? "active" : ""}`}
+            className={`tab-btn topbar-tab ${isReadTab(tab) ? "active" : ""}`}
             aria-current={isReadTab(tab) ? "page" : undefined}
             onClick={() => goTab(isReadTab(tab) ? tab : lastRead)}
-            title="The reading list and highlights"
+            title={`The reading list and highlights · ${readingList.items.length.toLocaleString()} on the reading list`}
+            data-count={readingList.items.length}
           >
-            Read ({readingList.items.length})
+            Read
           </button>
           <button
-            className={`tab-btn ${isLibraryTab(tab) ? "active" : ""}`}
+            className={`tab-btn topbar-tab ${isLibraryTab(tab) ? "active" : ""}`}
             aria-current={isLibraryTab(tab) ? "page" : undefined}
             onClick={() => goTab(isLibraryTab(tab) ? tab : lastBrowse)}
-            title="The library's works and authors, as a graph or a table"
+            title={`The library's works and authors, as a graph or a table · ${libraryNodes.length.toLocaleString()} works`}
+            data-count={libraryNodes.length}
           >
-            Browse ({libraryNodes.length.toLocaleString()})
+            Browse
           </button>
           <button
-            className={`tab-btn ${isDiscoverTab(tab) ? "active" : ""}`}
+            className={`tab-btn topbar-tab ${isDiscoverTab(tab) ? "active" : ""}`}
             aria-current={isDiscoverTab(tab) ? "page" : undefined}
             onClick={() => goTab(isDiscoverTab(tab) ? tab : lastDiscover)}
-            title="Searches, Screening and Triage"
+            title={`Searches, Screening and Triage${data.partial === "core" ? "" : admittedCount > 0 ? ` · ${admittedCount.toLocaleString()} candidates to screen` : ""}`}
+            data-count={data.partial === "core" ? undefined : admittedCount}
           >
-            Discover{data.partial === "core" ? "" : admittedCount > 0 ? ` (${admittedCount.toLocaleString()})` : ""}
+            Discover
           </button>
           <div className="topbar-overflow" ref={overflowRef}>
             <button
@@ -1235,6 +1243,12 @@ export const App: React.FC = () => {
                 role="menu"
                 style={overflowPos ? { position: "fixed", top: overflowPos.top, right: overflowPos.right } : undefined}
               >
+                <p className="topbar-overflow-note" role="none">
+                  {statsLine}
+                  <br />
+                  {readingList.items.length.toLocaleString()} on the reading list
+                  {data.partial === "core" ? "" : ` · ${admittedCount.toLocaleString()} to screen`}
+                </p>
                 <button
                   type="button"
                   role="menuitem"
@@ -1264,6 +1278,7 @@ export const App: React.FC = () => {
           </div>
           {/* On phones the "more actions" menu is folded into the burger menu. */}
           <div className="nav-actions">
+            <p className="topbar-overflow-note">{statsLine}</p>
             <button type="button" className={`tab-btn ${tab === "thesis" ? "active" : ""}`} onClick={() => goTab("thesis")}>
               Thesis idea
             </button>
@@ -1283,7 +1298,7 @@ export const App: React.FC = () => {
         </nav>
       </header>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
-      {tab === "reading" && <ProjectScopeBar listCount={readingList.items.length} nodes={allNodesMap} list={readingList} />}
+      {tab === "reading" && <ProjectScopeBar listCount={readingList.items.length} nodes={allNodesMap} list={readingList} onTab={setTab} />}
 
       <ErrorBoundary label={TAB_LABELS[tab]} resetKey={tab}>
       {isDiscoverTab(tab) ? (
