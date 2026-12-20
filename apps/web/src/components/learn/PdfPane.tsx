@@ -95,6 +95,9 @@ interface Props {
   onPageTexts?: (pages: Array<PdfTextItem[] | undefined>, done: boolean) => void;
   /** Text view: what a click on a highlight shows in a pop-up (none: highlights have no pop-up). */
   describePassage?: (id: string) => React.ReactNode;
+  /** Text view: condense to the passages or not, set by the host (focus mode's own switch) in place of
+   * the bar's Condense box and its remembered choice. */
+  condense?: boolean;
 }
 
 interface PageSize {
@@ -153,6 +156,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       abstractText,
       onPageTexts,
       describePassage,
+      condense,
     },
     ref,
   ) => {
@@ -577,7 +581,8 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
               pageText={pageText}
               highlights={highlights}
               marking={marking}
-              condensed={condensed && view === "text"}
+              condensed={(condense ?? (condensed && !plain)) && view === "text"}
+              passagesExpected={condense !== undefined}
               keepHeadings={keepHeadings}
               fontScale={zoom}
               marks={view === "text" ? marks : undefined}
@@ -901,6 +906,8 @@ interface TextViewProps {
   highlights: PdfHighlight[];
   marking: PdfMarking;
   condensed: boolean;
+  /** The host condenses only while passages are expected, so none marked yet means they are on the way. */
+  passagesExpected?: boolean;
   keepHeadings: boolean;
   /** Show the figures and tables alone. */
   figuresOnly?: boolean;
@@ -1005,6 +1012,7 @@ const TextView: React.FC<TextViewProps> = ({
   highlights,
   marking,
   condensed,
+  passagesExpected,
   keepHeadings,
   figuresOnly,
   fontScale,
@@ -1302,7 +1310,7 @@ const TextView: React.FC<TextViewProps> = ({
       {condensed &&
         !blocks.some((b) => b.segments.some((s) => s.marks.length)) && (
           <p className="learn-text-note">
-            {highlights.length
+            {highlights.length || passagesExpected
               ? "Looking for the passages..."
               : "No passages are marked for this step, so there is nothing to condense to."}
           </p>

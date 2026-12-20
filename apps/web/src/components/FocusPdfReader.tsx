@@ -103,6 +103,10 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
     [bySeq, placement, model],
   );
 
+  // Only the passages: while they are still being placed, and then only when some are placed and shown.
+  const canCondense = shown.length > 0 || (has && !pages.done);
+  const condense = !prefs.whole && canCondense;
+
   // A PDF without a text layer (a scan) has nothing to read here.
   const noText = pages.done && pages.list.length > 0 && pages.list.every((p) => !p || p.every((it) => !it.str.trim()));
   const showFallback = (unavailable || noText) && !!fallback;
@@ -138,6 +142,23 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
           <button type="button" className="fr-switch" aria-pressed={prefs.dim} onClick={() => setPrefs((p) => ({ ...p, dim: !p.dim }))} title={dimKey ? "Fade the text outside the passages (d)" : "Fade the text outside the passages"}>
             <span className="fr-switch-track" aria-hidden="true" />
             Dim the rest
+          </button>
+          <button
+            type="button"
+            className="fr-switch"
+            aria-pressed={!condense}
+            aria-disabled={!canCondense}
+            onClick={() => canCondense && setPrefs((p) => ({ ...p, whole: !p.whole }))}
+            title={
+              !canCondense
+                ? "No passages are placed or shown, so the whole text is shown"
+                : condense
+                  ? "Showing only the passages. Turn on to show the whole text"
+                  : "Showing the whole text. Turn off to show only the passages"
+            }
+          >
+            <span className="fr-switch-track" aria-hidden="true" />
+            Whole text
           </button>
           <div className="fr-legend" role="group" aria-label="Colours shown">
             {FOCUS_COLOURS.map((c) => {
@@ -179,6 +200,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
         workId={workId}
         paper={paper}
         highlights={shown}
+        condense={condense}
         describePassage={has ? describePassage : undefined}
         lead={
           abstract ? (
