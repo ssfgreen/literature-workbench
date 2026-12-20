@@ -161,7 +161,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const showFull = full && canFull;
   const abstract = node?.abstract ? <HighlightableAbstract paperId={node.id} text={node.abstract} className="proj-abstract" /> : undefined;
   // The stored Markdown text has a d key of its own (dimming); here d marks the work done, so its keys are off.
-  const markdown = hasText && node ? <FocusReadingText paperId={node.id} keysPaused abstract={abstract} /> : undefined;
+  const markdown = hasText && node ? <FocusReadingText paperId={node.id} workId={e.id} keysPaused abstract={abstract} /> : undefined;
 
   const pick = (nextId: string) => {
     setRailOpen(false);

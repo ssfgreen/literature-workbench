@@ -30,6 +30,7 @@ import {
 import { classifyGet, describeFailure } from "../utils/storeStatus";
 import { timeoutSignal } from "../utils/timeoutSignal";
 import { HighlightableAbstract } from "./HighlightableAbstract";
+import { hasFullText } from "./FocusReading";
 import { ReadingNote } from "./ReadingNote";
 import { useFocusIndex } from "../utils/focusReadingStore";
 import { WorkBadges } from "./WorkBadges";
@@ -477,7 +478,9 @@ export const PaperPage: React.FC<Props> = ({
   const viewerConfig = useViewerConfig();
   const id = paper.id;
   const focusIndex = useFocusIndex();
-  const fullText = onOpenReader ? focusIndex.papers.get(id) : undefined;
+  const stored = focusIndex.papers.get(id);
+  // The full text page reads the PDF from Zotero when it is there, else the stored text.
+  const fullText = !!onOpenReader && hasFullText(paper, !!stored);
   const [reveal, setReveal] = useState(false);
   const [art, setArt] = useState<Load<{ artifacts: ArtifactRow[] }>>({ state: "loading" });
   const [reading, setReading] = useState<Load<{ annotations: Annotation[]; state: ReadingState | null }>>({ state: "loading" });
@@ -586,7 +589,7 @@ export const PaperPage: React.FC<Props> = ({
             <button
               className="tab-btn"
               onClick={onOpenReader}
-              title={fullText.kept ? "Read the full text with the AI focus highlights (an agent draft)" : "Read the full text"}
+              title={stored?.kept ? "Read the full text, highlight it and comment on it, with the AI focus highlights (an agent draft)" : "Read the full text, highlight it and comment on it"}
             >
               Read full text
             </button>

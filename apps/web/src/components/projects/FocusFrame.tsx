@@ -83,18 +83,8 @@ export function leaveFullScreen(): void {
   if (typeof document !== "undefined" && document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
 }
 
-/** What a work needs for its PDF to be read from Zotero: its PDF's key, or a DOI to look the PDF up by. */
-export interface PdfSource {
-  doi?: string | null;
-  zotero_item_key?: string | null;
-  zotero_pdf_key?: string;
-  zotero_pdf_synced?: boolean | null;
-}
-
-/** True when the work's PDF can be read from Zotero. A catalogue paper carries its PDF's key; another work is looked up by its DOI. */
-export function canReadPdf(w: PdfSource | undefined): boolean {
-  return (!!w?.zotero_pdf_key && w.zotero_pdf_synced !== false) || (!w?.zotero_pdf_key && !!w?.doi && !!w?.zotero_item_key);
-}
+export { canReadPdf, type PdfSource } from "../../utils/pdfSource";
+import { canReadPdf, type PdfSource } from "../../utils/pdfSource";
 
 type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status"> &
   Partial<Pick<PaperNode, "id" | "work_type" | "awards" | "reading_guide">>;
@@ -269,7 +259,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
       // A highlight's pop-up has Esc and the arrows of its own; a passcode prompt takes the keys. A focus
       // reading pop-up has only Esc (the reader closes it), so the other keys still work under it.
       if (keysPaused || document.querySelector(".ah-pop")) return;
-      if (e.key === "Escape" && document.querySelector(".fr-pop, .learn-passage-pop, .learn-mark-editor, .learn-mark-bar")) return;
+      if (e.key === "Escape" && document.querySelector(".fr-pop, .learn-passage-pop")) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyJ" || e.code === "KeyK")) {
         e.preventDefault();
         go(e.code === "KeyJ" ? nextId : prevId);
@@ -308,7 +298,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
 
   const z = work.work;
   const abstract = work.abstract && work.paperId ? <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" /> : undefined;
-  const markdown = hasText && work.paperId ? <FocusReadingText paperId={work.paperId} keysPaused={keysPaused} abstract={abstract} /> : undefined;
+  const markdown = hasText && work.paperId ? <FocusReadingText paperId={work.paperId} workId={work.id} keysPaused={keysPaused} abstract={abstract} /> : undefined;
 
   return createPortal(
     <div className={`proj-focus ${typing ? "is-typing" : ""} ${fitted && !typing ? "is-kb" : ""}`} ref={root} role="dialog" aria-modal="true" aria-label={`Focus mode: ${work.title}`}>

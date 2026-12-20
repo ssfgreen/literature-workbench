@@ -34,13 +34,40 @@ export function markRanges(
   const out: MarkRange[] = [];
   for (const m of marks) {
     if (m.page !== page || claimed.has(m.id)) continue;
-    const quote = squash(m.quote);
-    const from = quote ? text.indexOf(quote) : -1;
-    if (from < 0) continue;
+    const found = findQuote(text, m.quote);
+    if (!found) continue;
     claimed.add(m.id);
-    out.push({ id: m.id, from, to: from + quote.length });
+    out.push({ id: m.id, ...found });
   }
   return out.sort((a, b) => a.from - b.from);
+}
+
+/**
+ * Where a quotation sits in `text`, whatever white space either has: a quote taken from the PDF's text
+ * is found in the Markdown text, where a line break or a double space may stand for a space.
+ */
+export function findQuote(text: string, quote: string): { from: number; to: number } | null {
+  const q = squash(quote);
+  if (!q) return null;
+  const exact = text.indexOf(q);
+  if (exact >= 0) return { from: exact, to: exact + q.length };
+  // The text with its white space squashed, and where each of its characters came from.
+  let flat = "";
+  const at: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (/\s/.test(text[i])) {
+      if (flat && flat[flat.length - 1] !== " ") {
+        flat += " ";
+        at.push(i);
+      }
+    } else {
+      flat += text[i];
+      at.push(i);
+    }
+  }
+  const i = flat.indexOf(q);
+  if (i < 0) return null;
+  return { from: at[i], to: at[i + q.length - 1] + 1 };
 }
 
 /** A run of text cut where marks start and end: `own` lists the marks that cover each piece. */
