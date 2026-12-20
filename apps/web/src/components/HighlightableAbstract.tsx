@@ -70,12 +70,14 @@ function useCoarsePointer(): boolean {
 
 /** Roughly the height of the docked colour bar: a selection this near the bottom gets the bar at the top. */
 const BAR_ROOM = 170;
+/** Roughly the height of the docked highlight editor (colours, comment, buttons). */
+const EDITOR_ROOM = 340;
 
-const dockFor = (rect: DOMRect): Dock => {
+const dockFor = (rect: DOMRect, room = BAR_ROOM): Dock => {
   const vv = window.visualViewport;
   const top = vv?.offsetTop ?? 0;
   const vh = vv?.height ?? window.innerHeight;
-  return rect.bottom - top > vh - BAR_ROOM && rect.top - top > BAR_ROOM ? "top" : "bottom";
+  return rect.bottom - top > vh - room && rect.top - top > room ? "top" : "bottom";
 };
 
 const isTyping = (t: EventTarget | null) => {
@@ -242,6 +244,10 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
   }, [pop, byId]);
 
   const coloursUsed = useMemo(() => [...new Set(highlights.map((h) => h.colour))], [highlights]);
+  // A touch screen's editor docks clear of the highlight, chosen once when it opens: the keyboard coming
+  // up for the comment must not move it to the other edge.
+  const editRect = pop?.kind === "edit" ? pop.rect : null;
+  const editDock = useMemo(() => (touch && editRect ? dockFor(editRect, EDITOR_ROOM) : undefined), [touch, editRect]);
 
   return (
     <div className="ah-wrap" onClick={(e) => (pop || window.getSelection()?.isCollapsed === false ? e.stopPropagation() : undefined)}>
@@ -300,7 +306,7 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
         </Popover>
       )}
       {pop?.kind === "edit" && editing && (
-        <Popover rect={pop.rect} onClose={close} label={`${labelOf(editing)} highlight`} dock={touch ? "bottom" : undefined} focusFirst={pop.keyboard && !pop.focusComment} returnTo={pop.opener}>
+        <Popover rect={pop.rect} onClose={close} label={`${labelOf(editing)} highlight`} dock={editDock} focusFirst={pop.keyboard && !pop.focusComment} returnTo={pop.opener}>
           <Editor
             key={editing.id}
             h={editing}
