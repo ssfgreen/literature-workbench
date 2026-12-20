@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findRange, type PdfTextItem } from "../src/utils/learnAnchors.ts";
-import { condense, condenseWithContext, joinAcrossPages, pageBlocks, type TextBlock } from "../src/utils/learnText.ts";
+import { condense, condenseWithContext, fontStyle, joinAcrossPages, nestHeadings, pageBlocks, type TextBlock } from "../src/utils/learnText.ts";
 
 const H = 800;
 /** One line of text at (x, y); `size` is its type size and `font` its face. */
@@ -148,4 +148,85 @@ test("a paragraph cut by the end of a page is put back together", () => {
     [4, "Another one."],
   ]);
   assert.equal(text(joinAcrossPages([p(1, "meta-"), p(2, "cognition matters.")])[0]), "metacognition matters.");
+});
+
+test("fontStyle reads bold, italic and monospace from a font's name", () => {
+  const cases: Array<[string, object]> = [
+    ["QWOSDJ+NimbusRomNo9L-Medi", { bold: true }],
+    ["XFEQEK+NimbusRomNo9L-Regu", {}],
+    ["ABCDEF+NimbusRomNo9L-ReguItal", { italic: true }],
+    ["ABCDEF+NimbusRomNo9L-MediItal", { bold: true, italic: true }],
+    ["CMBX12", { bold: true }],
+    ["CMTI10", { italic: true }],
+    ["CMR10", {}],
+    ["CMSY10", {}],
+    ["CMTT10", { mono: true }],
+    ["NimbusMonL-Regu", { mono: true }],
+    ["TimesNewRomanPS-BoldItalicMT", { bold: true, italic: true }],
+    ["TimesNewRomanPSMT", {}],
+    ["LinLibertineTB", { bold: true }],
+    ["LinLibertineTI", { italic: true }],
+    ["LinLibertineT", {}],
+    ["MinionPro-It", { italic: true }],
+    ["Helvetica-Oblique", { italic: true }],
+    ["Arial,Bold", { bold: true }],
+  ];
+  for (const [name, want] of cases) assert.deepEqual(fontStyle(name), want, name);
+  assert.deepEqual(fontStyle("g_d0_f1", { bold: true }), { bold: true }, "the flags pdf.js sets for a replaced font count too");
+});
+
+test("bold and italic runs keep their style; the page's body face stays roman whatever its name", () => {
+  const styled = (str: string, x: number, y: number, font: string, s: { bold?: boolean; italic?: boolean } = {}): PdfTextItem =>
+    ({ str, transform: [10, 0, 0, 10, x, y], width: str.length * 5, height: 10, fontName: font, ...s });
+  const eol = (y: number): PdfTextItem => ({ str: "", transform: [1, 0, 0, 1, 50, y - 12], width: 0, height: 0, hasEOL: true, fontName: "body" });
+  const items: PdfTextItem[] = [
+    styled("That is ", 50, 700, "body", { bold: true }),
+    styled("not aligned", 90, 700, "medi", { bold: true }),
+    styled(" with how people ", 145, 700, "body", { bold: true }),
+    eol(700),
+    styled("work. Their goals start ", 50, 688, "body", { bold: true }),
+    styled("abstract", 170, 688, "ital", { italic: true }),
+    styled(" and become concrete over the course of a task.", 210, 688, "body", { bold: true }),
+    eol(688),
+  ];
+  const [para] = pageBlocks(items, 3, H);
+  assert.deepEqual(
+    para.segments.map((s) => [s.text, !!s.bold, !!s.italic]),
+    [
+      ["That is ", false, false],
+      ["not aligned", true, false],
+      [" with how people work. Their goals start ", false, false],
+      ["abstract", false, true],
+      [" and become concrete over the course of a task.", false, false],
+    ],
+  );
+  assert.ok(!("bold" in para.segments[0]), "plain text carries no style fields");
+});
+
+test("headings have levels: title, section, subsection, and below; an unnumbered one nests under the last", () => {
+  const items: PdfTextItem[] = [
+    ...line("A Title Set High on the Page", 770, { size: 18, font: "bold" }),
+    ...line("1 Introduction", 700, { size: 12, font: "bold" }),
+    ...line("Some text that opens the paper and goes on for a while.", 680),
+    ...line("5 Research Directions: Interventions", 650, { size: 12, font: "bold" }),
+    ...line("The key insight is a strong prior on behaviour.", 630),
+    ...line("5.1 A Routing Framework", 600, { font: "bold" }),
+    ...line("The user enters the interaction with a prompt.", 580),
+    ...line("5.1.1 Inferring the Stage", 550, { font: "bold" }),
+    ...line("The system infers the stage from the context.", 530),
+    ...line("Interface Design", 500, { font: "bold" }),
+    ...line("The interface states the domain and the stages.", 480),
+  ];
+  const blocks = nestHeadings(pageBlocks(items, 1, H));
+  assert.deepEqual(
+    blocks.filter((b) => b.kind === "heading").map((b) => [text(b), b.level]),
+    [
+      ["A Title Set High on the Page", 1],
+      ["1 Introduction", 2],
+      ["5 Research Directions: Interventions", 2],
+      ["5.1 A Routing Framework", 3],
+      ["5.1.1 Inferring the Stage", 4],
+      ["Interface Design", 4],
+    ],
+  );
 });

@@ -35,13 +35,25 @@ import {
 } from "../../utils/learnAnchors";
 import {
   condenseWithContext,
+  fontStyle,
   joinAcrossPages,
+  nestHeadings,
   pageBlocks,
   type CondensedBlock,
   type Context,
   type MarkedRange,
   type TextBlock,
+  type TextStyle,
 } from "../../utils/learnText";
+
+/** A run's text in its own style: bold, italic or monospaced as the paper sets it. */
+function Styled({ s, children }: { s: TextStyle; children: React.ReactNode }) {
+  let out = children;
+  if (s.mono) out = <code className="learn-mono">{out}</code>;
+  if (s.italic) out = <em>{out}</em>;
+  if (s.bold) out = <strong>{out}</strong>;
+  return <>{out}</>;
+}
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -211,6 +223,8 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
         url,
         rangeChunkSize: 1 << 20,
         disableStream: true,
+        // Keeps each font's own name, from which the text mode tells bold and italic (pageText).
+        fontExtraProperties: true,
       });
       task.onProgress = (p: { loaded: number; total: number }) => {
         if (live && p.total) setProgress(Math.min(1, p.loaded / p.total));
@@ -256,15 +270,39 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
         if (!doc) return Promise.resolve([]);
         let p = textCache.current.get(n);
         if (!p) {
-          p = doc
-            .getPage(n)
-            .then((page) => page.getTextContent())
-            .then(
-              (tc) =>
-                tc.items.filter(
-                  (it): it is typeof it & PdfTextItem => "str" in it,
-                ) as PdfTextItem[],
-            );
+          p = doc.getPage(n).then(async (page) => {
+            const tc = await page.getTextContent();
+            const items = tc.items.filter(
+              (it): it is typeof it & PdfTextItem => "str" in it,
+            ) as PdfTextItem[];
+            // Bold, italic and monospaced runs: the text gives only a font's id, and its name comes with
+            // the font itself, which pdf.js sends when it reads the page to draw it (and keeps for that).
+            try {
+              await page.getOperatorList();
+              const styles = new Map<string, ReturnType<typeof fontStyle>>();
+              for (const it of items) {
+                const id = it.fontName;
+                if (!id) continue;
+                let st = styles.get(id);
+                if (!st) {
+                  const font = page.commonObjs.has(id)
+                    ? (page.commonObjs.get(id) as {
+                        name?: string;
+                        bold?: boolean;
+                        italic?: boolean;
+                        black?: boolean;
+                      } | null)
+                    : null;
+                  st = font ? fontStyle(font.name, font) : {};
+                  styles.set(id, st);
+                }
+                Object.assign(it, st);
+              }
+            } catch {
+              // The text without its styles.
+            }
+            return items;
+          });
           textCache.current.set(n, p);
         }
         return p;
@@ -1181,7 +1219,7 @@ const TextView: React.FC<TextViewProps> = ({
       all.push(...pageBlocks(p.items, i + 1, p.height, ranges));
     });
     if (figuresOnly) return all.filter((b) => b.kind === "figure");
-    const joined = joinAcrossPages(all);
+    const joined = nestHeadings(joinAcrossPages(all));
     const whole = abstractText ? dropLeadingAbstract(joined, abstractText) : joined;
     return condensed
       ? condenseWithContext(whole, keepHeadings, context)
@@ -1355,10 +1393,12 @@ const TextView: React.FC<TextViewProps> = ({
                         ["--learn-hl" as string]: colours.get(s.marks[0]),
                       }}
                     >
-                      {s.text}
+                      <Styled s={s}>{s.text}</Styled>
                     </span>
                   ) : (
-                    <span key={j}>{s.text}</span>
+                    <span key={j}>
+                      <Styled s={s}>{s.text}</Styled>
+                    </span>
                   ),
                 )}
                 {figuresOnly && (
@@ -1368,7 +1408,11 @@ const TextView: React.FC<TextViewProps> = ({
             </figure>
           );
         }
-        const Tag = b.kind === "heading" ? "h3" : "div";
+        // A heading's level in the paper, under the reader's own title: the paper's title is an h2.
+        const level = b.kind === "heading" ? b.level || 3 : 0;
+        const Tag = (
+          level ? `h${Math.min(5, level + 1)}` : "div"
+        ) as "h2" | "div";
         const passage =
           condensed && (b as CondensedBlock).role === "passage"
             ? (b as CondensedBlock)
@@ -1380,7 +1424,7 @@ const TextView: React.FC<TextViewProps> = ({
         return (
           <Tag
             key={i}
-            className={`${b.kind === "heading" ? "learn-text-h" : "learn-text-p"} ${condensed && (b as CondensedBlock).role === "context" ? "is-context" : ""}`}
+            className={`${b.kind === "heading" ? `learn-text-h is-l${level}` : "learn-text-p"} ${condensed && (b as CondensedBlock).role === "context" ? "is-context" : ""}`}
             data-page={b.page}
             data-block=""
             data-text={
@@ -1437,10 +1481,10 @@ const TextView: React.FC<TextViewProps> = ({
                   title={mine.comment || paletteOf(mine.color).label}
                   style={{ ["--own" as string]: paletteOf(mine.color).hex }}
                 >
-                  {s.text}
+                  <Styled s={s}>{s.text}</Styled>
                 </mark>
               ) : (
-                s.text
+                <Styled s={s}>{s.text}</Styled>
               );
               return s.marks.length ? (
                 <span

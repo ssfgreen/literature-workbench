@@ -4,8 +4,10 @@
 // The text comes from pdf.js as positioned runs (learnAnchors.ts PdfTextItem). Runs are joined into
 // lines, lines into blocks, and a block is called a heading when it is short and set larger or in
 // another face than the page's body text, or numbered like a section ("3.1 Participants"). Running
-// heads and page numbers are left out. It is a reading aid, not a faithful conversion: tables come out
-// as loose lines, and figures not at all.
+// heads and page numbers are left out. Bold, italic and monospaced runs keep their style (from the
+// font's name, fontStyle below), and a heading has a level: the title, a section, a subsection or one
+// below that. It is a reading aid, not a faithful conversion: tables come out as loose lines, and
+// figures not at all.
 import type { PdfTextItem, TextRange } from "./learnAnchors";
 
 /** A passage to mark, already found on the page (learnAnchors.ts findRange). */
@@ -15,11 +17,85 @@ export interface MarkedRange {
   range: TextRange;
 }
 
-/** A stretch of a block's text with one set of marks (the ids of the passages it is part of). */
-export interface TextSegment {
+/** The style of a run of text: set only when it is not the page's body face in roman. */
+export interface TextStyle {
+  bold?: boolean;
+  italic?: boolean;
+  mono?: boolean;
+}
+
+/**
+ * A stretch of a block's text with one set of marks (the ids of the passages it is part of) and one
+ * style. The style fields are left out, not false, for plain text.
+ */
+export interface TextSegment extends TextStyle {
   text: string;
   marks: string[];
 }
+
+/**
+ * The style of a font from its PostScript name ("QWOSDJ+NimbusRomNo9L-Medi", "CMTI10",
+ * "TimesNewRomanPS-BoldItalicMT", "LinLibertineTB") and the flags pdf.js sets for a font it had to
+ * replace. Symbol and maths fonts are left plain: their glyphs are not words set in another face.
+ */
+export function fontStyle(
+  rawName: string | undefined,
+  flags: { bold?: boolean; italic?: boolean; black?: boolean } = {},
+): TextStyle {
+  const name = (rawName ?? "").replace(/^[A-Z]{6}\+/, "");
+  const out: TextStyle = {};
+  if (/^(CMSY|CMEX|MSAM|MSBM|Symbol|ZapfDingbats|Wingdings|rsfs|stmary|esint)/i.test(name))
+    return out;
+  // Computer Modern and Latin Modern name their faces in the stem: CMBX bold, CMTI and CMSL italic
+  // and slanted, CMTT typewriter, CMMI maths italic (letters in a formula, set in italic).
+  const cm = /^(?:CM|LM|SF|EC|TC)([A-Z]+)\d*$/i.exec(name.replace(/[-_].*$/, ""));
+  const stem = cm ? cm[1].toUpperCase() : "";
+  // The style part of the name: what follows the family ("-BoldItalicMT", ",Bold"), or the whole name.
+  const tail = /[-,_]/.test(name) ? name.replace(/^[^-,_]*[-,_]/, "") : name;
+  if (
+    flags.bold ||
+    flags.black ||
+    /^B/.test(stem) ||
+    /bold|black|heavy|semibold|demi|\bsb\b|^Medi(?!um)|^Bd/i.test(tail) ||
+    /^LinLibertineT[BZ]|^LinBiolinumT[BZ]|^MinionPro-(Bold|Semibold)/i.test(name) ||
+    /\.(B|BI)$/.test(name)
+  )
+    out.bold = true;
+  if (
+    flags.italic ||
+    /^(TI|SL|MI|BXI|BXSL|SLTT|ITT)/.test(stem) ||
+    /italic|oblique|slanted|ital|^It$|^It\b|(?:Bold|Bd|Medi|Regu|Semibold|Light)It/i.test(tail) ||
+    /^LinLibertineT\w*I$|^LinBiolinumT\w*I$/i.test(name) ||
+    /\.(I|BI)$/.test(name)
+  )
+    out.italic = true;
+  if (
+    /^(TT|SLTT|ITT)/.test(stem) ||
+    /mono|courier|consol|menlo|inconsolata|^NimbusMon|typewriter|\bcode\b/i.test(name)
+  )
+    out.mono = true;
+  return out;
+}
+
+const sameStyle = (a: TextStyle, b: TextStyle): boolean =>
+  !!a.bold === !!b.bold && !!a.italic === !!b.italic && !!a.mono === !!b.mono;
+
+/** The style the two share, for the space that joins them. */
+const sharedStyle = (a: TextStyle | undefined, b: TextStyle | undefined): TextStyle => {
+  const out: TextStyle = {};
+  if (a?.bold && b?.bold) out.bold = true;
+  if (a?.italic && b?.italic) out.italic = true;
+  if (a?.mono && b?.mono) out.mono = true;
+  return out;
+};
+
+const styleOf = (s: TextStyle): TextStyle => {
+  const out: TextStyle = {};
+  if (s.bold) out.bold = true;
+  if (s.italic) out.italic = true;
+  if (s.mono) out.mono = true;
+  return out;
+};
 
 /** The part of a page a figure or table takes up, in PDF units with y measured down from the top. */
 export interface FigureRegion {
@@ -32,6 +108,8 @@ export interface FigureRegion {
 export interface TextBlock {
   /** "figure" is a figure or table: its caption is the block's text, its picture a region of the page. */
   kind: "heading" | "paragraph" | "figure";
+  /** For a heading: 1 the title, 2 a section, 3 a subsection, 4 anything below that. */
+  level?: number;
   /** For a figure: "Figure 2" or "Table 1", and where its picture is on the page (none: caption only). */
   label?: string;
   region?: FigureRegion | null;
@@ -41,9 +119,11 @@ export interface TextBlock {
   starts: string[];
 }
 
-interface Piece {
+interface Piece extends TextStyle {
   text: string;
   marks: string[];
+  /** The item's font: a style in the page's body face is not kept (a body set in a "Medium" face). */
+  font?: string;
 }
 
 interface Line {
@@ -87,6 +167,7 @@ function cutItem(
   }
   const at = [...cuts].sort((a, b) => a - b);
   const out: Piece[] = [];
+  const style = styleOf(item);
   for (let i = 0; i + 1 < at.length; i++) {
     const text = item.str.slice(at[i], at[i + 1]);
     if (text)
@@ -95,6 +176,8 @@ function cutItem(
         marks: inside
           .filter((r) => r.from <= at[i] && r.to >= at[i + 1])
           .map((r) => r.id),
+        ...style,
+        font: item.fontName ?? "",
       });
   }
   return out;
@@ -269,12 +352,32 @@ function pageBlocksAndFigures(
         return true;
       if (/^[\p{Lu}\s&-]{4,40}$/u.test(t)) return true;
     }
-    // "3.1.1 Participants. We recruited..." is a paragraph that opens with a run-in heading.
-    if (/[.:]\s+\S/.test(t.replace(/^[\dA-Z.]+\s+/, ""))) return false;
+    // "3.1.1 Participants. We recruited..." is a paragraph that opens with a run-in heading. (Set
+    // larger than the text, "5 Research Directions: Interventions" is a heading with a colon.)
+    if (
+      l.size <= body * 1.05 &&
+      /[.:]\s+\S/.test(t.replace(/^[\dA-Z.]+\s+/, ""))
+    )
+      return false;
     return (
       named &&
       (l.size > body * 1.05 || (l.font !== bodyFace && l.size >= body * 0.97))
     );
+  };
+
+  // A heading's level, from its first line: the title on page 1, a numbered heading by its depth
+  // ("2" a section, "2.1" a subsection, "2.1.1" one below), a named one or one set larger than the text
+  // a section. A heading in the text's own size with no number is 0: under whatever heading came
+  // before it (nestHeadings), as "Interface design" is a heading inside "5.1 A Routing Framework".
+  const headingLevel = (l: Line): number => {
+    const t = l.text.trim();
+    if (page === 1 && l.size >= body * 1.25 && l.size === largest) return 1;
+    const num = /^(\d{1,2}(?:\.\d{1,2}){0,3}|[A-Z](?:\.\d{1,2}){1,3})\.?\s+\S/.exec(t);
+    if (num) return Math.min(4, num[1].split(".").length + 1);
+    if (l.size >= body * 1.6) return 1;
+    if (NAMED_HEADING.test(t) || l.size >= body * 1.1 || /^[\p{Lu}\s&-]{4,40}$/u.test(t))
+      return 2;
+    return 0;
   };
 
   // Figures and tables: a caption ("Figure 2: ...", "Table 1. ...") and the part of the page it belongs
@@ -455,6 +558,7 @@ function pageBlocksAndFigures(
     kind: TextBlock["kind"];
     pieces: Piece[];
     starts: string[];
+    first: Line;
     last: Line;
     left: number;
     count: number;
@@ -471,9 +575,17 @@ function pageBlocksAndFigures(
     if (!open) return;
     const segments: TextSegment[] = [];
     for (const p of open.pieces) {
+      // The page's body face is roman whatever its name says; a space takes the style around it.
+      const style: TextStyle =
+        p.font === bodyFace ? {} : styleOf(p);
       const prev = segments[segments.length - 1];
-      if (prev && sameMarks(prev.marks, p.marks)) prev.text += p.text;
-      else segments.push({ text: p.text, marks: p.marks });
+      if (
+        prev &&
+        sameMarks(prev.marks, p.marks) &&
+        (sameStyle(prev, style) || (!p.text.trim() && p.font === undefined))
+      )
+        prev.text += p.text;
+      else segments.push({ text: p.text, marks: p.marks, ...style });
     }
     // (Some files leave out the space after a full stop, and carry control characters for ligatures.)
     for (const s of segments)
@@ -493,11 +605,14 @@ function pageBlocksAndFigures(
         open.kind === "figure"
           ? { label: open.label, region: open.region ?? null }
           : {};
+      const level =
+        open.kind === "heading" ? { level: headingLevel(open.first) } : {};
       blocks.push({
         kind: open.kind,
         page,
         segments: filled,
         starts: open.starts,
+        ...level,
         ...figure,
       });
     }
@@ -512,6 +627,7 @@ function pageBlocksAndFigures(
         kind: "figure",
         pieces: l.pieces.map((p) => ({ ...p })),
         starts: [...l.starts],
+        first: l,
         last: l,
         left: l.x,
         count: 1,
@@ -537,7 +653,7 @@ function pageBlocksAndFigures(
         if (tail && /\p{L}-\s*$/u.test(soFar) && /^\s*\p{Ll}/u.test(l.text))
           tail.text = tail.text.replace(/-\s*$/, "");
         else if (tail && !/\s$/.test(tail.text))
-          open.pieces.push({ text: " ", marks: [] });
+          open.pieces.push({ text: " ", marks: [], ...sharedStyle(tail, l.pieces[0]) });
         open.pieces.push(...l.pieces.map((p) => ({ ...p })));
         open.starts.push(...l.starts);
         open.last = l;
@@ -625,7 +741,7 @@ function pageBlocksAndFigures(
     if (kind === "heading") hangingAt = null;
     if (fresh) {
       flush();
-      open = { kind, pieces: [], starts: [], last: l, left: l.x, count: 0 };
+      open = { kind, pieces: [], starts: [], first: l, last: l, left: l.x, count: 0 };
     } else if (open) {
       // Join to the line before: a word broken by a hyphen is put back together, otherwise a space.
       const tail = open.pieces[open.pieces.length - 1];
@@ -639,6 +755,7 @@ function pageBlocksAndFigures(
         open.pieces.push({
           text: " ",
           marks: tail.marks.filter((m) => l.pieces[0]?.marks.includes(m)),
+          ...sharedStyle(tail, l.pieces[0]),
         });
       if (l.x < open.left) open.left = l.x;
     }
@@ -649,6 +766,23 @@ function pageBlocksAndFigures(
   }
   flush();
   return blocks;
+}
+
+/**
+ * Each heading's level settled across the paper: one with no number in the text's own size (level 0
+ * from pageBlocks) sits one below the heading before it, or at 3 when none came before. A heading that
+ * already has its level is returned as it is.
+ */
+export function nestHeadings(blocks: TextBlock[]): TextBlock[] {
+  let above = 2;
+  return blocks.map((b) => {
+    if (b.kind !== "heading") return b;
+    if (b.level) {
+      above = b.level;
+      return b;
+    }
+    return { ...b, level: Math.min(4, Math.max(3, above + 1)) };
+  });
 }
 
 /**
