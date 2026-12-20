@@ -26,7 +26,7 @@ import { SEARCH_PLACEHOLDER, matchesUnifiedFilters, searchTextOf } from "../util
 import { notesPlain } from "../utils/notesText";
 import { requestFullScreen } from "./projects/FocusFrame";
 import { ReadingListFocus } from "./ReadingListFocus";
-import { FullTextChip } from "./FocusReading";
+import { FullTextChip, hasFullText } from "./FocusReading";
 import { useFocusIndex } from "../utils/focusReadingStore";
 import { WorkBadges } from "./WorkBadges";
 import { ReadingGuide } from "./ReadingGuide";
@@ -635,8 +635,8 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                                 Paper
                               </button>
                             )}
-                            {onOpenReader && focusIndex.papers.has(n.id) && (
-                              <FullTextChip row={focusIndex.papers.get(n.id)!} onOpen={() => onOpenReader(n.id)} />
+                            {onOpenReader && hasFullText(n, focusIndex.papers.has(n.id)) && (
+                              <FullTextChip row={focusIndex.papers.get(n.id)} onOpen={() => onOpenReader(n.id)} />
                             )}
                             {n.zotero_item_key ? (
                               <OpenInZoteroLink work={n} label="Zotero" />

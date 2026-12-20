@@ -37,7 +37,7 @@ interface Props {
 }
 
 /** The edge of the screen a touch screen's bar is docked to. */
-type Dock = "bottom" | "top";
+export type Dock = "bottom" | "top";
 
 type Pop =
   | { kind: "new"; start: number; end: number; rect: DOMRect; dock?: Dock }
@@ -54,7 +54,7 @@ function offsetIn(root: HTMLElement, node: Node, offset: number): number {
 /** Touched rather than pointed at (a phone or tablet): the panels dock to the edge of the screen. */
 const COARSE = "(pointer: coarse)";
 
-function useCoarsePointer(): boolean {
+export function useCoarsePointer(): boolean {
   const [on, setOn] = useState(() => typeof matchMedia === "function" && matchMedia(COARSE).matches);
   useEffect(() => {
     if (typeof matchMedia !== "function") return;
@@ -69,11 +69,11 @@ function useCoarsePointer(): boolean {
 }
 
 /** Roughly the height of the docked colour bar: a selection this near the bottom gets the bar at the top. */
-const BAR_ROOM = 170;
+export const BAR_ROOM = 170;
 /** Roughly the height of the docked highlight editor (colours, comment, buttons). */
-const EDITOR_ROOM = 340;
+export const EDITOR_ROOM = 340;
 
-const dockFor = (rect: DOMRect, room = BAR_ROOM): Dock => {
+export const dockFor = (rect: DOMRect, room = BAR_ROOM): Dock => {
   const vv = window.visualViewport;
   const top = vv?.offsetTop ?? 0;
   const vh = vv?.height ?? window.innerHeight;
@@ -89,7 +89,7 @@ const isTyping = (t: EventTarget | null) => {
 const shortcutTarget = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
   if (!el || el === document.body || el === document.documentElement) return true;
-  return Boolean(el.closest?.(".ah-pop, .ah-mark"));
+  return Boolean(el.closest?.(".ah-pop, .ah-mark, .ah-scope"));
 };
 
 export function HighlightableAbstract({ paperId, text, className, style, showList }: Props) {
@@ -330,7 +330,7 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
  * outside. Docked (touch screens), it is a bar across the top or bottom edge of what is visible,
  * above the keyboard when that is up, and scrolling the page leaves it be.
  */
-function Popover({
+export function Popover({
   rect,
   onClose,
   label,
@@ -461,7 +461,7 @@ export function HighlightHead({ p, children }: { p: PaletteEntry; children?: Rea
 }
 
 /** The colours for a new highlight. 1 to 8 pick one, Escape closes. */
-function Toolbar({ onPick, onClose }: { onPick: (p: PaletteEntry) => void; onClose: () => void }) {
+export function Toolbar({ onPick, onClose }: { onPick: (p: PaletteEntry) => void; onClose: () => void }) {
   const pick = useRef(onPick);
   pick.current = onPick;
   useEffect(() => {
@@ -494,7 +494,7 @@ function Toolbar({ onPick, onClose }: { onPick: (p: PaletteEntry) => void; onClo
   );
 }
 
-/** One highlight: its colour, its comment, and Remove. */
+/** One highlight on an abstract: the shared editor, saving to the abstract highlights store. */
 function Editor({
   h,
   store,
@@ -511,14 +511,89 @@ function Editor({
   focusComment?: boolean;
   onClose: () => void;
 }) {
-  const [comment, setComment] = useState(h.comment ?? "");
+  const latest = useRef(store);
+  latest.current = store;
+  const actions = useMemo<HighlightActions>(
+    () => ({
+      current: () => latest.current.byId.get(h.id),
+      update: (patch) => {
+        const now = latest.current.byId.get(h.id);
+        if (!now) return;
+        latest.current.save({ ...now, colour: (patch.colour ?? now.colour) as AbstractHighlight["colour"], comment: "comment" in patch ? patch.comment : now.comment });
+      },
+      remove: () => latest.current.remove(h.id),
+    }),
+    [h.id]
+  );
+  return (
+    <HighlightEditor
+      colour={h.colour}
+      comment={h.comment}
+      actions={actions}
+      focusComment={focusComment}
+      onClose={onClose}
+      under={
+        others.length > 0 && (
+          <p className="ah-under">
+            Also under it:{" "}
+            {others.map((o) => (
+              <button key={o.id} type="button" className="ah-under-btn" onClick={() => onSwitch(o)} title={o.quote}>
+                <Swatch p={paletteOf(o.colour)} /> {labelOf(o)}
+              </button>
+            ))}
+          </p>
+        )
+      }
+      foot={
+        <>
+          {store.mode === "browser" ? <p className="ah-faint">Kept in this browser only.</p> : h.zotero && <p className="ah-faint ah-zotero">{zoteroText(h.zotero)}</p>}
+          {(store.error || store.needPasscode) && <SaveProblem store={store} />}
+        </>
+      }
+    />
+  );
+}
+
+/** How the shared editor reads and changes the highlight it is open on, wherever that is kept. */
+export interface HighlightActions {
+  /** The highlight as it is now; undefined once it is gone (removed here, in another tab or on another device). */
+  current: () => { colour: string; comment?: string } | undefined;
+  /** A comment of undefined clears it. */
+  update: (patch: { colour?: string; comment?: string }) => void;
+  remove: () => void;
+}
+
+/**
+ * One highlight: its colour, its comment, and Remove. Used for the abstract's highlights and for the
+ * owner's marks on a paper's full text, so both read and work the same.
+ */
+export function HighlightEditor({
+  colour,
+  comment: saved,
+  actions,
+  focusComment,
+  onClose,
+  under,
+  foot,
+}: {
+  colour: string;
+  comment?: string;
+  actions: HighlightActions;
+  focusComment?: boolean;
+  onClose: () => void;
+  /** Shown under the comment (the abstract: older highlights under this one). */
+  under?: React.ReactNode;
+  /** Shown at the very end (where the highlight is kept, a save problem). */
+  foot?: React.ReactNode;
+}) {
+  const [comment, setComment] = useState(saved ?? "");
   const area = useRef<HTMLTextAreaElement>(null);
   // Refs, so the unmount commit below sees the latest of everything and runs only once.
-  const latest = useRef({ h, comment, store });
-  latest.current = { h, comment, store };
+  const latest = useRef({ comment, actions });
+  latest.current = { comment, actions };
   /** Set by Remove, so closing does not save the comment back onto a removed highlight. */
   const removed = useRef(false);
-  const p = paletteOf(h.colour);
+  const p = paletteOf(colour);
 
   useEffect(() => {
     if (focusComment) area.current?.focus();
@@ -526,23 +601,24 @@ function Editor({
 
   /** Save the comment if it changed, onto the highlight as it is now; never onto one that is gone. */
   const commitComment = useCallback(() => {
-    const { h: cur, comment: c, store: s } = latest.current;
+    const { comment: c, actions: a } = latest.current;
     if (removed.current) return;
-    const now = s.byId.get(cur.id);
+    const now = a.current();
     if (!now) return;
-    if ((now.comment ?? "") !== c.trim()) s.save({ ...now, comment: c.trim() || undefined });
+    if ((now.comment ?? "") !== c.trim()) a.update({ comment: c.trim() || undefined });
   }, []);
   useEffect(() => commitComment, [commitComment]);
 
   const removeIt = useCallback(() => {
     removed.current = true;
-    latest.current.store.remove(latest.current.h.id);
+    latest.current.actions.remove();
     onClose();
   }, [onClose]);
 
   const recolour = useCallback((to: PaletteEntry) => {
-    const { h: cur, comment: c, store: s } = latest.current;
-    s.save({ ...cur, colour: to.cls, comment: c.trim() || undefined });
+    const { comment: c, actions: a } = latest.current;
+    if (!a.current()) return;
+    a.update({ colour: to.cls, comment: c.trim() || undefined });
   }, []);
 
   useEffect(() => {
@@ -585,7 +661,7 @@ function Editor({
             key={q.cls}
             type="button"
             className={`ah-dot ah-${q.cls}`}
-            aria-pressed={q.cls === h.colour}
+            aria-pressed={q.cls === colour}
             aria-label={`${q.label} (${q.key})`}
             title={`${q.label}: ${q.meaning} (${q.key})`}
             onClick={() => recolour(q)}
@@ -611,16 +687,7 @@ function Editor({
           }
         }}
       />
-      {others.length > 0 && (
-        <p className="ah-under">
-          Also under it:{" "}
-          {others.map((o) => (
-            <button key={o.id} type="button" className="ah-under-btn" onClick={() => onSwitch(o)} title={o.quote}>
-              <Swatch p={paletteOf(o.colour)} /> {labelOf(o)}
-            </button>
-          ))}
-        </p>
-      )}
+      {under}
       <div className="ah-editor-foot">
         <button type="button" className="ah-remove" onClick={removeIt}>
           Remove
@@ -630,8 +697,7 @@ function Editor({
           Done
         </button>
       </div>
-      {store.mode === "browser" ? <p className="ah-faint">Kept in this browser only.</p> : h.zotero && <p className="ah-faint ah-zotero">{zoteroText(h.zotero)}</p>}
-      {(store.error || store.needPasscode) && <SaveProblem store={store} />}
+      {foot}
     </div>
   );
 }

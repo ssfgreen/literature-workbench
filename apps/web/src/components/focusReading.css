@@ -321,3 +321,7 @@
 @media (pointer: coarse) {
   .fr-dot::after { inset: -10px -6px; }
 }
+
+/* The owner's own highlights on the text (TextMarks.tsx). */
+.fr-text.ah-scope { cursor: text; }
+.fr-own-saved { margin: 12px 0 0; font-size: 12px; }

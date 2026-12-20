@@ -17,13 +17,12 @@ import {
   type PageViewport,
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { ABSTRACT_PALETTE, paletteOf } from "../../utils/abstractHighlights";
 import { HighlightHead } from "../HighlightableAbstract";
+import { ownMarkProps, quoteOf, useOwnMarks } from "../TextMarks";
 import { dropLeadingAbstract } from "../../utils/agentPassages";
 import {
   markRanges,
   splitByMarks,
-  type PaperMark,
   type PaperMarks,
 } from "../../utils/paperMarks";
 import {
@@ -921,82 +920,6 @@ interface TextViewProps {
   describePassage?: (id: string) => React.ReactNode;
 }
 
-/** A mark's colour and comment, opened by clicking the mark. */
-const MarkEditor: React.FC<{
-  mark: PaperMark;
-  x: number;
-  y: number;
-  marks: PaperMarks;
-  onClose: () => void;
-}> = ({ mark, x, y, marks, onClose }) => {
-  const [comment, setComment] = useState(mark.comment);
-  const save = () => {
-    if (comment !== mark.comment) marks.update(mark.id, { comment });
-  };
-  return (
-    <div
-      className="learn-mark-editor"
-      style={{ left: x, top: y }}
-      onMouseUp={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        // Esc closes only the editor: by the time a window listener (focus mode's, say) sees the key,
-        // the editor is gone and Esc would be taken as leaving.
-        e.stopPropagation();
-        save();
-        onClose();
-      }}
-    >
-      <HighlightHead p={paletteOf(mark.color)} />
-      <div className="learn-mark-colours" role="group" aria-label="Colour">
-        {ABSTRACT_PALETTE.map((c) => (
-          <button
-            key={c.cls}
-            type="button"
-            className={`learn-mark-colour ${c.cls === mark.color ? "is-on" : ""}`}
-            style={{ background: c.hex }}
-            title={`${c.label}: ${c.meaning}`}
-            aria-label={c.label}
-            aria-pressed={c.cls === mark.color}
-            onClick={() => marks.update(mark.id, { color: c.cls })}
-          />
-        ))}
-      </div>
-      <textarea
-        value={comment}
-        maxLength={4000}
-        rows={3}
-        placeholder="Add a comment..."
-        aria-label="Comment"
-        autoFocus
-        onChange={(e) => setComment(e.target.value)}
-        onBlur={save}
-      />
-      <div className="learn-mark-actions">
-        <button
-          type="button"
-          onClick={() => {
-            marks.remove(mark.id);
-            onClose();
-          }}
-        >
-          Remove
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            save();
-            onClose();
-          }}
-        >
-          Done
-        </button>
-      </div>
-    </div>
-  );
-};
-
 interface PageItems {
   items: PdfTextItem[];
   height: number;
@@ -1048,29 +971,6 @@ const TextView: React.FC<TextViewProps> = ({
       document.removeEventListener("pointerdown", onDown, true);
     };
   }, [openPassage]);
-  // The words just selected (offered for highlighting) and the mark whose comment is open.
-  const [picked, setPicked] = useState<{
-    page: number;
-    quote: string;
-    x: number;
-    y: number;
-  } | null>(null);
-  const [openMark, setOpenMark] = useState<{
-    id: string;
-    x: number;
-    y: number;
-  } | null>(null);
-  // Esc closes the highlight bar and the mark's editor (focus mode leaves Esc to them while they are open).
-  useEffect(() => {
-    if (!picked) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      window.getSelection()?.removeAllRanges();
-      setPicked(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [picked]);
   const place = (r: DOMRect) => {
     const box = root.current!.getBoundingClientRect();
     return {
@@ -1078,30 +978,22 @@ const TextView: React.FC<TextViewProps> = ({
       y: r.bottom - box.top + 6,
     };
   };
-  const onSelect = () => {
-    if (!marks || !root.current) return;
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount) return setPicked(null);
-    const range = sel.getRangeAt(0);
+  // The reader's own highlights: select words for the colour bar, click one for its editor.
+  const own = useOwnMarks(marks, root, (range) => {
     const blockOf = (n: Node | null) =>
       (n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>(
         "[data-block]",
       ) ?? null;
     const block = blockOf(range.startContainer);
-    if (!block || !root.current.contains(block)) return setPicked(null);
+    if (!block || !root.current?.contains(block)) return null;
     // A mark stays inside one paragraph: a longer selection is cut at the paragraph's end.
     if (blockOf(range.endContainer) !== block)
       range.setEnd(block, block.childNodes.length);
-    const quote = range.toString().replace(/\s+/g, " ").trim();
+    const quote = quoteOf(range);
     const text = (block.dataset.text ?? "").replace(/\s+/g, " ");
-    if (quote.length < 2 || !text.includes(quote)) return setPicked(null);
-    setOpenMark(null);
-    setPicked({
-      page: Number(block.dataset.page),
-      quote,
-      ...place(range.getBoundingClientRect()),
-    });
-  };
+    if (!text.includes(quote)) return null;
+    return { page: Number(block.dataset.page), quote };
+  });
   const markById = useMemo(
     () => new Map((marks?.marks ?? []).map((m) => [m.id, m])),
     [marks?.marks],
@@ -1190,6 +1082,8 @@ const TextView: React.FC<TextViewProps> = ({
 
   // Each block's text cut at the reader's own marks; a mark belongs to the first block that holds it.
   const claimed = new Set<string>();
+  // Marks already drawn: the chip goes on the first piece of each.
+  const drawn = new Set<string>();
   const owned = (b: TextBlock) =>
     marks?.marks.length
       ? splitByMarks(
@@ -1213,10 +1107,9 @@ const TextView: React.FC<TextViewProps> = ({
   return (
     <article
       ref={root}
-      className={`learn-text ${dim ? "is-dim" : ""} ${marking === "highlight" ? "is-highlight" : ""}`}
+      className={`learn-text ${dim ? "is-dim" : ""} ${marking === "highlight" ? "is-highlight" : ""} ${marks ? own.scope.className : ""}`}
       style={{ fontSize: `${Math.round(17 * fontScale)}px` }}
-      onMouseUp={marks ? onSelect : undefined}
-      onKeyUp={marks ? onSelect : undefined}
+      onPointerDown={marks ? own.scope.onPointerDown : undefined}
       onClick={
         marks || describePassage
           ? (e) => {
@@ -1225,12 +1118,8 @@ const TextView: React.FC<TextViewProps> = ({
               // The reader's own mark first; else the passage it is in, when passages have pop-ups.
               const el = marks ? t.closest<HTMLElement>("[data-mark]") : null;
               if (el) {
-                setPicked(null);
                 setOpenPassage(null);
-                setOpenMark({
-                  id: el.dataset.mark!,
-                  ...place(el.getBoundingClientRect()),
-                });
+                own.open(el.dataset.mark!, el);
                 return;
               }
               const hl = describePassage
@@ -1238,7 +1127,6 @@ const TextView: React.FC<TextViewProps> = ({
                 : null;
               if (!hl) return;
               const id = hl.dataset.hl!;
-              setOpenMark(null);
               setOpenPassage((was) =>
                 was?.id === id
                   ? null
@@ -1260,53 +1148,7 @@ const TextView: React.FC<TextViewProps> = ({
           {describePassage(openPassage.id)}
         </div>
       )}
-      {marks && picked && (
-        <div
-          className="learn-mark-bar"
-          style={{ left: picked.x, top: picked.y }}
-          onMouseUp={(e) => e.stopPropagation()}
-          role="toolbar"
-          aria-label="Highlight the selected words"
-        >
-          {ABSTRACT_PALETTE.map((c) => (
-            <button
-              key={c.cls}
-              type="button"
-              className="learn-mark-colour"
-              style={{ background: c.hex }}
-              title={`${c.label}: ${c.meaning}`}
-              aria-label={`Highlight as ${c.label}`}
-              onClick={() => {
-                marks.add(picked.page, picked.quote, c.cls);
-                window.getSelection()?.removeAllRanges();
-                setPicked(null);
-              }}
-            />
-          ))}
-          <button
-            type="button"
-            className="learn-mark-comment"
-            onClick={() => {
-              const id = marks.add(picked.page, picked.quote, "yellow");
-              window.getSelection()?.removeAllRanges();
-              setOpenMark({ id, x: picked.x, y: picked.y });
-              setPicked(null);
-            }}
-          >
-            Comment
-          </button>
-        </div>
-      )}
-      {marks && openMark && markById.get(openMark.id) && (
-        <MarkEditor
-          key={openMark.id}
-          mark={markById.get(openMark.id)!}
-          x={openMark.x}
-          y={openMark.y}
-          marks={marks}
-          onClose={() => setOpenMark(null)}
-        />
-      )}
+      {own.panels}
       {condensed &&
         !blocks.some((b) => b.segments.some((s) => s.marks.length)) && (
           <p className="learn-text-note">
@@ -1430,12 +1272,18 @@ const TextView: React.FC<TextViewProps> = ({
               const mine = s.own.length
                 ? markById.get(s.own[s.own.length - 1])
                 : undefined;
+              const first = !!mine && !drawn.has(mine.id);
+              if (mine) drawn.add(mine.id);
               const body = mine ? (
                 <mark
-                  className={`learn-own ${mine.comment ? "has-comment" : ""}`}
-                  data-mark={mine.id}
-                  title={mine.comment || paletteOf(mine.color).label}
-                  style={{ ["--own" as string]: paletteOf(mine.color).hex }}
+                  {...ownMarkProps(mine, first, own.active === mine.id)}
+                  tabIndex={first ? 0 : undefined}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" && e.key !== " ") return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    own.open(mine.id, e.currentTarget, true);
+                  }}
                 >
                   {s.text}
                 </mark>

@@ -4,7 +4,7 @@
 //
 // The highlights are an agent draft (provenance "agent_draft"): read-only reading aids, never the
 // owner's own highlights, and labelled as such in the toolbar and in every pop-up.
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FOCUS_COLOURS, type FocusColour } from "@lit-workbench/core/focusReading";
 import type { PaperNode } from "../types";
@@ -12,7 +12,10 @@ import { COLOUR_BY_CLASS } from "../utils/highlights";
 import { paletteOf } from "../utils/abstractHighlights";
 import { HighlightHead, HighlightableAbstract } from "./HighlightableAbstract";
 import { cutRuns, parseReaderBlocksCached, type Block, type FocusHighlight, type Piece, type Run } from "../utils/readerBlocks";
-import { loadFocusPrefs, saveFocusPrefs, useFocusPaper, type FocusHighlightSet, type FocusIndexRow, type FocusPrefs, type FocusText } from "../utils/focusReadingStore";
+import { canReadPdf } from "../utils/pdfSource";
+import { loadFocusPrefs, saveFocusPrefs, useFocusIndex, useFocusPaper, type FocusHighlightSet, type FocusIndexRow, type FocusPrefs, type FocusText } from "../utils/focusReadingStore";
+import { findQuote, markRanges, splitByMarks, usePaperMarks, type MarkRange, type PaperMark, type PaperMarks } from "../utils/paperMarks";
+import { ownMarkProps, quoteOf, SavedWhere, useOwnMarks } from "./TextMarks";
 import "./focusReading.css";
 
 /** The four colours the agent may use, with the abstract palette's labels. */
@@ -86,16 +89,36 @@ function pieceNode(p: Piece, key: React.Key): React.ReactNode {
   return wrapMarks(p.run, p.text, key);
 }
 
+/** The owner's marks on one block: where they sit in its text, and how to draw them. */
+interface OwnBlock {
+  ranges: MarkRange[];
+  byId: ReadonlyMap<string, PaperMark>;
+  active: string | null;
+}
+
 /** The runs of one block, cut at the highlights; text outside a highlight is dimmable unless `steady`. */
-function Inline({ runs, hls, steady }: { runs: Run[]; hls: FocusHighlight[]; steady?: boolean }): React.ReactElement {
-  const pieces = cutRuns(runs, hls);
+function Inline({ runs, hls, steady, own }: { runs: Run[]; hls: FocusHighlight[]; steady?: boolean; own?: OwnBlock }): React.ReactElement {
+  const cut = cutRuns(runs, hls);
+  // Cut again at the owner's own marks, when the block has any.
+  const pieces = own?.ranges.length ? splitByMarks(cut, own.ranges) : cut.map((p) => ({ ...p, own: [] as string[] }));
+  const drawn = new Set<string>();
   const out: React.ReactNode[] = [];
   let i = 0;
   while (i < pieces.length) {
     const h = pieces[i].hl;
     let j = i + 1;
     while (j < pieces.length && pieces[j].hl?.seq === h?.seq && !!pieces[j].hl === !!h) j++;
-    const group = pieces.slice(i, j).map((p, k) => pieceNode(p, k));
+    const group = pieces.slice(i, j).map((p, k) => {
+      const mine = own && p.own.length ? own.byId.get(p.own[p.own.length - 1]) : undefined;
+      if (!mine) return pieceNode(p, k);
+      const first = !drawn.has(mine.id);
+      drawn.add(mine.id);
+      return (
+        <mark key={k} {...ownMarkProps(mine, first, own?.active === mine.id)} tabIndex={first ? 0 : undefined}>
+          {pieceNode(p, 0)}
+        </mark>
+      );
+    });
     if (h) {
       out.push(
         <mark key={i} className={`fr-hl fr-${h.colour}`} data-seq={h.seq} tabIndex={pieces[i].first ? 0 : -1} style={colourVar(h.colour)}>
@@ -114,7 +137,7 @@ function Inline({ runs, hls, steady }: { runs: Run[]; hls: FocusHighlight[]; ste
   return <>{out}</>;
 }
 
-const BlockView = React.memo(function BlockView({ block, hls, marker }: { block: Block; hls: FocusHighlight[]; marker?: string }) {
+const BlockView = React.memo(function BlockView({ block, hls, marker, index, own }: { block: Block; hls: FocusHighlight[]; marker?: string; index?: number; own?: OwnBlock }) {
   switch (block.kind) {
     case "page":
       return (
@@ -126,21 +149,21 @@ const BlockView = React.memo(function BlockView({ block, hls, marker }: { block:
       const Tag = `h${Math.min(6, block.level + 1)}` as "h2";
       // Headings are never dimmed: they keep the reader oriented.
       return (
-        <Tag className={`fr-h fr-h${Math.min(block.level, 4)}`}>
-          <Inline runs={block.runs} hls={hls} steady />
+        <Tag className={`fr-h fr-h${Math.min(block.level, 4)}`} data-mblock={index}>
+          <Inline runs={block.runs} hls={hls} steady own={own} />
         </Tag>
       );
     }
     case "paragraph":
       return (
-        <p className="fr-p">
-          <Inline runs={block.runs} hls={hls} />
+        <p className="fr-p" data-mblock={index}>
+          <Inline runs={block.runs} hls={hls} own={own} />
         </p>
       );
     case "quote":
       return (
-        <blockquote className="fr-quote">
-          <Inline runs={block.runs} hls={hls} />
+        <blockquote className="fr-quote" data-mblock={index}>
+          <Inline runs={block.runs} hls={hls} own={own} />
         </blockquote>
       );
     case "list_item":
@@ -149,8 +172,8 @@ const BlockView = React.memo(function BlockView({ block, hls, marker }: { block:
           <span className="fr-li-marker fr-rest" aria-hidden="true">
             {marker}
           </span>
-          <span>
-            <Inline runs={block.runs} hls={hls} />
+          <span data-mblock={index}>
+            <Inline runs={block.runs} hls={hls} own={own} />
           </span>
         </div>
       );
@@ -310,7 +333,18 @@ interface ReaderProps {
   keysPaused?: boolean;
   /** The owner's highlighted abstract, shown before the text as its opening. */
   abstract?: React.ReactNode;
+  /** The owner's own highlights and comments on the text; none, and the text cannot be marked. */
+  marks?: PaperMarks;
 }
+
+const NO_RANGES: MarkRange[] = [];
+
+/** The blocks the owner can mark: running text, not tables, figures or code. */
+const markable = (b: Block): b is Extract<Block, { runs: Run[] }> =>
+  b.kind === "heading" || b.kind === "paragraph" || b.kind === "quote" || b.kind === "list_item";
+
+/** A block's text as it is drawn: what a mark's words are looked for in. */
+const shownText = (b: Block): string => (markable(b) ? b.runs.map((r) => r.text).join("") : "");
 
 /** The text of a heading line without Markdown marks or a section number, for matching "Abstract". */
 const headingWords = (line: string) => line.replace(/[#*_`]/g, "").replace(/^\s*\d+(\.\d+)*\.?\s*/, "").trim();
@@ -342,7 +376,7 @@ export function withoutAbstract(blocks: Block[], body: string): Block[] {
   return [...blocks.slice(0, from), ...blocks.slice(from + 1, to).filter((b) => b.kind === "page"), ...blocks.slice(to)];
 }
 
-function Reader({ text, set, keysPaused, abstract }: ReaderProps) {
+function Reader({ text, set, keysPaused, abstract, marks }: ReaderProps) {
   const [prefs, setPrefsState] = useState<FocusPrefs>(loadFocusPrefs);
   const setPrefs = useCallback((f: (p: FocusPrefs) => FocusPrefs) => {
     setPrefsState((p) => {
@@ -389,6 +423,30 @@ function Reader({ text, set, keysPaused, abstract }: ReaderProps) {
     [blocks, text.body]
   );
 
+  // The page each block is on (the last page marker above it), as the PDF numbers them: a mark keeps its page.
+  const blockPages = useMemo(() => {
+    let page = 1;
+    return blocks.map((b) => (b.kind === "page" ? (page = b.page) : page));
+  }, [blocks]);
+  const shown = useMemo(() => blocks.map(shownText), [blocks]);
+  const ownMarks = marks?.marks;
+  // Where each of the owner's marks sits: in the first block of its page that holds its words, else (the
+  // Markdown's page markers differ from the PDF's, or it has none) in the first block anywhere that does.
+  const ownRanges = useMemo(() => {
+    if (!ownMarks?.length) return blocks.map(() => NO_RANGES);
+    const claimed = new Set<string>();
+    const out = blocks.map((b, i) => (markable(b) ? markRanges(shown[i], blockPages[i], ownMarks, claimed) : NO_RANGES));
+    const rest = ownMarks.filter((m) => !claimed.has(m.id));
+    if (rest.length)
+      blocks.forEach((b, i) => {
+        if (!markable(b) || claimed.size === ownMarks.length) return;
+        const more = markRanges(shown[i], blockPages[i], rest.map((m) => ({ ...m, page: blockPages[i] })), claimed);
+        if (more.length) out[i] = [...out[i], ...more].sort((x, y) => x.from - y.from);
+      });
+    return out;
+  }, [blocks, shown, blockPages, ownMarks]);
+  const ownById = useMemo(() => new Map((ownMarks ?? []).map((m) => [m.id, m])), [ownMarks]);
+
   const coarse = useMedia(COARSE);
   const body = useRef<HTMLDivElement>(null);
 
@@ -422,6 +480,18 @@ function Reader({ text, set, keysPaused, abstract }: ReaderProps) {
     };
   }, [lastPage, blocks]);
   const col = useRef<HTMLDivElement>(null);
+  // The owner's own highlights: select words for the colour bar, click one for its editor.
+  const own = useOwnMarks(marks, col, (range) => {
+    const blockOf = (n: Node | null) => (n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>("[data-mblock]") ?? null;
+    const el = blockOf(range.startContainer);
+    if (!el || !col.current?.contains(el)) return null;
+    // A mark stays inside one paragraph: a longer selection is cut at the paragraph's end.
+    if (blockOf(range.endContainer) !== el) range.setEnd(el, el.childNodes.length);
+    const i = Number(el.dataset.mblock);
+    const quote = quoteOf(range);
+    if (!Number.isInteger(i) || !shown[i] || !findQuote(shown[i], quote)) return null;
+    return { page: blockPages[i], quote };
+  });
   const [rows, setRows] = useState<DotRow[]>([]);
   const [pop, setPop] = useState<Pop | null>(null);
   const popRef = useRef(pop);
@@ -558,6 +628,12 @@ function Reader({ text, set, keysPaused, abstract }: ReaderProps) {
     onClick: (e: React.MouseEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest("a[href]")) return;
+      const mine = marks ? t.closest<HTMLElement>("mark[data-mark]") : null;
+      if (mine) {
+        setPop(null);
+        own.open(mine.dataset.mark!, mine);
+        return;
+      }
       const el = t.closest<HTMLElement>("mark.fr-hl[data-seq]");
       if (!el) return;
       const seq = seqOf(el);
@@ -566,6 +642,13 @@ function Reader({ text, set, keysPaused, abstract }: ReaderProps) {
     onKeyDown: (e: React.KeyboardEvent) => {
       // Enter or Space on a passage pins its pop-up, as a click does.
       if (e.key !== "Enter" && e.key !== " ") return;
+      const mine = marks ? (e.target as HTMLElement).closest<HTMLElement>("mark[data-mark]") : null;
+      if (mine && e.target === mine) {
+        e.preventDefault();
+        setPop(null);
+        own.open(mine.dataset.mark!, mine, true);
+        return;
+      }
       const el = (e.target as HTMLElement).closest<HTMLElement>("mark.fr-hl[data-seq]");
       if (!el || e.target !== el) return;
       e.preventDefault();
@@ -642,9 +725,16 @@ function Reader({ text, set, keysPaused, abstract }: ReaderProps) {
         </section>
       )}
       <div className="fr-body" ref={body}>
-        <div className="fr-text" ref={col}>
+        <div className={`fr-text ${marks ? own.scope.className : ""}`} ref={col} onPointerDown={marks ? own.scope.onPointerDown : undefined}>
           {blocks.map((b, i) => (
-            <BlockView key={`${b.start}:${b.kind}`} block={b} hls={perBlock[i]} marker={markers[i]} />
+            <BlockView
+              key={`${b.start}:${b.kind}`}
+              block={b}
+              hls={perBlock[i]}
+              marker={markers[i]}
+              index={markable(b) ? i : undefined}
+              own={ownRanges[i].length ? { ranges: ownRanges[i], byId: ownById, active: own.active } : undefined}
+            />
           ))}
         </div>
         {has && (
@@ -683,6 +773,12 @@ function Reader({ text, set, keysPaused, abstract }: ReaderProps) {
         )}
       </div>
       {pop && popH && <FocusPopover h={popH} anchor={pop.el} sheet={coarse} model={model} onClose={closePop} />}
+      {own.panels}
+      {marks && marks.marks.length > 0 && (marks.saved === "passcode" || marks.saved === "error") && (
+        <div className="fr-own-saved">
+          <SavedWhere marks={marks} />
+        </div>
+      )}
     </div>
   );
 }
@@ -707,8 +803,15 @@ function nextBelow(visible: FocusHighlight[], col: HTMLElement | null): FocusHig
 // ---------------------------------------------------------------------------------------------
 
 /** The reader itself: toolbar, margin, text and pop-up, for one paper. */
-export const FocusReadingText: React.FC<{ paperId: string; keysPaused?: boolean; abstract?: React.ReactNode }> = ({ paperId, keysPaused, abstract }) => {
+export const FocusReadingText: React.FC<{
+  paperId: string;
+  keysPaused?: boolean;
+  abstract?: React.ReactNode;
+  /** The work the owner's own highlights on the text are kept under (as in the PDF reader); none, and the text cannot be marked. */
+  workId?: string;
+}> = ({ paperId, keysPaused, abstract, workId }) => {
   const data = useFocusPaper(paperId);
+  const marks = usePaperMarks(workId ?? null);
   if (data.state === "error")
     return (
       <p className="fr-status fr-error" role="alert">
@@ -725,7 +828,7 @@ export const FocusReadingText: React.FC<{ paperId: string; keysPaused?: boolean;
         <p className="fr-status">{data.state === "loading" ? "Loading the full text…" : "No full text loaded for this work."}</p>
       </>
     );
-  return <Reader key={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} abstract={abstract} />;
+  return <Reader key={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} abstract={abstract} marks={workId ? marks : undefined} />;
 };
 
 /** The four-dot glyph that marks agent highlights. */
@@ -737,15 +840,15 @@ export const FourDots = () => (
   </span>
 );
 
-/** The Reading list's "Full text" chip: opens focus reading; the four dots when there are agent highlights. */
-export const FullTextChip: React.FC<{ row: FocusIndexRow; onOpen: () => void }> = ({ row, onOpen }) => {
-  const ai = (row.kept ?? 0) > 0;
+/** The Reading list's "Full text" chip: opens the full text page; the four dots when there are agent highlights. */
+export const FullTextChip: React.FC<{ row?: FocusIndexRow; onOpen: () => void }> = ({ row, onOpen }) => {
+  const ai = (row?.kept ?? 0) > 0;
   return (
     <button
       type="button"
       className="pp-chip fr-open-chip"
       onClick={onOpen}
-      title={ai ? "AI focus highlights available" : "Read the full text"}
+      title={ai ? "Read the full text, with AI focus highlights" : "Read the full text: highlight it and comment on it"}
       aria-label={ai ? "Full text, with AI focus highlights" : "Full text"}
     >
       {ai && <FourDots />}
@@ -754,7 +857,19 @@ export const FullTextChip: React.FC<{ row: FocusIndexRow; onOpen: () => void }> 
   );
 };
 
-/** The focus reading page (?tab=paper&paper=<id>&reader=1): title block, back button and the reader. */
+// The paper's own text from its PDF in Zotero, loaded only when it is asked for.
+const FocusPdfReader = lazy(() => import("./FocusPdfReader"));
+
+/** True when a paper has a full text to read: its PDF in Zotero, or the stored Markdown text. */
+export function hasFullText(paper: PaperNode | null | undefined, stored: boolean): boolean {
+  return stored || (!!paper && canReadPdf(paper));
+}
+
+/**
+ * The full text page (?tab=paper&paper=<id>&reader=1): title block, back button and the reader. The
+ * paper is read from its PDF in Zotero when it is there, else from the stored Markdown text; either
+ * way the owner can highlight and comment on it, and the marks are kept under the paper.
+ */
 export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | null; backLabel: string; onBack: () => void }> = ({ paperId, paper, backLabel, onBack }) => {
   const shell = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -778,11 +893,29 @@ export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | n
         )}
       </header>
       <main className="fr-page-main">
-        <FocusReadingText
-          paperId={paperId}
-          abstract={paper?.abstract ? <HighlightableAbstract paperId={paperId} text={paper.abstract} className="fr-abstract-text" /> : undefined}
-        />
+        <FullText paperId={paperId} paper={paper} />
       </main>
     </div>
+  );
+};
+
+const FullText: React.FC<{ paperId: string; paper?: PaperNode | null }> = ({ paperId, paper }) => {
+  const focusIndex = useFocusIndex();
+  const stored = focusIndex.papers.has(paperId);
+  const abstract = paper?.abstract ? <HighlightableAbstract paperId={paperId} text={paper.abstract} className="fr-abstract-text" /> : undefined;
+  const markdown = <FocusReadingText paperId={paperId} workId={paperId} abstract={abstract} />;
+  if (!paper || !canReadPdf(paper)) return markdown;
+  return (
+    <Suspense fallback={<p className="fr-status">Loading the paper...</p>}>
+      <FocusPdfReader
+        key={paperId}
+        workId={paperId}
+        paper={{ title: paper.title, doi: paper.doi, zoteroPdfKey: paper.zotero_pdf_key, zoteroPdfSynced: paper.zotero_pdf_synced }}
+        paperId={stored ? paperId : null}
+        abstract={abstract}
+        abstractText={paper.abstract}
+        fallback={markdown}
+      />
+    </Suspense>
   );
 };

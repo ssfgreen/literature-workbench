@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createClient } from "@libsql/client";
 import { createPaperMarksHandler } from "../api/_routes/paper-marks.js";
 import {
+  findQuote,
   markRanges,
   mergeMarks,
   splitByMarks,
@@ -53,6 +54,18 @@ test("a mark sits in the first block of its page that holds its words, and cuts 
       [" is not that students learn.", [], []],
     ],
   );
+});
+
+test("a quote is found in text whose white space differs: a line break or a double space for a space", () => {
+  const text = "The point of\neducation  is not\n\nthat students learn.";
+  const at = findQuote(text, "point of education is not that");
+  assert.ok(at);
+  assert.equal(text.slice(at.from, at.to), "point of\neducation  is not\n\nthat");
+  const end = findQuote(text, " students  learn. ");
+  assert.ok(end);
+  assert.equal(text.slice(end.from, end.to), "students learn.");
+  assert.equal(findQuote(text, "not in it"), null);
+  assert.equal(findQuote(text, "   "), null);
 });
 
 test("changes not yet sent are laid over what the database holds", () => {
