@@ -818,3 +818,44 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   /* Safari zooms the page into a field whose text is under 16px when it is tapped. */
   .proj-rich-wrap, .proj-focus-notes .proj-rich-wrap, .proj-focus.is-typing .proj-focus-notes .proj-rich-wrap { font-size: 16px; }
 }
+
+/* A hidden book: the chapters to get and the papers that stand in for it, one line each. */
+.proj-standin-head {
+  font-size: 12.5px;
+  margin-bottom: 4px;
+}
+.proj-standin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.proj-standin-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 13px;
+}
+.proj-standin-kind {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+  min-width: 52px;
+}
+.proj-standin-title {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.proj-standin-why {
+  flex-basis: 100%;
+  padding-left: 62px;
+  font-size: 12px;
+}
+.proj-standin-none {
+  margin: 2px 0;
+}

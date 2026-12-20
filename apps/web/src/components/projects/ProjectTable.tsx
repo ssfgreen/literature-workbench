@@ -8,6 +8,9 @@ import { PriorityChip } from "./PriorityChip";
 import type { ProjectCtx } from "./ctx";
 import type { Priority, ProjectTheme } from "../../utils/projectTypes";
 import { HighlightableAbstract } from "../HighlightableAbstract";
+import { WorkBadges } from "../WorkBadges";
+import { bookKind, coreChapters, chapterSearchWork, shortCite } from "../../utils/workGuide";
+import type { PaperNode } from "../../types";
 
 interface Section {
   id: string;
@@ -74,6 +77,7 @@ const Row: React.FC<{ ctx: ProjectCtx; item: QueueItem; showTheme: boolean; rank
       </td>
       <td className="proj-c-work" data-label="Work">
         <button className="proj-title" onClick={() => ctx.openRead(e.id)} title="Open in the Read view">
+          {node && <WorkBadges work={node} />}
           {node?.title ?? e.title}
         </button>
         <div className="proj-faint">
@@ -162,6 +166,100 @@ const Row: React.FC<{ ctx: ProjectCtx; item: QueueItem; showTheme: boolean; rank
             )}
             <FindItButtons work={workOf(e)} />
           </div>
+        )}
+      </td>
+    </tr>
+  );
+};
+
+/**
+ * A book, hidden: in its place the chapters its reading guide says to get and the papers that stand in for
+ * it, one line each. A book with no guide yet says so, so it is not lost from the list.
+ */
+const BookStandIns: React.FC<{ ctx: ProjectCtx; item: QueueItem; book: PaperNode }> = ({ ctx, item, book }) => {
+  const guide = book.reading_guide;
+  const chapters = coreChapters(guide);
+  const proxies = guide?.proxies ?? [];
+  const byDoi = useMemo(() => {
+    const m = new Map<string, PaperNode>();
+    for (const n of ctx.nodes.values()) if (n.doi) m.set(n.doi.toLowerCase(), n);
+    return m;
+  }, [ctx.nodes]);
+  const cite = shortCite(book);
+  const done = item.status === "done";
+  return (
+    <tr className={`proj-row proj-standin-row ${done ? "is-done" : ""}`} data-entry={item.entry.id}>
+      <td className="proj-c-num" data-label="#">
+        {item.entry.number ?? ""}
+      </td>
+      <td colSpan={6} className="proj-standin">
+        <div className="proj-standin-head">
+          <span className="proj-faint">In place of the book</span>{" "}
+          <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(book.id)} title={book.title}>
+            <WorkBadges work={book} size={12} />
+            {cite}, {book.title}
+          </button>
+        </div>
+        {chapters.length === 0 && proxies.length === 0 ? (
+          <p className="proj-faint proj-standin-none">No chapters or papers to read instead yet: the book has no reading guide.</p>
+        ) : (
+          <ul className="proj-standin-list">
+            {chapters.map((c) => {
+              const work = c.doi ? byDoi.get(c.doi.toLowerCase()) : undefined;
+              return (
+                <li key={`c:${c.label}:${c.title}`}>
+                  <span className="proj-standin-kind">Chapter</span>
+                  <span className="proj-standin-title">
+                    {c.label && <b>{c.label} </b>}
+                    {work ? (
+                      <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(work.id)}>
+                        <WorkBadges work={work} size={12} />
+                        {c.title}
+                      </button>
+                    ) : (
+                      c.title
+                    )}
+                    {c.pages && <span className="proj-faint"> · pp. {c.pages}</span>}
+                  </span>
+                  <span className="proj-standin-links">
+                    {work ? <ZoteroOrFindIt work={work} /> : <FindItButtons work={{ ...chapterSearchWork(c, book), year: book.year, doi: c.doi }} />}
+                  </span>
+                  {c.why && <span className="proj-faint proj-standin-why">{c.why}</span>}
+                </li>
+              );
+            })}
+            {proxies.map((p) => {
+              const work = (p.item_id ? ctx.nodes.get(p.item_id) : undefined) ?? (p.doi ? byDoi.get(p.doi.toLowerCase()) : undefined);
+              return (
+                <li key={`p:${p.title}`}>
+                  <span className="proj-standin-kind">Paper</span>
+                  <span className="proj-standin-title">
+                    {work ? (
+                      <button className="proj-linkbtn" onClick={() => ctx.onOpenPage(work.id)}>
+                        <WorkBadges work={work} size={12} />
+                        {p.title}
+                      </button>
+                    ) : (
+                      p.title
+                    )}
+                    <span className="proj-faint"> · {shortCite(p)}</span>
+                  </span>
+                  <span className="proj-standin-links">
+                    {work ? (
+                      <ZoteroOrFindIt work={work} />
+                    ) : p.url && !p.doi ? (
+                      <a className="ext-link" href={p.url} target="_blank" rel="noreferrer">
+                        Link
+                      </a>
+                    ) : (
+                      <FindItButtons work={{ title: p.title, authors: p.authors, year: p.year, doi: p.doi }} />
+                    )}
+                  </span>
+                  {p.why && <span className="proj-faint proj-standin-why">{p.why}</span>}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </td>
     </tr>
@@ -297,7 +395,11 @@ export const ProjectTable: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
                     return (
                       <tbody key={it.entry.id} className="proj-rowgroup">
                         {subs}
-                        <Row ctx={ctx} item={it} showTheme={nav.order !== "list"} rankNum={nav.order === "ranked" ? idx + 1 : undefined} />
+                        {nav.hideBooks && it.link?.node && bookKind(it.link.node) === "book" ? (
+                          <BookStandIns ctx={ctx} item={it} book={it.link.node} />
+                        ) : (
+                          <Row ctx={ctx} item={it} showTheme={nav.order !== "list"} rankNum={nav.order === "ranked" ? idx + 1 : undefined} />
+                        )}
                       </tbody>
                     );
                   })}
