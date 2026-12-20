@@ -290,10 +290,10 @@ const PaperHighlights: React.FC<{
 
 type IndexKey = "blue" | "magenta" | "green" | "orange";
 const INDEXES: Array<{ key: IndexKey; title: string }> = [
-  { key: "blue", title: "Follow-ups" },
-  { key: "magenta", title: "Open questions" },
-  { key: "green", title: "Quotables" },
-  { key: "orange", title: "Definitions" },
+  { key: "blue", title: "Links" },
+  { key: "magenta", title: "Questions" },
+  { key: "green", title: "Use" },
+  { key: "orange", title: "Concepts" },
 ];
 const FOLLOW_UP_TEXT: Record<FollowUpStatus, string> = {
   in_library: "In library",

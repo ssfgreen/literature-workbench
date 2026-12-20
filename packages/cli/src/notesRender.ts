@@ -49,7 +49,7 @@ const cmp = (a: string | null | undefined, b: string | null | undefined): number
 
 const pageSuffix = (a: ZoteroAnnotation): string => (pageOf(a) ? ` (p. ${pageOf(a)})` : "");
 const anchor = (a: ZoteroAnnotation): string => `ann-${a.key}`;
-const MEANING = new Map(PALETTE.map((p) => [p.cls, p.meaning]));
+const MEANING = new Map(PALETTE.map((p) => [p.cls, p.label]));
 const label = (c: ColourClass): string => c[0].toUpperCase() + c.slice(1);
 
 /** Escape text so that it cannot start Markdown structure of its own inside a callout or heading. */
@@ -94,11 +94,11 @@ export function demoteHeadings(md: string): string {
 }
 
 const INDEX: Array<{ cls: ColourClass; title: string }> = [
-  { cls: "magenta", title: "Open questions (Magenta)" },
-  { cls: "blue", title: "Follow-ups (Blue)" },
-  { cls: "green", title: "Quotables (Green)" },
-  { cls: "orange", title: "Definitions (Orange)" },
-  { cls: "red", title: "Disagreements (Red)" },
+  { cls: "magenta", title: "Questions (Magenta)" },
+  { cls: "blue", title: "Links (Blue)" },
+  { cls: "green", title: "Use (Green)" },
+  { cls: "orange", title: "Concepts (Orange)" },
+  { cls: "red", title: "Doubts (Red)" },
 ];
 
 export interface RenderInput {

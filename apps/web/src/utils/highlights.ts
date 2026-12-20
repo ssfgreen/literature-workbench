@@ -1,6 +1,6 @@
 // The owner's Zotero highlights, as /api/annotations serves them: colour meanings, the reconstructed
 // document of one paper (nested under its Purple headings), grouping by colour, and the check whether
-// a Blue follow-up (a citation to other work) is already in the library.
+// a Blue link (a citation to other work) is already in the library.
 //
 // Pure functions only (no React), so that `npm test` can run them directly. The palette's hex values,
 // annotation order and page labels come from @lit-workbench/core/highlights, which the CLI's reading
@@ -39,24 +39,14 @@ export interface ReadingState {
   override_tag: string | null;
 }
 
-/** How the viewer describes each colour (the reading view's wording; grey is used for methods here). */
-const MEANING: Record<ColourClass, string> = {
-  purple: "Section heading",
-  yellow: "Important author claim",
-  green: "Agree / quotable",
-  red: "Disagree / sceptical",
-  blue: "Citation to other work",
-  magenta: "Confusion / open question",
-  orange: "Definition",
-  grey: "Methods",
-};
+const sentence = (s: string): string => s[0].toUpperCase() + s.slice(1);
 
-/** The palette in reading order (purple first), with Zotero's hex for each colour. */
+/** The palette in reading order (purple first): each colour's tag name and meaning, from the one shared set. */
 export const COLOURS: Array<{ cls: ColourClass; hex: string; label: string; meaning: string }> = PALETTE.map((p) => ({
   cls: p.cls,
   hex: p.hex,
-  label: p.cls[0].toUpperCase() + p.cls.slice(1),
-  meaning: MEANING[p.cls],
+  label: p.label,
+  meaning: sentence(p.meaning),
 }));
 
 export const COLOUR_BY_CLASS = new Map(COLOURS.map((c) => [c.cls, c]));

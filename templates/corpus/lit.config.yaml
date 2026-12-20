@@ -56,28 +56,28 @@ zotero:
   highlight_palette:
     purple:
       hex: "#a28ae5"
-      label: "section heading"
+      label: "framing: the problem and gap, or a section heading"
     yellow:
       hex: "#ffd400"
-      label: "important author claim"
+      label: "claim: what the authors found or contribute"
     green:
       hex: "#5fb236"
-      label: "agree / quotable"
+      label: "use: for my own writing, to build on or argue against"
     red:
       hex: "#ff6666"
-      label: "disagree / sceptical"
+      label: "doubt: the claim outruns the evidence, or I disagree"
     blue:
       hex: "#2ea8e5"
-      label: "citation to other work"
+      label: "link: others' work, or the same idea in another field"
     magenta:
       hex: "#e56eee"
-      label: "confusion / open question"
+      label: "question: not understood yet, or to look up"
     orange:
       hex: "#f19837"
-      label: "definition"
+      label: "concept: a term, construct, framework or named artefact"
     grey:
       hex: "#aaaaaa"
-      label: "other"
+      label: "methods: how they know (design, system and test, or theory)"
 
 pdf:
   converter: pymupdf4llm

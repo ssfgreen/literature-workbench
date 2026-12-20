@@ -14,7 +14,7 @@
     {
       "id": "question",
       "title": "Gap and question",
-      "lens": "yellow",
+      "lens": "purple",
       "minutes": 4,
       "question": "What problem do the authors say exists, and what exactly do they ask?",
       "how": "In the introduction, find the sentence where the paper turns from what is known to what is missing (often 'Yet', 'However' or 'Despite'). Then find the research questions and the list of contributions. The gap is an argument, not a fact, so note how it is made."
@@ -23,6 +23,7 @@
       "id": "knowledge",
       "title": "What it builds on",
       "lens": "blue",
+      "also": ["orange"],
       "minutes": 5,
       "question": "Which ideas and whose work does the paper need for its argument to hold?",
       "how": "Skim the related work by its first and last sentences only. Slow down for definitions and for any theory or framework the study is built around, because that frame decides what the authors can see in their data."
@@ -30,7 +31,7 @@
     {
       "id": "method",
       "title": "Method",
-      "lens": "orange",
+      "lens": "grey",
       "minutes": 6,
       "question": "Who or what was studied, how, and what can that design support?",
       "how": "Ask four things: who took part and how they were found, what they did, what was measured or recorded, and how it was analysed. Then ask the critical one: which kinds of claim can this design carry, and which can it not?"
@@ -38,7 +39,7 @@
     {
       "id": "evidence",
       "title": "Evidence",
-      "lens": "green",
+      "lens": "yellow",
       "minutes": 6,
       "question": "What did they actually find, separate from what they say it means?",
       "how": "Read the results for observations, not interpretations. For numbers, find the comparison each one rests on. For quotes and themes, ask how many people stand behind a word like 'many'. Write down the two or three findings the paper cannot do without."
@@ -54,7 +55,7 @@
     {
       "id": "use",
       "title": "Use",
-      "lens": "magenta",
+      "lens": "green",
       "minutes": 6,
       "question": "What will I do with this in my own writing?",
       "how": "Turn your reading into permanent notes: one idea each, in your own words, in full sentences that would make sense to you in a year with the paper closed, with the citation and page. Then say what each note connects to or argues with in your own project."
