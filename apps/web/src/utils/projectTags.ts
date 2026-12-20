@@ -4,7 +4,9 @@
 // 1. A project is a tag named as one: a project seed's reading list tag or a default project tag from
 //    lit.config.yaml. A tag named "P: x" makes P a project too.
 // 2. Any other tag sits under the project that carries most of its works, when that project carries at least
-//    CONTAINED of them (a reading list sync tags every work with its project as well as its groups).
+//    CONTAINED of them (a reading list sync tags every work with its project as well as its groups). On a tie
+//    the smaller project wins. A catch-all project that carries most of another project's works (a "reading"
+//    tag on everything) holds no tags, or it would swallow every project's tags.
 // 3. A tag no project holds is a project of its own (NeurIPS2026, a list synced on its own), and other such
 //    tags can sit inside it, worked out the same way.
 //
@@ -74,6 +76,21 @@ export function buildProjectTagTree(items: ReadonlyArray<{ projects: readonly st
     }
   }
 
+  // Share of a's works that b also carries.
+  const shareIn = (a: string, b: string): number => {
+    const mine = works.get(a);
+    const theirs = works.get(b);
+    if (!mine || mine.size === 0 || !theirs) return 0;
+    let shared = 0;
+    for (const i of mine) if (theirs.has(i)) shared += 1;
+    return shared / mine.size;
+  };
+  // Catch-all projects: they carry most of another project's works, so they hold no tags.
+  const catchAll = new Set<string>();
+  for (const p of projects) for (const q of projects) if (p !== q && size(p) >= size(q) && size(q) > 0 && shareIn(q, p) >= CONTAINED) catchAll.add(p);
+  // Two projects that carry each other's works (the same list under two names) are not catch-alls.
+  for (const p of [...catchAll]) if (![...projects].some((q) => q !== p && size(q) > 0 && shareIn(q, p) >= CONTAINED && shareIn(p, q) < CONTAINED)) catchAll.delete(p);
+
   // The project (from `among`) that carries most of a tag's works, if it carries enough of them.
   const bestHolder = (k: string, among: Iterable<string>): string | null => {
     const mine = works.get(k);
@@ -81,13 +98,11 @@ export function buildProjectTagTree(items: ReadonlyArray<{ projects: readonly st
     let best: string | null = null;
     let bestShare = 0;
     for (const p of among) {
-      if (p === k) continue;
+      if (p === k || catchAll.has(p)) continue;
       const theirs = works.get(p);
       if (!theirs || theirs.size < mine.size) continue;
-      let shared = 0;
-      for (const i of mine) if (theirs.has(i)) shared += 1;
-      const share = shared / mine.size;
-      if (share >= CONTAINED && (share > bestShare || (share === bestShare && best !== null && size(p) > size(best)))) {
+      const share = shareIn(k, p);
+      if (share >= CONTAINED && (share > bestShare || (share === bestShare && best !== null && size(p) < size(best)))) {
         best = p;
         bestShare = share;
       }
@@ -122,13 +137,13 @@ export function buildProjectTagTree(items: ReadonlyArray<{ projects: readonly st
   for (const [k, holder] of pending) parentOf.set(k, holder);
 
   const groups: ProjectGroup[] = [...projects].map((p) => {
-    const inProject = works.get(p) ?? new Set<number>();
+    // A project's works: those that carry it, or any tag inside it ("METR: uplift" alone is in METR).
+    const inProject = new Set<number>(works.get(p) ?? []);
     const children: TagCount[] = [];
     for (const [k, holder] of parentOf) {
       if (holder !== p || k === p) continue;
-      let count = 0;
-      for (const i of works.get(k) ?? []) if (inProject.has(i)) count += 1;
-      children.push({ tag: spelling.get(k)!, count: count || size(k) });
+      for (const i of works.get(k) ?? []) inProject.add(i);
+      children.push({ tag: spelling.get(k)!, count: size(k) });
     }
     children.sort((a, b) => childLabel(a.tag, spelling.get(p)!).localeCompare(childLabel(b.tag, spelling.get(p)!), undefined, { sensitivity: "base" }));
     return { tag: spelling.get(p)!, count: inProject.size, children };
@@ -164,6 +179,12 @@ export function primaryTag(itemTags: readonly string[], tree: Pick<ProjectTagTre
     if (holder) return tree.spelling.get(holder) ?? holder;
   }
   return itemTags.length > 0 ? (tree.spelling.get(key(itemTags[0])) ?? itemTags[0]) : null;
+}
+
+/** Is a work in a project: does it carry the project, or a tag inside it? */
+export function inProject(itemTags: readonly string[], tree: Pick<ProjectTagTree, "parentOf">, project: string): boolean {
+  const p = key(project);
+  return itemTags.some((t) => key(t) === p || tree.parentOf.get(key(t)) === p);
 }
 
 /** Does a work carry a tag (without case)? */

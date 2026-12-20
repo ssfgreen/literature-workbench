@@ -35,7 +35,7 @@ import { buildLibraryDiscoveryUrl } from "../utils/viewerConfig";
 import { useViewerConfig } from "../utils/useViewerConfig";
 import { BookIcon, DiscoverEdIcon } from "./ActionIcons";
 import { loadProjectIndex } from "../utils/projectLoad";
-import { buildProjectTagTree, childLabel, hasTag, primaryTag } from "../utils/projectTags";
+import { buildProjectTagTree, childLabel, hasTag, inProject, primaryTag } from "../utils/projectTags";
 
 const BROWSER_ONLY_LINE = "No database connection here: the reading list is kept in this browser only.";
 
@@ -455,7 +455,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
       if (q && !(node ? searchTextOf(node) : it.item_id.toLowerCase()).includes(q) && !(it.note ?? "").toLowerCase().includes(q)) return false;
       if (projectFilter === "__all__") return true;
       if (projectFilter === "__untagged__") return it.projects.length === 0;
-      return hasTag(it.projects, projectFilter) && (!tagFilter || hasTag(it.projects, tagFilter));
+      return inProject(it.projects, tagTree, projectFilter) && (!tagFilter || hasTag(it.projects, tagFilter));
     });
     if (sortBy === "manual") return visible;
     const num = (v: number | null | undefined) => v ?? -1;
