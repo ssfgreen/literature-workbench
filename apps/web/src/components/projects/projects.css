@@ -815,6 +815,9 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .proj-fmt-mark { height: 40px; }
   .proj-fmt-block { min-height: 40px; }
   .sr-segbtn, .sr-wpm { min-height: 36px; }
+  /* The highlight colours dock to the bottom of the screen over the abstract: room to scroll its last
+     lines up above them. */
+  .proj-focus-paper:not(.is-full)::after { content: ""; display: block; height: 160px; }
   /* Safari zooms the page into a field whose text is under 16px when it is tapped. */
   .proj-rich-wrap, .proj-focus-notes .proj-rich-wrap, .proj-focus.is-typing .proj-focus-notes .proj-rich-wrap { font-size: 16px; }
 }
