@@ -215,8 +215,11 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
   const create = (p: PaletteEntry, start: number, end: number) => {
     const id = newHighlightId();
     store.save({ id, paper_id: paperId, start, end, quote: text.slice(start, end), colour: p.cls });
-    const rect = pop?.rect;
-    window.getSelection()?.removeAllRanges();
+    // Measured now: the abstract may have scrolled since the selection was read.
+    const sel = window.getSelection();
+    const live = sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
+    const rect = live && (live.width || live.height) ? live : pop?.rect;
+    sel?.removeAllRanges();
     setPop(p.askComment && rect ? { kind: "edit", id, rect, focusComment: true } : null);
   };
 
