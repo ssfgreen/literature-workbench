@@ -61,8 +61,8 @@ function openReaderPage(id: string): void {
 
 /**
  * A touch-first screen: a phone or a tablet. An iPad reports itself as a Mac, so it is told apart by
- * its touch points. Safari's full screen there leaves on a swipe and takes no typing, so focus mode
- * does not ask for it: the overlay already fills the screen.
+ * its touch points. Safari's full screen there ends on a swipe and when the keyboard comes up, so on
+ * these screens leaving full screen does not leave focus mode, and a Full screen button brings it back.
  */
 export function isTouchFirst(): boolean {
   if (typeof window === "undefined") return false;
@@ -73,10 +73,9 @@ export function isTouchFirst(): boolean {
   return /Macintosh/.test(nav.userAgent) && (nav.maxTouchPoints ?? 0) > 1;
 }
 
-/** Asks the browser for full screen; it needs the click or key press that opened focus mode. Not on a touch screen. */
+/** Asks the browser for full screen; it needs the click, tap or key press that opened focus mode. */
 export function requestFullScreen(): void {
   const root = typeof document !== "undefined" ? document.documentElement : null;
-  if (isTouchFirst()) return;
   if (root && document.fullscreenEnabled && !document.fullscreenElement) void root.requestFullscreen?.().catch(() => {});
 }
 
@@ -146,6 +145,10 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const keepEditor = useRef(false);
   const exit = useRef(onExit);
   exit.current = onExit;
+  // On a tablet, Safari's full screen can end without leaving focus mode: a button asks for it again.
+  const [touchFirst] = useState(isTouchFirst);
+  const [isFull, setIsFull] = useState(() => typeof document !== "undefined" && !!document.fullscreenElement);
+  const canFullScreen = touchFirst && typeof document !== "undefined" && !!document.fullscreenEnabled;
   const id = work?.id;
   // Full text in place of the abstract, one entry point (f): read from the PDF in Zotero when there is
   // one, else the stored Markdown text (focus reading). The choice is kept while moving through the list.
@@ -187,8 +190,9 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
     html.style.overscrollBehavior = "none";
     let wasFull = !!document.fullscreenElement;
     const onFull = () => {
-      if (wasFull && !document.fullscreenElement && !isTouchFirst()) exit.current();
+      if (wasFull && !document.fullscreenElement && !touchFirst) exit.current();
       wasFull = !!document.fullscreenElement;
+      setIsFull(wasFull);
     };
     document.addEventListener("fullscreenchange", onFull);
     return () => {
@@ -432,6 +436,11 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
             }
           >
             {full ? "Abstract" : "Full text"}
+          </button>
+        )}
+        {canFullScreen && !isFull && !fitted && (
+          <button type="button" className="proj-focus-quiet proj-focus-fs" onClick={requestFullScreen} title="Hide Safari's toolbars again">
+            Full screen ⤢
           </button>
         )}
         <span className="proj-focus-faint proj-focus-pos" title={positionTitle}>

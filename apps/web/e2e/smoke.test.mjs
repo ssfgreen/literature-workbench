@@ -326,7 +326,7 @@ test("focus mode speed reads an abstract one word at a time, then shows it whole
   await page.close();
 });
 
-test("on an iPad, focus mode does not ask for full screen and stays open when full screen ends", async () => {
+test("on an iPad, focus mode stays open when Safari's full screen ends, and can go full screen again", async () => {
   const items = [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }];
   // An iPad in Safari's desktop mode: a Mac user agent with touch points.
   const { page, errors } = await openPage({
@@ -335,12 +335,26 @@ test("on an iPad, focus mode does not ask for full screen and stays open when fu
     isMobile: true,
     userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
   });
+  // Full screen as Safari does it, driven by the test: a swipe ends it without the page asking.
   await page.addInitScript(() => {
+    let el = null;
     window.__fsAsks = 0;
+    Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => true, configurable: true });
+    Object.defineProperty(Document.prototype, "fullscreenElement", { get: () => el, configurable: true });
+    const set = (v) => {
+      el = v;
+      document.dispatchEvent(new Event("fullscreenchange"));
+    };
     Element.prototype.requestFullscreen = function () {
       window.__fsAsks++;
+      set(this);
       return Promise.resolve();
     };
+    Document.prototype.exitFullscreen = function () {
+      set(null);
+      return Promise.resolve();
+    };
+    window.__swipeOutOfFullScreen = () => set(null);
   });
   await page.route("**/api/reading-list", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, items }) })
@@ -351,16 +365,21 @@ test("on an iPad, focus mode does not ask for full screen and stays open when fu
   await row.locator("[data-reading-title]").click();
   const focus = page.getByRole("dialog", { name: /^Focus mode/ });
   await focus.waitFor();
-  assert.equal(await page.evaluate(() => window.__fsAsks), 0, "no full screen asked for on a touch screen");
+  assert.equal(await page.evaluate(() => window.__fsAsks), 1, "full screen asked for on opening");
+  const again = page.getByRole("button", { name: /Full screen/ });
+  assert.equal(await again.count(), 0, "no Full screen button while in full screen");
   // The page under the overlay does not scroll while focus mode is open.
   assert.equal(await page.evaluate(() => document.body.style.overflow), "hidden");
   // Safari leaving full screen (a swipe, or the keyboard coming up for the notes) keeps focus mode open.
-  await page.evaluate(() => document.dispatchEvent(new Event("fullscreenchange")));
-  await page.locator(".proj-focus-notes [contenteditable], .proj-focus-notes textarea").first().tap();
-  await page.waitForTimeout(200);
+  await page.evaluate(() => window.__swipeOutOfFullScreen());
+  await page.waitForTimeout(100);
   assert.equal(await focus.count(), 1, "focus mode still open");
+  await again.tap();
+  assert.equal(await page.evaluate(() => window.__fsAsks), 2, "Full screen asks again");
+  await again.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Leave focus mode" }).tap();
   await focus.waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => document.fullscreenElement), null, "full screen left with focus mode");
   assert.equal(await page.evaluate(() => document.body.style.overflow), "", "page scroll restored");
   assert.deepEqual(errors, []);
   await page.close();
