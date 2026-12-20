@@ -68,7 +68,9 @@ export function isTouchFirst(): boolean {
   if (typeof window === "undefined") return false;
   if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) return true;
   const nav = typeof navigator !== "undefined" ? navigator : null;
-  return !!nav && /Macintosh/.test(nav.userAgent) && (nav.maxTouchPoints ?? 0) > 1;
+  if (!nav) return false;
+  if (/iPad|iPhone|iPod|Android/.test(nav.userAgent)) return true;
+  return /Macintosh/.test(nav.userAgent) && (nav.maxTouchPoints ?? 0) > 1;
 }
 
 /** Asks the browser for full screen; it needs the click or key press that opened focus mode. Not on a touch screen. */
@@ -175,6 +177,14 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   useEffect(() => {
     const app = document.getElementById("root");
     app?.setAttribute("inert", "");
+    // The page under the overlay does not scroll, so a swipe on the overlay cannot move it (or Safari's
+    // toolbars with it) when focus mode is not in the browser's full screen.
+    const html = document.documentElement;
+    const body = document.body;
+    const before = [html.style.overflow, body.style.overflow, html.style.overscrollBehavior] as const;
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    html.style.overscrollBehavior = "none";
     let wasFull = !!document.fullscreenElement;
     const onFull = () => {
       if (wasFull && !document.fullscreenElement && !isTouchFirst()) exit.current();
@@ -183,6 +193,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
     document.addEventListener("fullscreenchange", onFull);
     return () => {
       app?.removeAttribute("inert");
+      [html.style.overflow, body.style.overflow, html.style.overscrollBehavior] = before;
       document.removeEventListener("fullscreenchange", onFull);
       leaveFullScreen();
     };
