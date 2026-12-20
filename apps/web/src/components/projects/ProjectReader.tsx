@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WorkBadges } from "../WorkBadges";
 import { ReadingListButton } from "../ReadingListTable";
 import { ZoteroOrFindIt, FindItButtons } from "../FindItLinks";
 import { AVAILABILITY_LABELS, resolveCompanion } from "../../utils/projectMatch";
@@ -171,7 +172,10 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
             {groupTitle && <span className="proj-faint">· {groupTitle}</span>}
             {e.read_first && <span className="proj-first">first</span>}
           </div>
-          <h3 className="proj-ptitle">{node?.title ?? e.title}</h3>
+          <h3 className="proj-ptitle">
+            {node && <WorkBadges work={node} size={16} />}
+            {node?.title ?? e.title}
+          </h3>
           <p className="proj-pcite">
             {node ? node.authors.join(", ") : e.authors} · {node?.year ?? e.year}
             {(node?.venue ?? e.container) ? ` · ${node?.venue ?? e.container}` : ""}
