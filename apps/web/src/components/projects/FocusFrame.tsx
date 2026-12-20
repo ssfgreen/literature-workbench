@@ -59,9 +59,22 @@ function openReaderPage(id: string): void {
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
-/** Asks the browser for full screen; it needs the click or key press that opened focus mode. */
+/**
+ * A touch-first screen: a phone or a tablet. An iPad reports itself as a Mac, so it is told apart by
+ * its touch points. Safari's full screen there leaves on a swipe and takes no typing, so focus mode
+ * does not ask for it: the overlay already fills the screen.
+ */
+export function isTouchFirst(): boolean {
+  if (typeof window === "undefined") return false;
+  if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) return true;
+  const nav = typeof navigator !== "undefined" ? navigator : null;
+  return !!nav && /Macintosh/.test(nav.userAgent) && (nav.maxTouchPoints ?? 0) > 1;
+}
+
+/** Asks the browser for full screen; it needs the click or key press that opened focus mode. Not on a touch screen. */
 export function requestFullScreen(): void {
   const root = typeof document !== "undefined" ? document.documentElement : null;
+  if (isTouchFirst()) return;
   if (root && document.fullscreenEnabled && !document.fullscreenElement) void root.requestFullscreen?.().catch(() => {});
 }
 
@@ -157,13 +170,14 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   }, [speed]);
 
   // The app under the overlay takes no focus or clicks (Tab stays in focus mode); and leaving the
-  // browser's full screen (Esc, which the page never sees) leaves focus mode too.
+  // browser's full screen (Esc, which the page never sees) leaves focus mode too. Not on a touch
+  // screen, where full screen ends on a swipe: there only the ✕ leaves.
   useEffect(() => {
     const app = document.getElementById("root");
     app?.setAttribute("inert", "");
     let wasFull = !!document.fullscreenElement;
     const onFull = () => {
-      if (wasFull && !document.fullscreenElement) exit.current();
+      if (wasFull && !document.fullscreenElement && !isTouchFirst()) exit.current();
       wasFull = !!document.fullscreenElement;
     };
     document.addEventListener("fullscreenchange", onFull);
