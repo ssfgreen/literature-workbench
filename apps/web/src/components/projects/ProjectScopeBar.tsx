@@ -75,6 +75,23 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
   const sheetEl = useRef<HTMLDivElement>(null);
   const phone = usePhone();
   const opener = useRef<HTMLButtonElement>(null);
+  // On a wide screen the sidebar can fold away to a thin rail; remembered in this browser.
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem("lit_reading_sidebar_hidden") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleHidden = () =>
+    setHidden((v) => {
+      try {
+        localStorage.setItem("lit_reading_sidebar_hidden", v ? "0" : "1");
+      } catch {
+        /* private mode */
+      }
+      return !v;
+    });
   useEffect(() => {
     let live = true;
     void loadProjectIndex().then((i) => {
@@ -131,8 +148,18 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
     return (
       <>
         {hosts}
-        <aside className="proj-side" aria-label="Projects and sections">
-          {tree ?? <ProjectTree index={index} listCount={listCount} />}
+        <aside className={`proj-side ${hidden ? "is-hidden" : ""}`} aria-label="Projects and sections">
+          <button
+            type="button"
+            className="proj-side-toggle"
+            aria-expanded={!hidden}
+            title={hidden ? "Show the projects sidebar" : "Hide the projects sidebar"}
+            aria-label={hidden ? "Show the projects sidebar" : "Hide the projects sidebar"}
+            onClick={toggleHidden}
+          >
+            {hidden ? "»" : "«"}
+          </button>
+          {!hidden && (tree ?? <ProjectTree index={index} listCount={listCount} />)}
         </aside>
       </>
     );

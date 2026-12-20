@@ -7,6 +7,28 @@
   grid-template-rows: 52px minmax(0, 1fr);
 }
 .app-shell:has(> .proj-side) > .topbar { grid-column: 1 / -1; }
+.app-shell:has(> .proj-side.is-hidden) { grid-template-columns: 32px minmax(0, 1fr); }
+.proj-side { position: relative; }
+.proj-side:not(.is-hidden):not(.proj-side-phone) { padding-top: 32px; }
+.proj-side.is-hidden { padding: 8px 0; overflow: hidden; }
+.proj-side-toggle {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink-muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.proj-side-toggle:hover { color: var(--ink); }
+.proj-side.is-hidden .proj-side-toggle { right: 4px; }
 .proj-side {
   min-height: 0;
   overflow-y: auto;
