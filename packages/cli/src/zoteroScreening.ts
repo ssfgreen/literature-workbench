@@ -1,4 +1,5 @@
-import { normalizeArxivId, normalizeDoi, normalizeTitle } from "./config.ts";
+import { normalizeTitle } from "./config.ts";
+import { zoteroItemArxivId, zoteroItemDoi } from "@lit-workbench/core/zoteroItem";
 import { loadScreeningLog, loadSearchRunHits, loadSearchRuns, saveScreeningLog, saveSearchRunHits, writeSearchRuns } from "./store.ts";
 import { MISSING_ABSTRACT_RATIONALE, cleanAbstract, hasUsableAbstract, hitStatusFor, storedAbstract } from "@lit-workbench/core/abstractPolicy";
 import type { ScreeningDecision, SearchRun, SearchRunHit } from "@lit-workbench/core/schema";
@@ -46,6 +47,30 @@ const SCHOLARLY_TYPES = new Set([
   "manuscript",
 ]);
 
+/** Item types that are never a work to screen, even with a DOI (a dataset's or a trial registration's). */
+const NEVER_SCREENED_TYPES = new Set(["dataset", "computerProgram", "videoRecording", "podcast", "audioRecording", "note", "attachment", "annotation"]);
+
+/**
+ * Whether a Zotero item is a work to screen: a scholarly item type, or any other item (a web page,
+ * document or blog post) that carries a DOI or an arXiv ID, which is how a paper saved from a
+ * publisher's page or arXiv usually arrives.
+ */
+export function isScreenableZoteroItem(d: ZoteroApiItem["data"]): boolean {
+  if (!d.title?.trim()) return false;
+  if (SCHOLARLY_TYPES.has(d.itemType)) return true;
+  if (NEVER_SCREENED_TYPES.has(d.itemType)) return false;
+  return Boolean(zoteroItemDoi(d) || zoteroItemArxivId(d));
+}
+
+/**
+ * The title of a paper saved as a web page, without what the site adds to its page title:
+ * "Undesigning technology | Proceedings of the SIGCHI Conference ..." or "... on JSTOR".
+ */
+export function webPageTitle(title: string): string {
+  const t = title.replace(/\s+on JSTOR\s*$/i, "").replace(/\s+\|\s+[^|]*$/, "").trim();
+  return t.length >= 12 ? t : title.trim();
+}
+
 /** A screening record whose work is in the owner's Zotero library: never auto-excluded. */
 export function isZoteroPick(s: Pick<ScreeningDecision, "zotero_item_key">): boolean {
   return Boolean(s.zotero_item_key);
@@ -63,7 +88,7 @@ export interface ZoteroScreeningResult {
   reopened: number;
   /** Already in the screening log and already tied to this item: nothing to do. */
   already_queued: number;
-  /** Not a work to screen (web page, software, ...), or no title. */
+  /** Not a work to screen (a web page or blog post with no DOI or arXiv ID, software, ...), or no title. */
   skipped: number;
 }
 
@@ -102,12 +127,14 @@ export function queueZoteroItemsForScreening(
 
   for (const item of items) {
     const d = item.data;
-    if (!d.title || !SCHOLARLY_TYPES.has(d.itemType)) {
+    if (!d.title || !isScreenableZoteroItem(d)) {
       result.skipped++;
       continue;
     }
-    const doi = normalizeDoi(d.DOI);
-    const arxivId = normalizeArxivId(`${d.url ?? ""} ${d.extra ?? ""} ${d.archiveID ?? ""} ${(d.tags ?? []).map((t) => t.tag).join(" ")}`);
+    const doi = zoteroItemDoi(d);
+    const arxivId = zoteroItemArxivId(d);
+    // A web page's title carries the site's name: match and store the work's title.
+    const title = SCHOLARLY_TYPES.has(d.itemType) ? d.title : webPageTitle(d.title);
     const pdf = pdfFor(item.key);
     const abstract = cleanAbstract(d.abstractNote);
 
@@ -131,7 +158,7 @@ export function queueZoteroItemsForScreening(
     const existing =
       (doi ? byDoi.get(doi.toLowerCase()) : undefined) ||
       (arxivId ? byArxiv.get(arxivId.toLowerCase()) : undefined) ||
-      byTitle.get(normalizeTitle(d.title));
+      byTitle.get(normalizeTitle(title));
     if (existing && !existing.zotero_item_key) {
       // A search already found it. Tie it to the Zotero item; the owner's decision, if any, stands.
       tie(existing);
@@ -157,7 +184,7 @@ export function queueZoteroItemsForScreening(
     const usable = hasUsableAbstract(abstract);
     const rec: ScreeningDecision = {
       id: `scr-zotero-${item.key}`,
-      title: d.title,
+      title,
       authors: formatCreators(d.creators).slice(0, 6),
       year: parseYear(d.date),
       venue: d.publicationTitle || d.proceedingsTitle || d.bookTitle || undefined,
@@ -181,7 +208,7 @@ export function queueZoteroItemsForScreening(
     byItemKey.set(item.key, rec);
     if (doi) byDoi.set(doi.toLowerCase(), rec);
     if (arxivId) byArxiv.set(arxivId.toLowerCase(), rec);
-    byTitle.set(normalizeTitle(d.title), rec);
+    byTitle.set(normalizeTitle(title), rec);
     if (usable) result.queued++;
     else result.queued_missing_abstract++;
   }

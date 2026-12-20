@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { itemsChangedSince } from "../api/_routes/zotero-resync.js";
 import { timeoutSignal } from "../src/utils/timeoutSignal.ts";
+import { bestZoteroMatch } from "../api/_zotero.js";
 
 test("only items modified since the annotation watermark are compared for override tags", () => {
   const items = [
@@ -27,4 +28,17 @@ test("timeoutSignal works with and without AbortSignal.timeout", async () => {
   } finally {
     AbortSignal.timeout = original;
   }
+});
+
+test("a paper's own Zotero record beats a saved web page of it with the same DOI", () => {
+  const rec = { title: "Emotions and the Systematization of Connective Labor", authors: ["Allison J. Pugh"], year: 2021, doi: "10.1177/02632764211049475" };
+  const web = { key: "WEB1", data: { itemType: "webpage", title: rec.title, url: "https://journals.sagepub.com/doi/epub/10.1177/02632764211049475" } };
+  const article = { key: "ART1", data: { itemType: "journalArticle", title: rec.title, DOI: rec.doi, creators: [{ firstName: "Allison J.", lastName: "Pugh" }], date: "2021" } };
+  assert.equal(bestZoteroMatch(rec, [web, article])?.item.key, "ART1");
+  assert.equal(bestZoteroMatch(rec, [web])?.item.key, "WEB1");
+  // A saved arXiv abstract page does not beat the preprint record either.
+  const arxivRec = { title: "Sycophancy in Large Language Models: Causes and Mitigations", authors: [], year: 2024, arxiv_id: "2411.15287" };
+  const abs = { key: "WEB2", data: { itemType: "webpage", title: arxivRec.title, url: "https://arxiv.org/abs/2411.15287v1" } };
+  const pre = { key: "PRE1", data: { itemType: "preprint", title: arxivRec.title, url: "http://arxiv.org/abs/2411.15287" } };
+  assert.equal(bestZoteroMatch(arxivRec, [abs, pre])?.item.key, "PRE1");
 });

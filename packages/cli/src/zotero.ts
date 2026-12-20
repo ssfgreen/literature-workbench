@@ -28,7 +28,7 @@ import {
   type ZoteroScreeningResult,
 } from "./zoteroScreening.ts";
 import { readZoteroSyncState, writeZoteroSyncState } from "./zoteroSyncState.ts";
-import { formatCreators, isPdfAttachment, parseYear, type ZoteroCreator } from "@lit-workbench/core/zoteroItem";
+import { formatCreators, isPdfAttachment, parseYear, isWebPageItem, zoteroItemArxivId, zoteroItemDoi, type ZoteroCreator } from "@lit-workbench/core/zoteroItem";
 
 export { formatCreators, isPdfAttachment, parseYear, type ZoteroCreator } from "@lit-workbench/core/zoteroItem";
 import { syncZoteroReading, type ReadingSyncResult } from "./zoteroReading.ts";
@@ -331,6 +331,8 @@ export interface ZoteroSyncOptions {
    * the stored watermark. For deliberate local use only.
    */
   screenAll?: boolean;
+  /** Full sweep: also send unmatched items added to Zotero on or after this day (YYYY-MM-DD) to Screening. */
+  screenSince?: string;
   /** Read every annotation and child note in the library once (the first run of the reading loop, or a repair). */
   annotationsBackfill?: boolean;
   /** Leave annotations, notes and read depth alone in this run. */
@@ -531,11 +533,10 @@ export async function runZoteroSync(opts: ZoteroSyncOptions = {}): Promise<{
 
   for (const z of topLevel) {
     const d = z.data;
-    const doi = normalizeDoi(d.DOI);
+    // The DOI may sit only in a publisher link when the item was saved as a web page.
+    const doi = zoteroItemDoi(d);
     // `lit zotero fix` moves the arXiv ID of a converted preprint into an "arXiv:<id>" tag.
-    const arxivId = normalizeArxivId(
-      `${d.url ?? ""} ${d.extra ?? ""} ${d.archiveID ?? ""} ${(d.tags ?? []).map((t) => t.tag).join(" ")}`
-    );
+    const arxivId = zoteroItemArxivId(d);
     const bbtKey = parseBbtCitekey(d.extra);
     const normTitle = normalizeTitle(d.title ?? "");
     const pdfAtt = parentToPdf.get(z.key);
@@ -572,12 +573,20 @@ export async function runZoteroSync(opts: ZoteroSyncOptions = {}): Promise<{
 
     if (match && matchedIds.has(match.id)) {
       // Duplicate Zotero items for one paper: keep the best copy rather than whichever came last.
-      const rank = (key: string, itemDoi?: string, itemType?: string) =>
-        (key === originalItemKey.get(match!.id) ? 4 : 0) +
-        (itemDoi && match!.doi && itemDoi.toLowerCase() === match!.doi.toLowerCase() ? 2 : 0) +
-        (itemType !== "preprint" && !(itemDoi ?? "").startsWith("10.48550/") ? 1 : 0);
+      // A saved web page of the work (no PDF of its own) gets neither the published bonus nor the
+      // stickiness of an earlier link, so the work's own record replaces it; a copy with a PDF breaks ties.
+      const rank = (key: string, itemDoi?: string, itemType?: string) => {
+        const web = isWebPageItem({ itemType });
+        return (
+          (key === originalItemKey.get(match!.id) && !web ? 4 : 0) +
+          (itemDoi && match!.doi && itemDoi.toLowerCase() === match!.doi.toLowerCase() ? 2 : 0) +
+          (!web && itemType !== "preprint" && !(itemDoi ?? "").startsWith("10.48550/") ? 1 : 0) +
+          (parentToPdf.has(key) ? 0.5 : 0) +
+          (web ? 0 : 0.25)
+        );
+      };
       const current = topLevel.find((t) => t.key === match!.zotero_item_key);
-      const currentRank = current ? rank(current.key, normalizeDoi(current.data.DOI), current.data.itemType) : -1;
+      const currentRank = current ? rank(current.key, zoteroItemDoi(current.data), current.data.itemType) : -1;
       duplicates.push({ paper: match.id, keys: [match.zotero_item_key ?? "", z.key] });
       if (rank(z.key, doi, d.itemType) <= currentRank) continue;
     }
@@ -724,11 +733,16 @@ export async function runZoteroSync(opts: ZoteroSyncOptions = {}): Promise<{
   let screenItems = unmatchedItems;
   if (mode === "full" && !opts.screenAll) {
     const addedSince = watermarkVersion ? undefined : zoteroAddedSince();
-    screenItems = watermarkVersion
-      ? unmatchedItems.filter((z) => z.version > watermarkVersion!)
-      : addedSince
-        ? unmatchedItems.filter((z) => Boolean(z.data.dateAdded) && z.data.dateAdded!.slice(0, 10) >= addedSince)
-        : [];
+    const since = opts.screenSince;
+    screenItems = unmatchedItems.filter(
+      (z) =>
+        (watermarkVersion
+          ? z.version > watermarkVersion
+          : Boolean(addedSince && z.data.dateAdded && z.data.dateAdded.slice(0, 10) >= addedSince)) ||
+        // --screen-since: items already behind the watermark, such as papers saved as web pages that
+        // an earlier sync passed over.
+        Boolean(since && z.data.dateAdded && z.data.dateAdded.slice(0, 10) >= since)
+    );
     if (addedSince && screening) {
       process.stderr.write(`No Zotero sync watermark yet: items added to Zotero on or after ${addedSince} (the newest Zotero screening record) count as new.\n`);
     }

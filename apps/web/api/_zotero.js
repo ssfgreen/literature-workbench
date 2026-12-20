@@ -2,11 +2,11 @@
 // persistence code in zotero-resync.js can be exercised against a stub server: set ZOTERO_API_BASE to
 // its URL. (Files starting with "_" are not exposed as Vercel routes.)
 
-import { firstSurname, isPreprintDoi } from "@lit-workbench/core/dist/match.js";
+import { firstSurname } from "@lit-workbench/core/dist/match.js";
 import { normalizeDoi as coreNormalizeDoi, normalizeTitle } from "@lit-workbench/core/dist/normalize.js";
-import { formatCreators, isPdfAttachment, matchStrength, parseYear, zoteroItemArxivId } from "@lit-workbench/core/dist/zoteroItem.js";
+import { formatCreators, isPdfAttachment, matchStrength, parseYear, zoteroCopyPreference, zoteroItemArxivId, zoteroItemDoi } from "@lit-workbench/core/dist/zoteroItem.js";
 
-export { isPdfAttachment, zoteroItemArxivId };
+export { isPdfAttachment, zoteroCopyPreference, zoteroItemArxivId, zoteroItemDoi };
 export { overrideTagOf } from "@lit-workbench/core/dist/highlights.js";
 
 const zoteroBase = () => (process.env.ZOTERO_API_BASE || "https://api.zotero.org").replace(/\/+$/, "");
@@ -21,7 +21,8 @@ export function bestZoteroMatch(record, items) {
   for (const item of items) {
     const strength = matchStrength(record, item.data || {});
     if (!strength) continue;
-    const published = item.data.itemType !== "preprint" && !isPreprintDoi(item.data.DOI) ? 0.01 : 0;
+    // Published copies beat preprints, and the work's own record beats a saved web page of it.
+    const published = zoteroCopyPreference(item.data);
     if (!best || strength + published > best.strength + best.published) best = { item, strength, published };
   }
   return best;
@@ -115,7 +116,7 @@ export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, t
     zoteroPdfKey: pdfAttachment?.key || null,
     pdfFilename: pdfAttachment?.data?.filename || null,
     title: d.title || null,
-    doi: normalizeDoi(d.DOI) || null,
+    doi: zoteroItemDoi(d) || null,
     abstract: d.abstractNote || null,
     venue: d.publicationTitle || d.proceedingsTitle || d.bookTitle || null,
     authors: formatCreators(d.creators),
