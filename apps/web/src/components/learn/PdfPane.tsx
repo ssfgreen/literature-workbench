@@ -1145,7 +1145,7 @@ const TextView: React.FC<TextViewProps> = ({
   return (
     <article
       ref={root}
-      className={`learn-text ${dim ? "is-dim" : ""} ${marking === "highlight" ? "is-highlight" : ""} ${marks ? own.scope.className : ""}`}
+      className={`learn-text ${dim ? "is-dim" : ""} ${marking === "highlight" ? "is-highlight" : ""} ${condensed ? "is-condensed" : ""} ${marks ? own.scope.className : ""}`}
       style={{ fontSize: `${Math.round(17 * fontScale)}px` }}
       onPointerDown={marks ? own.scope.onPointerDown : undefined}
       onClick={
