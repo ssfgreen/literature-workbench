@@ -1189,3 +1189,26 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   /* The bottom bar steps between works here. */
   .proj-readfoot-start, .proj-readfoot-end .proj-steplink:not(.proj-keyshelp) { visibility: hidden; }
 }
+
+/* Read view, borrowed from focus mode: the notes in a padded panel, a title that leaves room for the
+   text, and thin scrollbars that keep out of the way. */
+.proj-paper .proj-ptitle { font-size: clamp(20px, 2.2vw, 26px); line-height: 1.25; margin: 6px 0 6px; }
+.proj-fromlist { gap: 6px; margin: 0 0 14px; }
+.proj-paper, .proj-notes-pane .proj-rich-host, .proj-notes-pane .proj-rich-wrap { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.proj-paper { padding-right: 8px; }
+.proj-notes-pane .proj-rich-wrap {
+  margin: 4px 0 0;
+  border: none;
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--border);
+  font-size: 15.5px;
+  line-height: 1.65;
+}
+.proj-notes-pane .proj-rich-wrap:focus-within { outline: none; box-shadow: 0 0 0 1.5px var(--ink-muted); }
+.proj-notes-pane .proj-rich-wrap.is-disabled { background: var(--panel-alt); }
+.proj-notes-pane .proj-rich { padding: 14px 48px 14px 16px; }
+.proj-notes-pane { padding: 4px 2px 0; }
+@media (max-width: 760px) {
+  .proj-notes-pane { padding: 10px 14px 0; }
+}
