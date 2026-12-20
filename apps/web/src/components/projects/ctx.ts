@@ -25,7 +25,7 @@ export interface ProjectCtx {
   all: QueueItem[];
   /** `all`, limited to the section. */
   scoped: QueueItem[];
-  /** Entry id of the work "Continue" opens. */
+  /** Entry id of the next work to read: what Read opens when no work is chosen. */
   next: string | null;
   /** True while the owner's state is loading or could not be loaded: controls are disabled. */
   locked: boolean;

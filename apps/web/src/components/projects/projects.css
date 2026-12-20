@@ -124,17 +124,6 @@
 .proj-toggle .pill { padding: 4px 14px; font-size: 12.5px; }
 .proj-counts { margin: 3px 0 8px; color: var(--ink-muted); }
 .proj-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
-.proj-continue {
-  border: 1px solid var(--ink);
-  background: var(--ink);
-  color: #fff;
-  border-radius: 6px;
-  padding: 5px 12px;
-  font: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.proj-continue b { font-weight: 600; }
 .proj-notice {
   margin: 0 0 8px;
   padding: 6px 10px;
