@@ -335,6 +335,44 @@ test("focus mode speed reads an abstract one word at a time, then shows it whole
   await page.close();
 });
 
+test("a number key highlights text selected with the mouse inside a focusable pane", async () => {
+  // Chrome moves focus to the nearest focusable ancestor of a drag (the project Read view's pane has
+  // tabindex -1), so the key lands there rather than on the body; it must still pick the colour.
+  // Focus mode's abstract stands in for that pane here, given the same tabindex.
+  const { page, errors } = await openPage();
+  const abstract = "Readers offload memory to tools. This changes what they monitor while reading.";
+  const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" ? { ...n, abstract } : n)) };
+  await page.route("**/api/graph**", (route) => {
+    const tier = new URL(route.request().url()).searchParams.get("tier");
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(tier === "candidates" ? CANDIDATE_PAYLOAD : payload) });
+  });
+  const items = [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }];
+  await page.route("**/api/reading-list", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, items }) })
+  );
+  // No highlights database: they are kept in the browser.
+  await page.route("**/api/abstract-highlights**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, configured: false }) })
+  );
+  await page.goto(`${BASE}/?tab=reading`);
+  await page.locator('[data-reading-row="smoke-paper-one"] [data-reading-title]').click();
+  const dialog = page.getByRole("dialog", { name: "Focus mode: Smoke Test Paper One" });
+  await dialog.waitFor();
+  const text = dialog.locator(".ah-text").filter({ hasText: "Readers offload" }).first();
+  await text.evaluate((el) => el.parentElement.setAttribute("tabindex", "-1"));
+  const box = await text.boundingBox();
+  await page.mouse.move(box.x + 2, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 120, box.y + 8, { steps: 5 });
+  await page.mouse.up();
+  await page.locator(".ah-toolbar").first().waitFor();
+  assert.equal(await text.evaluate((el) => document.activeElement === el.parentElement), true);
+  await page.keyboard.press("1");
+  await dialog.locator(".ah-mark.ah-yellow").first().waitFor({ timeout: 3000 });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("on an iPad, focus mode stays open when Safari's full screen ends, and can go full screen again", async () => {
   const items = [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }];
   // An iPad in Safari's desktop mode: a Mac user agent with touch points.
