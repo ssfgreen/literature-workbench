@@ -246,6 +246,37 @@ test("a reading list row opens focus mode and has Focus, Graph, Paper and Zotero
   await page.close();
 });
 
+test("the Browse filters keep only works with a chosen reading list tag, and the link remembers it", async () => {
+  const { page, errors } = await openPage();
+  const items = [
+    { item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: ["Chapter 2"] },
+    { item_id: "smoke-paper-two", added_at: "2026-01-02", position: 2, status: "to_read", projects: ["Methods"] },
+  ];
+  await page.route("**/api/reading-list", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, items }) })
+  );
+  await page.goto(`${BASE}/?tab=library`);
+  const works = page.locator(".browse-table");
+  await works.getByText("Smoke Test Paper Two").first().waitFor();
+  const pill = page.getByRole("group", { name: "Reading list tag" }).getByRole("button", { name: "Chapter 2" });
+  await page.locator(".fs-fold-btn", { hasText: "Reading list" }).click();
+  await pill.click();
+  await works.getByText("Smoke Test Paper Two").first().waitFor({ state: "detached" });
+  await works.getByText("Smoke Test Paper One").first().waitFor();
+  assert.equal(await pill.getAttribute("aria-pressed"), "true");
+  await page.waitForFunction(() => new URL(location.href).searchParams.get("rlt") === "chapter 2");
+
+  // The graph shares the filter, and a reload keeps it.
+  await page.locator('.browse-head [aria-label="Show as"] button', { hasText: "Graph" }).click();
+  await page.locator(".graph-wrap canvas").first().waitFor();
+  await page.reload();
+  await page.locator(".graph-wrap canvas").first().waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("rlt"), "chapter 2");
+
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("the Evidence Table shows configured facets, filters by value and exports", async () => {
   const { page, errors } = await openPage();
   await page.goto(`${BASE}/?tab=evidence`);

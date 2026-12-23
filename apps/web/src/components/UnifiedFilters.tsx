@@ -295,7 +295,7 @@ export const UnifiedFilterSections: React.FC<{
                     title={`Only works whose reading list entry is tagged "${t.label}"`}
                     onClick={() => onChange({ ...f, readingListTags: toggle(f.readingListTags, t.key) })}
                   >
-                    {t.label} {t.count.toLocaleString()}
+                    {t.label} ({t.count.toLocaleString()})
                   </button>
                 ))}
                 {tagCounts.length === 0 && <span className="fs-note">No tagged works here.</span>}
