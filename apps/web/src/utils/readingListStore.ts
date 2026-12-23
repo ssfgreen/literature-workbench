@@ -79,6 +79,8 @@ export interface ReadingList {
   ids: Set<string>;
   /** Quick lookup by catalogue paper id. */
   byId: Map<string, ReadingListItem>;
+  /** Project tags by catalogue paper id, for the "reading list tag" filter. */
+  tagsById: Map<string, string[]>;
   /** Distinct project tags in use across the reading list, plus starter defaults. */
   allProjects: string[];
   /** "database": saved for every device. "browser": kept in this browser only. */
@@ -425,6 +427,7 @@ export function useReadingList(): ReadingList {
   const viewerConfig = useViewerConfig();
   const ids = useMemo(() => new Set(items.map((it) => it.item_id)), [items]);
   const byId = useMemo(() => new Map(items.map((it) => [it.item_id, it])), [items]);
+  const tagsById = useMemo(() => new Map(items.map((it) => [it.item_id, it.projects])), [items]);
   const allProjects = useMemo(() => {
     const seen = new Map<string, string>();
     for (const tag of viewerConfig.defaultProjectTags) seen.set(tag.toLowerCase(), tag);
@@ -441,6 +444,7 @@ export function useReadingList(): ReadingList {
     items,
     ids,
     byId,
+    tagsById,
     allProjects,
     mode,
     saving: pendingCount > 0,

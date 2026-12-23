@@ -64,6 +64,20 @@ test("the reading list filter uses the ids passed in", () => {
   assert.equal(matchesUnifiedFilters(node(), f, { view: "library", readingListIds: new Set() }), false);
 });
 
+test("the reading list tag filter keeps works whose entry carries any chosen tag", () => {
+  const tags = new Map([["w1", ["Core", "methods"]], ["w2", ["reading"]]]);
+  const f = withF({ readingListTags: ["core", "background"] });
+  assert.equal(matchesUnifiedFilters(node(), f, { view: "graph", readingListTags: tags }), true);
+  assert.equal(matchesUnifiedFilters(node({ id: "w2" }), f, { view: "graph", readingListTags: tags }), false);
+  assert.equal(matchesUnifiedFilters(node({ id: "w3" }), f, { view: "graph", readingListTags: tags }), false);
+  assert.equal(matchesUnifiedFilters(node({ id: "w2" }), f, { view: "reading", readingListTags: tags }), true);
+  assert.equal(countUnifiedFilters(f, "graph"), 1);
+  assert.equal(countUnifiedFilters(f, "reading"), 0);
+  assert.deepEqual(clearUnifiedFilters(f, "graph").readingListTags, []);
+  assert.deepEqual(clearUnifiedFilters(f, "reading").readingListTags, ["core", "background"]);
+  assert.deepEqual(parseUnifiedFilters({ readingListTags: [" Core ", "core", 3] }).readingListTags, ["core"]);
+});
+
 test("skip leaves a section out of one test", () => {
   const f = withF({ agent: { ...EMPTY_UNIFIED_FILTERS.agent, minProximity: 8 } });
   assert.equal(matchesUnifiedFilters(node(), f, { view: "graph" }), false);
@@ -92,12 +106,13 @@ test("filters survive a round trip through the URL", async () => {
     includeInferredLens: false,
     fullText: "ingested",
     onReadingList: true,
+    readingListTags: ["reading", "core"],
     keywords: ["trust", "ai reliance"],
   });
   const sp = new URLSearchParams();
   filtersToParams(f, sp);
   const back = filtersFromParams(new URLSearchParams(sp.toString()));
-  assert.deepEqual(back, { ...f, tiers: ["1", "2"], lenses: ["a", "b"], keywords: ["ai reliance", "trust"] });
+  assert.deepEqual(back, { ...f, tiers: ["1", "2"], lenses: ["a", "b"], readingListTags: ["core", "reading"], keywords: ["ai reliance", "trust"] });
   assert.equal(filtersFromParams(new URLSearchParams("tab=library")), null);
   assert.equal(filtersFromParams(new URLSearchParams("tier12=1"))?.minRelevance, 30);
 });
