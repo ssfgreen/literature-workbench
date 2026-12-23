@@ -60,3 +60,50 @@ export function workFromPaper(paperId) {
     args: [paperId, paperId, paperId, paperId, paperId, paperId],
   };
 }
+
+/**
+ * Resolve legacy paper ids, citekeys, screening ids, or work_ids to their live `works.work_id`.
+ * Returns an empty Map when `works` has not been migrated yet.
+ */
+export async function resolveWorkIds(queryFn, ids, { preferScreening = false } = {}) {
+  const unique = [...new Set((ids ?? []).filter((id) => typeof id === "string" && id.length > 0))];
+  const out = new Map();
+  if (unique.length === 0 || !(await worksWritable(queryFn))) return out;
+
+  const byWorkId = new Map();
+  const byPaperId = new Map();
+  const byCitekey = new Map();
+  const byScreeningId = new Map();
+
+  for (let i = 0; i < unique.length; i += 100) {
+    const chunk = unique.slice(i, i + 100);
+    const ph = chunk.map(() => "?").join(", ");
+    const rows = await queryFn(
+      `SELECT work_id, citekey, legacy_paper_id, legacy_screening_id
+       FROM works
+       WHERE retired_at IS NULL AND (
+         work_id IN (${ph}) OR legacy_paper_id IN (${ph}) OR citekey IN (${ph}) OR legacy_screening_id IN (${ph})
+       )
+       ORDER BY work_id ASC`,
+      [...chunk, ...chunk, ...chunk, ...chunk]
+    );
+    for (const r of rows) {
+      const wid = String(r.work_id);
+      byWorkId.set(wid, wid);
+      if (r.legacy_paper_id && !byPaperId.has(String(r.legacy_paper_id))) byPaperId.set(String(r.legacy_paper_id), wid);
+      if (r.citekey && !byCitekey.has(String(r.citekey))) byCitekey.set(String(r.citekey), wid);
+      if (r.legacy_screening_id && !byScreeningId.has(String(r.legacy_screening_id))) {
+        byScreeningId.set(String(r.legacy_screening_id), wid);
+      }
+    }
+  }
+
+  for (const id of unique) {
+    const resolved = preferScreening
+      ? byWorkId.get(id) ?? byScreeningId.get(id) ?? byPaperId.get(id) ?? byCitekey.get(id)
+      : byWorkId.get(id) ?? byPaperId.get(id) ?? byCitekey.get(id) ?? byScreeningId.get(id);
+    if (resolved) out.set(id, resolved);
+  }
+  return out;
+}
+

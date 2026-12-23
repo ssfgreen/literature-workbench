@@ -142,13 +142,33 @@ export async function runSchemaMigrations(
   const applied: string[] = [];
   const alreadyApplied: string[] = [];
 
+  const ALTER_ADD_COL_RE = /^ALTER\s+TABLE\s+["`]?([a-zA-Z_][a-zA-Z0-9_]*)["`]?\s+ADD\s+COLUMN\s+["`]?([a-zA-Z_][a-zA-Z0-9_]*)["`]?\b/i;
+
   for (const file of files) {
     if (appliedVersions.has(file.version)) {
       alreadyApplied.push(file.filename);
       continue;
     }
     const rawSql = fs.readFileSync(path.join(migrationsDir, file.filename), "utf8");
-    const stmts: Statement[] = splitSqlStatements(rawSql).map((sql) => ({ sql }));
+    const parsedSql = splitSqlStatements(rawSql);
+    const stmts: Statement[] = [];
+    const tableColsCache = new Map<string, Set<string>>();
+    for (const sql of parsedSql) {
+      const m = sql.match(ALTER_ADD_COL_RE);
+      if (m) {
+        const table = m[1];
+        const col = m[2].toLowerCase();
+        let cols = tableColsCache.get(table);
+        if (!cols) {
+          const info = await client.execute(`PRAGMA table_info(${table})`);
+          cols = new Set(info.rows.map((r) => String(r[1]).toLowerCase()));
+          tableColsCache.set(table, cols);
+        }
+        if (cols.has(col)) continue;
+        cols.add(col);
+      }
+      stmts.push({ sql });
+    }
     stmts.push({
       sql: "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
       args: [file.version, file.filename, new Date().toISOString()],
@@ -730,6 +750,40 @@ export async function backfillUnifiedWorks(client: DbClient, scope?: UnifiedWork
 
   await client.writeChunked([...workStmts, ...retireStmts]);
   await client.writeChunked([...identifierStmts, ...conflictStmts, ...eventStmts]);
+
+  // Keep reading_list.work_id and screening_decisions.work_id linked to live works when those columns exist.
+  const liveFilter = hasRetiredAt ? "w.retired_at IS NULL AND " : "";
+  const [rlCols, sdCols] = await Promise.all([
+    client.execute("PRAGMA table_info(reading_list)"),
+    client.execute("PRAGMA table_info(screening_decisions)"),
+  ]);
+  const linkStmts: Statement[] = [];
+  if (rlCols.rows.some((r) => String(r[1]) === "work_id")) {
+    linkStmts.push({
+      sql: `UPDATE reading_list
+            SET work_id = COALESCE(
+              (SELECT w.work_id FROM works w WHERE ${liveFilter}w.work_id = reading_list.item_id LIMIT 1),
+              (SELECT w.work_id FROM works w WHERE ${liveFilter}w.legacy_paper_id = reading_list.item_id ORDER BY w.work_id LIMIT 1),
+              (SELECT w.work_id FROM works w WHERE ${liveFilter}w.citekey = reading_list.item_id ORDER BY w.work_id LIMIT 1),
+              (SELECT w.work_id FROM works w WHERE ${liveFilter}w.legacy_screening_id = reading_list.item_id ORDER BY w.work_id LIMIT 1)
+            )
+            WHERE work_id IS NULL${hasRetiredAt ? " OR EXISTS (SELECT 1 FROM works w WHERE w.work_id = reading_list.work_id AND w.retired_at IS NOT NULL)" : ""}`,
+    });
+  }
+  if (sdCols.rows.some((r) => String(r[1]) === "work_id")) {
+    linkStmts.push({
+      sql: `UPDATE screening_decisions
+            SET work_id = COALESCE(
+              (SELECT w.work_id FROM works w WHERE ${liveFilter}w.work_id = screening_decisions.id LIMIT 1),
+              (SELECT w.work_id FROM works w WHERE ${liveFilter}w.legacy_screening_id = screening_decisions.id ORDER BY w.work_id LIMIT 1),
+              (SELECT w.work_id FROM works w WHERE ${liveFilter}w.legacy_paper_id = screening_decisions.id ORDER BY w.work_id LIMIT 1)
+            )
+            WHERE work_id IS NULL${hasRetiredAt ? " OR EXISTS (SELECT 1 FROM works w WHERE w.work_id = screening_decisions.work_id AND w.retired_at IS NOT NULL)" : ""}`,
+    });
+  }
+  if (linkStmts.length > 0) {
+    await client.transaction(linkStmts);
+  }
 
   return {
     worksUpserted: workStmts.length,
