@@ -25,6 +25,8 @@ export interface LocalRefsOptions {
   /** Only this paper. */
   paperId?: string;
   dryRun?: boolean;
+  /** Work on these papers and edges in memory and save nothing: the caller writes what changed. */
+  state?: { papers: Paper[]; edges: Edge[] };
 }
 
 export interface LocalRefsWorkResult {
@@ -184,8 +186,8 @@ export function matchReference(
 }
 
 export function extractMarkdownCitations(opts: LocalRefsOptions = {}): LocalRefsResult {
-  const papers = loadPapers();
-  const edges: Edge[] = loadEdges();
+  const papers = opts.state?.papers ?? loadPapers();
+  const edges: Edge[] = opts.state?.edges ?? loadEdges();
   const hasOutgoing = new Set(edges.filter((e) => e.edge_type === "cites").map((e) => e.source_id));
   const edgeKeys = new Set(edges.map((e) => `${e.source_id}->${e.target_id}:${e.edge_type}`));
 
@@ -264,9 +266,11 @@ export function extractMarkdownCitations(opts: LocalRefsOptions = {}): LocalRefs
       const n = inDeg.get(p.id) ?? 0;
       if (n > (p.local_in_degree ?? 0)) p.local_in_degree = n;
     }
-    saveEdges(edges);
-    savePapers(papers);
-    rebuildSqliteIndex();
+    if (!opts.state) {
+      saveEdges(edges);
+      savePapers(papers);
+      rebuildSqliteIndex();
+    }
   }
   return result;
 }

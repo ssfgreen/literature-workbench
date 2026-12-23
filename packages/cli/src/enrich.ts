@@ -390,7 +390,11 @@ export async function runFetchAbstracts(): Promise<{
  * chapters only, year within one, near-identical title), because a classic book's title also matches its
  * reviews and later articles of the same name.
  */
-export async function runOpenAlexEnrich(opts: { edgesOnly?: boolean } = {}): Promise<{
+/**
+ * With `state`, works on those papers and edges in memory and saves nothing: the caller writes what
+ * changed (`lit graph sync --db` writes it to the database).
+ */
+export async function runOpenAlexEnrich(opts: { edgesOnly?: boolean; state?: { papers: Paper[]; edges: Edge[] } } = {}): Promise<{
   before_with_abstract: number;
   after_with_abstract: number;
   openalex_matched: number;
@@ -401,10 +405,10 @@ export async function runOpenAlexEnrich(opts: { edgesOnly?: boolean } = {}): Pro
   citation_edges_after: number;
 }> {
 
-  const papers = loadPapers();
+  const papers = opts.state?.papers ?? loadPapers();
   // A hit carrying an identifier another record holds is the other work: skip it (see idClaims.ts).
   const claims = new IdClaims(papers);
-  const edges = loadEdges();
+  const edges = opts.state?.edges ?? loadEdges();
   const hasAbs = (p: Paper) => Boolean(p.abstract && p.abstract.trim().length > 40);
   const beforeAbs = papers.filter(hasAbs).length;
   const edgesBefore = edges.length;
@@ -569,9 +573,11 @@ export async function runOpenAlexEnrich(opts: { edgesOnly?: boolean } = {}): Pro
     if (computed > (p.local_in_degree ?? 0)) p.local_in_degree = computed;
   }
 
-  savePapers(papers);
-  saveEdges(edges);
-  rebuildSqliteIndex();
+  if (!opts.state) {
+    savePapers(papers);
+    saveEdges(edges);
+    rebuildSqliteIndex();
+  }
 
   const afterAbs = papers.filter(hasAbs).length;
   return {
