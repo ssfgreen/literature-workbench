@@ -54,6 +54,8 @@ interface Props {
   lensNames?: Map<string, string>;
   /** Works on the reading list, for the Reading list filter. */
   readingListIds?: ReadonlySet<string>;
+  /** Reading list tags by work id, for the Reading list tag filter. */
+  readingListTags?: ReadonlyMap<string, readonly string[]>;
 }
 
 import { keywordsOf, shortRef } from "../utils/libraryLinks";
@@ -154,6 +156,7 @@ export const ScreeningTable: React.FC<Props> = ({
   admissionRule,
   lensNames,
   readingListIds,
+  readingListTags,
 }) => {
   const [passcode, setPasscode] = useState("");
   const [sortKey, setSortKeyRaw] = useState<AnySortKey>(loadSort);
@@ -218,7 +221,7 @@ export const ScreeningTable: React.FC<Props> = ({
         if (useShow && show === "decided" && !decided) return false;
         // A screening log record (rowToNode) has no discipline, lens, keywords or relevance of its own: those filters skip it.
         const skip: SectionId[] | undefined = logRows.has(n) ? ["discipline", "lens", "keywords", "relevance"] : undefined;
-        if (!matchesUnifiedFilters(n, filters, { view: "screening", readingListIds, skip })) return false;
+        if (!matchesUnifiedFilters(n, filters, { view: "screening", readingListIds, readingListTags, skip })) return false;
         if (linkedOnly && (n.candidate?.cites_included.length ?? 0) + (n.candidate?.cited_by_included.length ?? 0) === 0) return false;
         if (q && !searchTextOf(n).includes(q)) return false;
         return true;
@@ -249,7 +252,7 @@ export const ScreeningTable: React.FC<Props> = ({
         }
         return SORT_VALUE[sortKey](b) - SORT_VALUE[sortKey](a) || SORT_VALUE.score(b) - SORT_VALUE.score(a);
       });
-  }, [pool, mode, scope, decisions, show, linkedOnly, zoteroFirst, query, sortKey, filters, readingListIds]);
+  }, [pool, mode, scope, decisions, show, linkedOnly, zoteroFirst, query, sortKey, filters, readingListIds, readingListTags]);
 
   // Decisions already applied refer to works that have left stage 2; count only the open ones.
   const openDecisions = useMemo(() => {
@@ -430,6 +433,7 @@ export const ScreeningTable: React.FC<Props> = ({
           onChange={setFilters}
           lensNames={lensNames}
           readingListIds={readingListIds}
+          readingListTags={readingListTags}
           relevanceWeights={weights}
           after={
             <FilterSection id="links" title="Citation links" defaultOpen={false} count={linkedOnly ? 1 : 0}>

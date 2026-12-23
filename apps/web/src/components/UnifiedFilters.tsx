@@ -66,13 +66,15 @@ export const UnifiedFilterSections: React.FC<{
   onChange: (f: UnifiedFilters) => void;
   lensNames?: Map<string, string>;
   readingListIds?: ReadonlySet<string>;
+  /** Reading list tags by paper id, for the tag pills under "Reading list". */
+  readingListTags?: ReadonlyMap<string, readonly string[]>;
   /** View-specific sections shown first (the graph's stages) and after the shared ones. */
   before?: React.ReactNode;
   after?: React.ReactNode;
   relevanceWeights?: Record<RelevancePart, { points: number; saturates_at: string }> | null;
   /** The works the proximity histogram counts: by default the pool. The graph passes every work its other filters keep. */
   histPool?: PaperNode[];
-}> = ({ view, pool, filters: f, onChange, lensNames, readingListIds, before, after, relevanceWeights, histPool }) => {
+}> = ({ view, pool, filters: f, onChange, lensNames, readingListIds, readingListTags, before, after, relevanceWeights, histPool }) => {
   const sections = VIEW_SECTIONS[view];
   const a = f.agent;
   const setAgent = (patch: Partial<UnifiedFilters["agent"]>) => onChange({ ...f, agent: { ...a, ...patch } });
@@ -109,6 +111,26 @@ export const UnifiedFilterSections: React.FC<{
   }, [pool]);
 
   const onListCount = useMemo(() => (readingListIds ? pool.filter((n) => readingListIds.has(n.id)).length : 0), [pool, readingListIds]);
+
+  // Tags on the reading list entries of the works here, most used first; a chosen tag stays shown at 0.
+  const tagCounts = useMemo(() => {
+    const m = new Map<string, { key: string; label: string; count: number }>();
+    if (readingListTags)
+      for (const n of pool)
+        for (const t of new Set(readingListTags.get(n.id) ?? [])) {
+          const key = t.toLowerCase();
+          const e = m.get(key) ?? { key, label: t, count: 0 };
+          e.count++;
+          m.set(key, e);
+        }
+    // A chosen tag no work here carries keeps the spelling it has elsewhere on the list.
+    const spelling = (key: string) => {
+      for (const tags of readingListTags?.values() ?? []) for (const t of tags) if (t.toLowerCase() === key) return t;
+      return key;
+    };
+    for (const key of f.readingListTags) if (!m.has(key)) m.set(key, { key, label: spelling(key), count: 0 });
+    return [...m.values()].sort((x, y) => y.count - x.count || x.label.localeCompare(y.label, undefined, { sensitivity: "base" }));
+  }, [pool, readingListTags, f.readingListTags]);
 
   const section = (id: SectionId, body: React.ReactNode) =>
     sections.includes(id) ? (
@@ -254,10 +276,33 @@ export const UnifiedFilterSections: React.FC<{
       )}
       {section(
         "readingList",
-        <label className="fs-check">
-          <input type="checkbox" checked={f.onReadingList} onChange={(e) => onChange({ ...f, onReadingList: e.target.checked })} />
-          Only works on the reading list{readingListIds ? ` (${onListCount.toLocaleString()})` : ""}
-        </label>
+        <>
+          <label className="fs-check">
+            <input type="checkbox" checked={f.onReadingList} onChange={(e) => onChange({ ...f, onReadingList: e.target.checked })} />
+            Only works on the reading list{readingListIds ? ` (${onListCount.toLocaleString()})` : ""}
+          </label>
+          {readingListTags && (
+            <>
+              <div className="fs-note" style={{ marginTop: 6 }}>
+                With tag
+              </div>
+              <div className="pill-group" role="group" aria-label="Reading list tag">
+                {tagCounts.map((t) => (
+                  <button
+                    key={t.key}
+                    className={`pill ${f.readingListTags.includes(t.key) ? "active" : ""}`}
+                    aria-pressed={f.readingListTags.includes(t.key)}
+                    title={`Only works whose reading list entry is tagged "${t.label}"`}
+                    onClick={() => onChange({ ...f, readingListTags: toggle(f.readingListTags, t.key) })}
+                  >
+                    {t.label} ({t.count.toLocaleString()})
+                  </button>
+                ))}
+                {tagCounts.length === 0 && <span className="fs-note">No tagged works here.</span>}
+              </div>
+            </>
+          )}
+        </>
       )}
       {section("keywords", <KeywordPicker pool={pool} selected={f.keywords} onChange={(keywords) => onChange({ ...f, keywords })} />)}
       {after}

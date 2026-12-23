@@ -185,7 +185,7 @@ export const QueueTable: React.FC<Props> = ({
     const descOf = (n: PaperNode) => libLinks.get(n.id)?.descendants.length ?? 0;
     const q = query.trim().toLowerCase();
     return filtered
-      .filter((n) => matchesUnifiedFilters(n, filters, { view: "triage", readingListIds: readingList?.ids }) && (!q || searchTextOf(n).includes(q)))
+      .filter((n) => matchesUnifiedFilters(n, filters, { view: "triage", readingListIds: readingList?.ids, readingListTags: readingList?.tagsById }) && (!q || searchTextOf(n).includes(q)))
       .sort((a, b) => {
       if (sortBy === "P")
         return compareByAgentKey({ score: agentScreenOf(a), relevance: scoreOf(a) }, { score: agentScreenOf(b), relevance: scoreOf(b) }, "P");
@@ -202,7 +202,7 @@ export const QueueTable: React.FC<Props> = ({
       }
       return scoreOf(b) - scoreOf(a) || descOf(b) - descOf(a);
     });
-  }, [modePool, libLinks, sortBy, filters, query, readingList?.ids]);
+  }, [modePool, libLinks, sortBy, filters, query, readingList?.ids, readingList?.tagsById]);
 
   const header = (key: TriageSortKey, label: string, title: string, align: "left" | "right" = "right") => (
     <th
@@ -313,6 +313,7 @@ export const QueueTable: React.FC<Props> = ({
             onChange={setFilters}
             lensNames={lensNames}
             readingListIds={readingList?.ids}
+            readingListTags={readingList?.tagsById}
             relevanceWeights={relevanceWeights}
           />
         )}
