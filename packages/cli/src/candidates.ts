@@ -176,7 +176,7 @@ function scoreCandidate(c: Omit<CandidateLink, "relevance">, year?: number | nul
 
 export const isOpenCandidate = (s: ScreeningDecision) => s.decision === "maybe";
 
-export async function linkCandidates(): Promise<{
+export interface LinkCandidatesSummary {
   candidates: number;
   missing_abstract: number;
   matched_in_openalex: number;
@@ -184,13 +184,22 @@ export async function linkCandidates(): Promise<{
   links_to_included: number;
   links_from_included: number;
   links_between_candidates: number;
-}> {
-  const papers = loadPapers();
-  const screening = loadScreeningLog();
+}
+
+export interface LinkCandidatesInput {
+  papers: Paper[];
+  screening: ScreeningDecision[];
+  runs: Map<string, SearchRun>;
+  hitsByRun: Record<string, SearchRunHit[]>;
+}
+
+/** Look every open candidate up in OpenAlex and score it: the candidate links, whatever stores them. */
+export async function computeCandidateLinks(
+  state: LinkCandidatesInput
+): Promise<{ file: CandidateLinksFile; summary: LinkCandidatesSummary }> {
+  const { papers, screening, runs, hitsByRun } = state;
   // Records with no abstract are linked too: their citation links and query counts order the fetch list.
   const candidates = screening.filter((s) => isOpenCandidate(s) || isMissingAbstract(s));
-  const runs = new Map(loadSearchRuns().map((r) => [r.id, r]));
-  const hitsByRun = loadSearchRunHits();
 
   // Every query that returned each candidate, and the OpenAlex ID a hit may already carry.
   const foundBy = new Map<string, Set<string>>();
@@ -299,10 +308,9 @@ export async function linkCandidates(): Promise<{
     candidates: out,
     paper_keywords: paperKeywords,
   };
-  fs.writeFileSync(PATHS.candidateLinksJson, JSON.stringify(file, null, 1) + "\n", "utf8");
 
   const all = Object.values(out);
-  return {
+  const summary: LinkCandidatesSummary = {
     candidates: candidates.filter(isOpenCandidate).length,
     missing_abstract: candidates.filter(isMissingAbstract).length,
     matched_in_openalex: all.filter((c) => c.openalex_id).length,
@@ -310,6 +318,127 @@ export async function linkCandidates(): Promise<{
     links_to_included: all.reduce((s, c) => s + c.cites_included.length, 0),
     links_from_included: all.reduce((s, c) => s + c.cited_by_included.length, 0),
     links_between_candidates: all.reduce((s, c) => s + c.cites_candidates.length, 0),
+  };
+  return { file, summary };
+}
+
+export async function linkCandidates(): Promise<LinkCandidatesSummary> {
+  const { file, summary } = await computeCandidateLinks({
+    papers: loadPapers(),
+    screening: loadScreeningLog(),
+    runs: new Map(loadSearchRuns().map((r) => [r.id, r])),
+    hitsByRun: loadSearchRunHits(),
+  });
+  fs.writeFileSync(PATHS.candidateLinksJson, JSON.stringify(file, null, 1) + "\n", "utf8");
+  return summary;
+}
+
+/** The meta row `lit db push` keeps beside candidate_links: when the links were made, and the weights. */
+const CANDIDATE_LINKS_META_KEY = "candidate_links_meta";
+
+/** Read the catalogue state the link step and the apply step need from the database. */
+async function readLinkState(db: DbClient): Promise<LinkCandidatesInput> {
+  const [paperRows, screeningRows, runRows, hitRows] = await Promise.all([
+    db.selectAll("papers", ["data"], 150),
+    db.selectAll("screening_log", ["data"], 500),
+    db.selectAll("search_runs", ["data"], 500),
+    db.selectAll("search_run_hits", ["run_id", "rank", "data"], 400),
+  ]);
+  const hitsGrouped = new Map<string, Array<{ rank: number; hit: SearchRunHit }>>();
+  for (const r of hitRows) {
+    const runId = String(r.run_id);
+    if (!hitsGrouped.has(runId)) hitsGrouped.set(runId, []);
+    hitsGrouped.get(runId)!.push({ rank: Number(r.rank), hit: JSON.parse(String(r.data)) as SearchRunHit });
+  }
+  const hitsByRun: Record<string, SearchRunHit[]> = {};
+  for (const [runId, list] of hitsGrouped) hitsByRun[runId] = list.sort((a, b) => a.rank - b.rank).map((x) => x.hit);
+  return {
+    papers: paperRows.map((r) => JSON.parse(String(r.data)) as Paper),
+    screening: screeningRows.map((r) => JSON.parse(String(r.data)) as ScreeningDecision),
+    runs: new Map(
+      runRows.map((r) => {
+        const run = JSON.parse(String(r.data)) as SearchRun;
+        return [run.id, run] as [string, SearchRun];
+      })
+    ),
+    hitsByRun,
+  };
+}
+
+/**
+ * `lit candidates link --db`: read the catalogue from the database, look the candidates up in OpenAlex,
+ * and replace `candidate_links` and `paper_keywords` with the result, as a push of the links file would:
+ * changed rows are written, rows no longer produced are deleted, and the meta row is kept in step.
+ * Both tables belong to this command alone, so it writes them outright.
+ */
+export async function linkCandidatesDb(db: DbClient, opts: { dryRun?: boolean } = {}): Promise<
+  LinkCandidatesSummary & { database: true; dry_run: boolean; written: { candidate_links: number; paper_keywords: number; deleted: number } }
+> {
+  const present = new Set((await db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")).rows.map((r) => String(r[0])));
+  const missing = ["candidate_links", "paper_keywords"].filter((t) => !present.has(t));
+  if (missing.length) {
+    throw new Error(`The database has no ${missing.join(" or ")} table yet. Run \`lit db migrate\` first. Nothing was written.`);
+  }
+  const { file, summary } = await computeCandidateLinks(await readLinkState(db));
+
+  const [linkRows, keywordRows] = await Promise.all([
+    db.selectAll("candidate_links", ["id", "data"], 400),
+    db.selectAll("paper_keywords", ["paper_id", "data"], 500),
+  ]);
+  const storedLinks = new Map(linkRows.map((r) => [String(r.id), String(r.data)]));
+  const storedKeywords = new Map(keywordRows.map((r) => [String(r.paper_id), String(r.data)]));
+  const now = new Date().toISOString();
+  const statements: Statement[] = [];
+  let linksWritten = 0;
+  let keywordsWritten = 0;
+  let deleted = 0;
+
+  for (const [id, link] of Object.entries(file.candidates)) {
+    const data = JSON.stringify(link);
+    if (storedLinks.get(id) === data) continue;
+    const score = typeof link.relevance?.score === "number" && Number.isFinite(link.relevance.score) ? link.relevance.score : 0;
+    statements.push({
+      sql: `INSERT INTO candidate_links (id, openalex_id, topic, citation_count, relevance_score, data, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET openalex_id = excluded.openalex_id, topic = excluded.topic,
+              citation_count = excluded.citation_count, relevance_score = excluded.relevance_score,
+              data = excluded.data, updated_at = excluded.updated_at`,
+      args: [id, link.openalex_id ?? null, link.topic ?? null, dbInt(link.citation_count), score, data, now],
+    });
+    linksWritten++;
+  }
+  for (const id of storedLinks.keys()) {
+    if (id in file.candidates) continue;
+    statements.push({ sql: "DELETE FROM candidate_links WHERE id = ?", args: [id] });
+    deleted++;
+  }
+  const keywords = file.paper_keywords ?? {};
+  for (const [paperId, list] of Object.entries(keywords)) {
+    const data = JSON.stringify(list);
+    if (storedKeywords.get(paperId) === data) continue;
+    statements.push({
+      sql: `INSERT INTO paper_keywords (paper_id, data, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(paper_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+      args: [paperId, data, now],
+    });
+    keywordsWritten++;
+  }
+  for (const paperId of storedKeywords.keys()) {
+    if (paperId in keywords) continue;
+    statements.push({ sql: "DELETE FROM paper_keywords WHERE paper_id = ?", args: [paperId] });
+    deleted++;
+  }
+  statements.push({
+    sql: "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    args: [CANDIDATE_LINKS_META_KEY, JSON.stringify({ generated_at: file.generated_at, weights: file.weights })],
+  });
+
+  if (!opts.dryRun) await db.writeChunked(statements);
+  return {
+    database: true,
+    dry_run: Boolean(opts.dryRun),
+    ...summary,
+    written: { candidate_links: linksWritten, paper_keywords: keywordsWritten, deleted },
   };
 }
 
@@ -678,7 +807,8 @@ const dbStr = (v: unknown): string | null => (typeof v === "string" && v !== "" 
 const dbInt = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : null);
 const dbHasAbstract = (v: unknown): number => (typeof v === "string" && hasUsableAbstract(v) ? 1 : 0);
 
-function paperWrite(p: Paper, fallbackNow: string, prior: string | null): GuardedWrite {
+/** A guarded write of a whole `papers` row, mirrored columns included (shared with `lit graph sync --db`). */
+export function paperWrite(p: Paper, fallbackNow: string, prior: string | null, opts: { touch?: boolean } = {}): GuardedWrite {
   return {
     table: "papers",
     key: [["id", p.id]],
@@ -698,7 +828,7 @@ function paperWrite(p: Paper, fallbackNow: string, prior: string | null): Guarde
       ["markdown_path", dbStr(p.markdown_path)],
       ["citation_count", dbInt(p.citation_count)],
       ["has_abstract", dbHasAbstract(p.abstract)],
-      ["updated_at", dbStr(p.updated_at) ?? fallbackNow],
+      ["updated_at", opts.touch ? fallbackNow : dbStr(p.updated_at) ?? fallbackNow],
     ],
     data: JSON.stringify(p),
     prior,
