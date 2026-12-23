@@ -89,7 +89,13 @@ const isTyping = (t: EventTarget | null) => {
 const shortcutTarget = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
   if (!el || el === document.body || el === document.documentElement) return true;
-  return Boolean(el.closest?.(".ah-pop, .ah-mark, .ah-scope"));
+  if (el.closest?.(".ah-pop, .ah-mark, .ah-scope")) return true;
+  // Chrome moves focus to the nearest focusable ancestor of where a drag starts (the reader's pane,
+  // a scroller with a tabindex), so with text just selected the key lands there, not on the body.
+  // Take it when that element holds the selection and is not itself a control.
+  const sel = window.getSelection();
+  const at = sel && !sel.isCollapsed ? sel.anchorNode : null;
+  return Boolean(at && el.contains(at) && !el.matches("button, a, select, summary, [role=button], [role=menuitem], [role=option]"));
 };
 
 export function HighlightableAbstract({ paperId, text, className, style, showList }: Props) {
