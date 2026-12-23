@@ -277,6 +277,100 @@ test("the Browse filters keep only works with a chosen reading list tag, and the
   await page.close();
 });
 
+/** A one-page PDF with a line of text per entry, 14pt apart, made here so no paper is kept in the repo. */
+function textPdf(lines) {
+  const text = lines.map((l) => `(${l}) Tj T*`).join("\n");
+  const stream = `BT /F1 11 Tf 14 TL 72 720 Td\n${text}\nET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets = objects.map((o, i) => {
+    const at = out.length;
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return at;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  out += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  return `${out}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+}
+
+test("in the full text, a passage's marker is level with the line the passage starts on", async () => {
+  const lines = [
+    "Readers often keep notes while they work through a long paper, and they return to",
+    "those notes when they write. The habit is old, but the tools for it have changed a",
+    "great deal in recent years, and so have the ways in which people decide what to keep.",
+    "Some of them copy whole sentences and others write a few words in the margin instead.",
+    "Offloading memory to a tool changes what a reader monitors during the task itself, and",
+    "that change can be measured. The rest of this paragraph goes on for a while so that",
+    "the passage has ordinary text after it as well as before it, as it would in a paper.",
+  ];
+  const quote = "Offloading memory to a tool changes what a reader monitors during the task itself";
+  const body = lines.join(" ");
+  const start = body.indexOf(quote);
+  const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" ? { ...n, zotero_pdf_key: "SMOKEPDF" } : n)) };
+  const items = [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }];
+  const highlights = {
+    model: "a test model",
+    coverage: 0.2,
+    stale: false,
+    items: [{ seq: 0, start, end: start + quote.length, colour: "yellow", quote, why: "The main claim.", page: 1 }],
+  };
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    const { page, errors } = await openPage({ viewport });
+    // Focus mode goes full screen, and a full screen window cannot be resized below.
+    await page.addInitScript(() => {
+      Element.prototype.requestFullscreen = () => Promise.reject(new Error("No full screen in this test"));
+    });
+    const answer = (pattern, f) =>
+      page.route(pattern, (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(f(new URL(route.request().url()).searchParams)) })
+      );
+    await answer("**/api/graph**", (q) => (q.get("tier") === "candidates" ? CANDIDATE_PAYLOAD : payload));
+    await answer("**/api/reading-list", () => ({ ok: true, items }));
+    await answer("**/api/focus-reading**", (q) =>
+      q.get("paper_id")
+        ? { ok: true, text: { format_version: 1, sha256: "x", chars: body.length, pages: 1, body }, highlights }
+        : { ok: true, papers: [{ paper_id: "smoke-paper-one", chars: body.length, pages: 1, kept: 1, coverage: 0.2 }] }
+    );
+    await page.route("**/api/zotero-pdf**", (route) => route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf(lines) }));
+    await page.goto(`${BASE}/?tab=reading`);
+    await page.locator('[data-reading-row="smoke-paper-one"] [data-reading-title]').click();
+    await page.getByRole("dialog", { name: /^Focus mode/ }).waitFor();
+    await page.keyboard.press("f");
+    const whole = page.getByRole("button", { name: "Whole text" });
+    await page.locator(".learn-text .learn-key").first().waitFor();
+    if ((await whole.getAttribute("aria-pressed")) !== "true") await whole.click();
+    await page.locator(".learn-text .learn-rest").first().waitFor();
+
+    // The middle of the marker against the passage's first line, and the paragraph's first line.
+    const measure = () =>
+      page.evaluate(() => {
+        const dot = document.querySelector(".learn-text-dot").getBoundingClientRect();
+        const key = document.querySelector(".learn-text .learn-key");
+        const line = [...key.getClientRects()].find((r) => r.width > 1);
+        return { middle: dot.top + dot.height / 2, top: line.top, bottom: line.bottom, blockTop: key.parentElement.getBoundingClientRect().top };
+      });
+    const level = (m, when) => {
+      assert.ok(m.top - m.blockTop > 20, `${when}: the passage starts below the paragraph's first line`);
+      assert.ok(m.middle > m.top && m.middle < m.bottom, `${when}: marker at ${m.middle}, passage's line ${m.top} to ${m.bottom}`);
+    };
+    level(await measure(), `${viewport.width}px`);
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/markers-${viewport.width}.png` });
+    // Narrower, the text reflows and the marker moves with its line.
+    await page.setViewportSize({ width: viewport.width === 390 ? 340 : 1000, height: viewport.height });
+    await page.waitForTimeout(300);
+    level(await measure(), `${viewport.width}px, then narrower`);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
 test("the Evidence Table shows configured facets, filters by value and exports", async () => {
   const { page, errors } = await openPage();
   await page.goto(`${BASE}/?tab=evidence`);
