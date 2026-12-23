@@ -44,14 +44,15 @@ import { runZoteroFix, runZoteroRestore } from "./zoteroFix.ts";
 import { runImportList } from "./importList.ts";
 import { PATHS, loadEnv } from "./config.ts";
 import { reclassifyDisciplines } from "./discipline.ts";
-import { applyCandidateDecisions, linkCandidates, listCandidates, readCandidateDecisions } from "./candidates.ts";
+import { applyCandidateDecisions, applyCandidateDecisionsDb, linkCandidates, listCandidates, readCandidateDecisions } from "./candidates.ts";
 import type { CandidateDecision } from "./candidates.ts";
 import { agentScreenStatus, importAgentScreens } from "./agentScreen.ts";
 import { checkGraph, syncGraph } from "./graphSync.ts";
 import { updateLeadAuthors } from "./leadAuthors.ts";
 import { loadAdmissionConfig, summariseAdmission } from "./admission.ts";
 import { hasUsableAbstract, isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
-import { runConfigPush, runDbCommand, runDbMarkApplied, runProjectsPush } from "./dbSync.ts";
+import { openDb } from "./db.ts";
+import { runConfigPush, runDbCommand, runProjectsPush } from "./dbSync.ts";
 import { withDatabaseCorpus } from "./dbSession.ts";
 import { extractMarkdownCitations } from "./localRefs.ts";
 import { runReadingListCommand } from "./readingList.ts";
@@ -994,32 +995,7 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
           throw new Error("`lit candidates apply --db` reads the decisions from the database; it takes no file.");
         }
         const dryRun = Boolean(flags["dry-run"]);
-        const out = await withDatabaseCorpus(
-          () => {
-            if (!fs.existsSync(PATHS.candidateLinksJson)) {
-              process.stderr.write(
-                "Warning: the database has no candidate links (run `lit candidates link`), so included candidates get no OpenAlex citation edges and tier3.\n"
-              );
-            }
-            const decisions = readCandidateDecisions(PATHS.screeningDecisionsJsonl);
-            const result = applyCandidateDecisions(decisions, { dryRun });
-            const skipped = result.skipped.filter((s) => !s.why.startsWith("already decided"));
-            return { database: true, dry_run: dryRun, decisions: decisions.length, ...result, skipped };
-          },
-          {
-            dryRun,
-            afterPush: async () => {
-              try {
-                await runDbMarkApplied();
-              } catch (err) {
-                throw new Error(
-                  `The decisions were applied and written to the database, but marking them applied failed (${err instanceof Error ? err.message : String(err)}). ` +
-                    "Run `lit candidates apply --db` again: it skips what is already applied and marks it."
-                );
-              }
-            },
-          }
-        );
+        const out = await applyCandidateDecisionsDb(openDb(), { dryRun });
         console.log(JSON.stringify(out, null, 2));
         return;
       }

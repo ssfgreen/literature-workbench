@@ -245,15 +245,22 @@ export function updateScreeningZoteroPdfs(pdfByParent: Map<string, ZoteroApiItem
 }
 
 /**
- * Rebuild the standing PRISMA run that holds every screening record created from the Zotero library,
- * with one hit per record mirroring its current decision. Nothing is written when there are none.
+ * Build the standing PRISMA run and hit list for screening records created from the Zotero library
+ * without touching disk. Returns null when there are no Zotero records and no existing run.
  */
-export function writeZoteroScreeningRun(screening: ScreeningDecision[] = loadScreeningLog()): void {
+export function buildZoteroScreeningRunAndHits(
+  screening: ScreeningDecision[],
+  existingRuns: Iterable<SearchRun> = []
+): { run: SearchRun; hits: SearchRunHit[] } | null {
   const records = screening.filter((s) => s.run_id === ZOTERO_SCREENING_RUN_ID);
-  const runs = loadSearchRuns();
-  const hitsByRun = loadSearchRunHits();
-  const had = runs.some((r) => r.id === ZOTERO_SCREENING_RUN_ID);
-  if (!records.length && !had) return;
+  let had = false;
+  for (const r of existingRuns) {
+    if (r.id === ZOTERO_SCREENING_RUN_ID) {
+      had = true;
+      break;
+    }
+  }
+  if (!records.length && !had) return null;
 
   const hits: SearchRunHit[] = records.map((s, i) => {
     const included = s.decision === "include" && s.paper_id;
@@ -291,11 +298,23 @@ export function writeZoteroScreeningRun(screening: ScreeningDecision[] = loadScr
       records.filter((s) => s.decision === "exclude").length
     } excluded.`,
   };
+  return { run, hits };
+}
+
+/**
+ * Rebuild the standing PRISMA run that holds every screening record created from the Zotero library,
+ * with one hit per record mirroring its current decision. Nothing is written when there are none.
+ */
+export function writeZoteroScreeningRun(screening: ScreeningDecision[] = loadScreeningLog()): void {
+  const runs = loadSearchRuns();
+  const built = buildZoteroScreeningRunAndHits(screening, runs);
+  if (!built) return;
+  const hitsByRun = loadSearchRunHits();
   const at = runs.findIndex((r) => r.id === ZOTERO_SCREENING_RUN_ID);
-  if (at >= 0) runs[at] = run;
-  else runs.push(run);
+  if (at >= 0) runs[at] = built.run;
+  else runs.push(built.run);
   writeSearchRuns(runs);
-  hitsByRun[ZOTERO_SCREENING_RUN_ID] = hits;
+  hitsByRun[ZOTERO_SCREENING_RUN_ID] = built.hits;
   saveSearchRunHits(hitsByRun);
 }
 

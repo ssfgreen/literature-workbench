@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { PATHS, normalizeDoi, slugifyCitekey } from "./config.ts";
-import { disciplineFromVenue } from "./discipline.ts";
+import { disciplineFromVenue, reclassifyDisciplines } from "./discipline.ts";
 import {
   loadEdges,
   loadLenses,
@@ -17,10 +17,24 @@ import {
 import { cachedFetchJson, sleep } from "./apis/http.ts";
 import { loadEnv } from "./config.ts";
 import { preScreenCandidate } from "./prisma.ts";
-import { isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
-import { ZOTERO_SCREENING_RUN_ID, writeZoteroScreeningRun } from "./zoteroScreening.ts";
+import { hasUsableAbstract, isMissingAbstract } from "@lit-workbench/core/abstractPolicy";
+import { ZOTERO_SCREENING_RUN_ID, buildZoteroScreeningRunAndHits, writeZoteroScreeningRun } from "./zoteroScreening.ts";
 import { RELEVANCE_WEIGHTS, scoreRelevance, tierFromScore, type RelevancePart, type RelevanceScore } from "./relevance.ts";
-import type { Discipline, Edge, ExclusionReason, Paper, ReadingTier, ScreeningDecision, SearchRun } from "@lit-workbench/core/schema";
+import type { DbClient, Statement } from "./db.ts";
+import { backfillUnifiedWorks } from "./migrations.ts";
+import { renameReadingListItems } from "./readingList.ts";
+import { describeGuardedWrite, writeGuarded, type GuardedWrite } from "./guardedWrite.ts";
+import type {
+  Discipline,
+  Edge,
+  ExclusionReason,
+  LensConfig,
+  Paper,
+  ReadingTier,
+  ScreeningDecision,
+  SearchRun,
+  SearchRunHit,
+} from "@lit-workbench/core/schema";
 
 export { RELEVANCE_WEIGHTS, type RelevancePart, type RelevanceScore };
 
@@ -352,30 +366,72 @@ export interface CandidateDecision {
 const normaliseTitleKey = (title: unknown): string =>
   typeof title === "string" ? title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() : "";
 
-export function applyCandidateDecisions(
-  decisions: CandidateDecision[],
-  opts: { dryRun?: boolean } = {}
-): { included: string[]; excluded: number; skipped: Array<{ id: string; why: string }> } {
-  const papers = loadPapers();
+export interface ApplyCandidateDecisionsInput {
+  papers: Paper[];
+  screening: ScreeningDecision[];
+  links: Record<string, CandidateLink>;
+  runs: Map<string, SearchRun>;
+  lenses: Map<string, LensConfig>;
+  hitsByRun: Record<string, SearchRunHit[]>;
+  edges: Edge[];
+}
+
+export interface ChangedHit {
+  runId: string;
+  index: number;
+  hit: SearchRunHit;
+}
+
+export interface ApplyCandidateDecisionsInMemoryResult {
+  included: string[];
+  excluded: number;
+  skipped: Array<{ id: string; why: string }>;
+  changedPapers: Paper[];
+  changedScreening: ScreeningDecision[];
+  changedHits: ChangedHit[];
+  addedEdges: Edge[];
+  renames: Map<string, string>;
+}
+
+export function applyCandidateDecisionsInMemory(
+  state: ApplyCandidateDecisionsInput,
+  decisions: CandidateDecision[]
+): ApplyCandidateDecisionsInMemoryResult {
+  const { papers, screening, links, runs, lenses, hitsByRun, edges } = state;
   const papersById = new Map(papers.map((p) => [p.id, p]));
-  const screening = loadScreeningLog();
   const byId = new Map(screening.map((s) => [s.id, s]));
-  const links = loadCandidateLinks()?.candidates ?? {};
-  const runs = new Map(loadSearchRuns().map((r) => [r.id, r]));
-  const lenses = new Map(loadLenses().map((l) => [l.id, l]));
-  const hitsByRun = loadSearchRunHits();
-  const edges = loadEdges();
   const existingIds = new Set(papers.map((p) => p.id));
+  const edgeKeys = new Set(edges.map((e) => `${e.source_id}\0${e.target_id}\0${e.edge_type}`));
   const today = new Date().toISOString().slice(0, 10);
   const now = new Date().toISOString();
 
   const included: string[] = [];
   const includedByScreeningId = new Map<string, string>();
   const skipped: Array<{ id: string; why: string }> = [];
+  const changedPapersMap = new Map<string, Paper>();
+  const changedScreeningMap = new Map<string, ScreeningDecision>();
+  const changedHitsMap = new Map<string, ChangedHit>();
+  const addedEdgesMap = new Map<string, Edge>();
   let excluded = 0;
 
-  const setHits = (screeningId: string, patch: (h: (typeof hitsByRun)[string][number]) => void) => {
-    for (const hits of Object.values(hitsByRun)) for (const h of hits) if (h.screening_id === screeningId) patch(h);
+  const setHits = (screeningId: string, patch: (h: SearchRunHit) => void) => {
+    for (const [runId, hits] of Object.entries(hitsByRun)) {
+      for (let i = 0; i < hits.length; i++) {
+        const h = hits[i];
+        if (h.screening_id === screeningId) {
+          patch(h);
+          changedHitsMap.set(`${runId}\0${i}`, { runId, index: i, hit: h });
+        }
+      }
+    }
+  };
+  const addEdge = (e: Edge) => {
+    const key = `${e.source_id}\0${e.target_id}\0${e.edge_type}`;
+    if (!edgeKeys.has(key)) {
+      edgeKeys.add(key);
+      edges.push(e);
+      addedEdgesMap.set(key, e);
+    }
   };
   const findLinkedPaper = (s: ScreeningDecision, allowIdentityMatch = false): Paper | undefined => {
     if (s.paper_id) {
@@ -432,6 +488,7 @@ export function applyCandidateDecisions(
     s.decided_by = "human_verified";
     s.date = today;
     if (d.note) s.rationale = d.note;
+    changedScreeningMap.set(s.id, s);
 
     if (d.decision === "exclude") {
       s.decision = "exclude";
@@ -442,6 +499,7 @@ export function applyCandidateDecisions(
         // Non-destructive revision (include -> exclude): keep the paper row and mark it excluded.
         linked.reading_tier = "excluded";
         linked.updated_at = now;
+        changedPapersMap.set(linked.id, linked);
       }
       setHits(s.id, (h) => {
         h.status = "rejected";
@@ -462,6 +520,7 @@ export function applyCandidateDecisions(
       }
       if (d.note) existingPaper.notes = d.note;
       existingPaper.updated_at = now;
+      changedPapersMap.set(existingPaper.id, existingPaper);
       included.push(existingPaper.id);
       includedByScreeningId.set(s.id, existingPaper.id);
 
@@ -476,9 +535,6 @@ export function applyCandidateDecisions(
         delete h.reason;
         h.rationale = s.rationale;
       });
-      const addEdge = (e: Edge) => {
-        if (!edges.some((x) => x.source_id === e.source_id && x.target_id === e.target_id && x.edge_type === e.edge_type)) edges.push(e);
-      };
       for (const t of link?.cites_included ?? []) addEdge({ source_id: existingPaper.id, target_id: t, edge_type: "cites", origin: "openalex" });
       for (const src of link?.cited_by_included ?? []) addEdge({ source_id: src, target_id: existingPaper.id, edge_type: "cites", origin: "openalex" });
       continue;
@@ -545,8 +601,10 @@ export function applyCandidateDecisions(
       created_at: now,
       updated_at: now,
     };
+    reclassifyDisciplines([paper]);
     papers.push(paper);
     papersById.set(id, paper);
+    changedPapersMap.set(id, paper);
     included.push(id);
     includedByScreeningId.set(s.id, id);
 
@@ -562,9 +620,6 @@ export function applyCandidateDecisions(
       h.rationale = s.rationale;
     });
 
-    const addEdge = (e: Edge) => {
-      if (!edges.some((x) => x.source_id === e.source_id && x.target_id === e.target_id && x.edge_type === e.edge_type)) edges.push(e);
-    };
     for (const t of link?.cites_included ?? []) addEdge({ source_id: id, target_id: t, edge_type: "cites", origin: "openalex" });
     for (const src of link?.cited_by_included ?? []) addEdge({ source_id: src, target_id: id, edge_type: "cites", origin: "openalex" });
   }
@@ -573,11 +628,40 @@ export function applyCandidateDecisions(
   for (const [sid, pid] of includedByScreeningId) {
     for (const other of links[sid]?.cites_candidates ?? []) {
       const otherPid = includedByScreeningId.get(other);
-      if (otherPid && !edges.some((x) => x.source_id === pid && x.target_id === otherPid && x.edge_type === "cites")) {
-        edges.push({ source_id: pid, target_id: otherPid, edge_type: "cites", origin: "openalex" });
+      if (otherPid) {
+        addEdge({ source_id: pid, target_id: otherPid, edge_type: "cites", origin: "openalex" });
       }
     }
   }
+
+  return {
+    included,
+    excluded,
+    skipped,
+    changedPapers: [...changedPapersMap.values()],
+    changedScreening: [...changedScreeningMap.values()],
+    changedHits: [...changedHitsMap.values()],
+    addedEdges: [...addedEdgesMap.values()],
+    renames: includedByScreeningId,
+  };
+}
+
+export function applyCandidateDecisions(
+  decisions: CandidateDecision[],
+  opts: { dryRun?: boolean } = {}
+): { included: string[]; excluded: number; skipped: Array<{ id: string; why: string }> } {
+  const papers = loadPapers();
+  const screening = loadScreeningLog();
+  const links = loadCandidateLinks()?.candidates ?? {};
+  const runs = new Map(loadSearchRuns().map((r) => [r.id, r]));
+  const lenses = new Map(loadLenses().map((l) => [l.id, l]));
+  const hitsByRun = loadSearchRunHits();
+  const edges = loadEdges();
+
+  const { included, excluded, skipped } = applyCandidateDecisionsInMemory(
+    { papers, screening, links, runs, lenses, hitsByRun, edges },
+    decisions
+  );
 
   if (!opts.dryRun) {
     savePapers(papers);
@@ -588,4 +672,382 @@ export function applyCandidateDecisions(
     rebuildSqliteIndex();
   }
   return { included, excluded, skipped };
+}
+
+const dbStr = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+const dbInt = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : null);
+const dbHasAbstract = (v: unknown): number => (typeof v === "string" && hasUsableAbstract(v) ? 1 : 0);
+
+function paperWrite(p: Paper, fallbackNow: string, prior: string | null): GuardedWrite {
+  return {
+    table: "papers",
+    key: [["id", p.id]],
+    cols: [
+      ["title", typeof p.title === "string" ? p.title : ""],
+      ["year", dbInt(p.year)],
+      ["venue", dbStr(p.venue)],
+      ["doi", dbStr(p.doi)],
+      ["arxiv_id", dbStr(p.arxiv_id)],
+      ["work_type", dbStr(p.work_type)],
+      ["discipline", dbStr(p.discipline)],
+      ["reading_tier", dbStr(p.reading_tier)],
+      ["read_depth", dbStr(p.read_depth)],
+      ["zotero_status", dbStr(p.zotero_status)],
+      ["zotero_item_key", dbStr(p.zotero_item_key)],
+      ["zotero_pdf_key", dbStr(p.zotero_pdf_key)],
+      ["markdown_path", dbStr(p.markdown_path)],
+      ["citation_count", dbInt(p.citation_count)],
+      ["has_abstract", dbHasAbstract(p.abstract)],
+      ["updated_at", dbStr(p.updated_at) ?? fallbackNow],
+    ],
+    data: JSON.stringify(p),
+    prior,
+  };
+}
+
+function screeningWrite(s: ScreeningDecision, prior: string | null): GuardedWrite {
+  return {
+    table: "screening_log",
+    key: [["id", s.id]],
+    cols: [
+      ["paper_id", dbStr(s.paper_id)],
+      ["run_id", dbStr(s.run_id)],
+      ["stage", dbStr(s.stage)],
+      ["decision", dbStr(s.decision)],
+      ["reason", dbStr(s.reason)],
+      ["decided_by", dbStr(s.decided_by)],
+      ["date", dbStr(s.date)],
+      ["title", dbStr(s.title)],
+      ["doi", dbStr(s.doi)],
+      ["has_abstract", dbHasAbstract(s.abstract)],
+    ],
+    data: JSON.stringify(s),
+    prior,
+  };
+}
+
+function searchRunHitWrite(runId: string, rank: number, h: SearchRunHit, prior: string | null): GuardedWrite {
+  return {
+    table: "search_run_hits",
+    key: [
+      ["run_id", runId],
+      ["rank", rank],
+    ],
+    cols: [
+      ["status", dbStr(h.status)],
+      ["paper_id", dbStr(h.paper_id)],
+      ["screening_id", dbStr(h.screening_id)],
+      ["title", dbStr(h.title)],
+    ],
+    data: JSON.stringify(h),
+    prior,
+  };
+}
+
+function searchRunWrite(r: SearchRun, prior: string | null): GuardedWrite {
+  return {
+    table: "search_runs",
+    key: [["id", r.id]],
+    cols: [
+      ["date", dbStr(r.date)],
+      ["channel", dbStr(r.channel)],
+      ["lens_id", dbStr(r.lens_id)],
+      ["source", dbStr(r.source)],
+      ["query", dbStr(r.query)],
+    ],
+    data: JSON.stringify(r),
+    prior,
+  };
+}
+
+function edgeInsertStatement(e: Edge): Statement {
+  return {
+    sql: `
+      INSERT INTO edges (source_id, target_id, edge_type, origin, data)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(source_id, target_id, edge_type) DO NOTHING
+    `,
+    args: [e.source_id, e.target_id, e.edge_type, dbStr(e.origin), JSON.stringify(e)],
+  };
+}
+
+export interface ApplyCandidateDecisionsDbResult {
+  database: true;
+  dry_run: boolean;
+  decisions: number;
+  included: string[];
+  excluded: number;
+  skipped: Array<{ id: string; why: string }>;
+  marked_applied: number;
+  /** Rows moved from a candidate's id to its catalogue id, or the error that stopped the move (retried next run). */
+  reading_list_renamed: Array<{ from: string; to: string; merged: boolean }> | { error: string };
+  /** Screening records that changed in the database during the run: left unapplied for the next run. */
+  not_written?: string[];
+}
+
+/**
+ * Move reading-list rows saved under a candidate's id to the id its included record got. Runs on every
+ * apply, including one with nothing open, so a row a failed run left behind (or one the site added
+ * under a candidate id after it was included) moves on the next run. Safe to repeat; a failure is
+ * reported rather than thrown, as `lit db mark-applied` did.
+ */
+async function renameIncludedReadingListItems(
+  db: DbClient,
+  dryRun: boolean
+): Promise<Array<{ from: string; to: string; merged: boolean }> | { error: string }> {
+  try {
+    const res = await db.execute(
+      "SELECT id, paper_id FROM screening_log WHERE decision = 'include' AND paper_id IS NOT NULL AND paper_id != ''"
+    );
+    const renames = new Map(res.rows.map((r) => [String(r[0]), String(r[1])]));
+    return await renameReadingListItems(db, renames, { dryRun });
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`Warning: moving reading-list rows to their catalogue ids failed (${error}); the next run retries it.\n`);
+    return { error };
+  }
+}
+
+export async function applyCandidateDecisionsDb(
+  db: DbClient,
+  opts: { dryRun?: boolean } = {}
+): Promise<ApplyCandidateDecisionsDbResult> {
+  const dryRun = Boolean(opts.dryRun);
+  const openRes = await db.execute(
+    "SELECT id, decision, note, decided_at FROM screening_decisions WHERE applied_at IS NULL OR decided_at > applied_at ORDER BY decided_at, id"
+  );
+  if (openRes.rows.length === 0) {
+    return {
+      database: true,
+      dry_run: dryRun,
+      decisions: 0,
+      included: [],
+      excluded: 0,
+      skipped: [],
+      marked_applied: 0,
+      reading_list_renamed: await renameIncludedReadingListItems(db, dryRun),
+    };
+  }
+
+  const decisions: Array<CandidateDecision & { decided_at: string }> = openRes.rows.map((r) => {
+    const note = typeof r[2] === "string" && r[2] !== "" ? r[2] : undefined;
+    return {
+      id: String(r[0]),
+      decision: String(r[1]) as "include" | "exclude",
+      ...(note !== undefined ? { note } : {}),
+      decided_at: String(r[3]),
+    };
+  });
+
+  const presentRes = await db.execute("SELECT name FROM sqlite_master WHERE type = 'table'");
+  const presentTables = new Set(presentRes.rows.map((r) => String(r[0])));
+
+  const [paperRows, screeningRows, runRows, hitRows, edgeRows, lensesDocRes] = await Promise.all([
+    db.selectAll("papers", ["data"], 150),
+    db.selectAll("screening_log", ["data"], 500),
+    db.selectAll("search_runs", ["data"], 500),
+    db.selectAll("search_run_hits", ["run_id", "rank", "data"], 400),
+    db.selectAll("edges", ["data"], 2000),
+    db.execute("SELECT data FROM documents WHERE key = 'lenses'"),
+  ]);
+
+  // The raw `data` of every row read: each write below applies only while the row still holds it.
+  const paperRaw = new Map<string, string>();
+  const papers: Paper[] = paperRows.map((r) => {
+    const p = JSON.parse(String(r.data)) as Paper;
+    paperRaw.set(p.id, String(r.data));
+    return p;
+  });
+  const screeningRaw = new Map<string, string>();
+  const screening: ScreeningDecision[] = screeningRows.map((r) => {
+    const s = JSON.parse(String(r.data)) as ScreeningDecision;
+    screeningRaw.set(s.id, String(r.data));
+    return s;
+  });
+  const runRaw = new Map<string, string>();
+  const runs = new Map<string, SearchRun>(
+    runRows.map((r) => {
+      const run = JSON.parse(String(r.data)) as SearchRun;
+      runRaw.set(run.id, String(r.data));
+      return [run.id, run];
+    })
+  );
+
+  const hitsGrouped = new Map<string, Array<{ rank: number; hit: SearchRunHit }>>();
+  const hitKeyByObj = new WeakMap<SearchRunHit, { runId: string; rank: number }>();
+  const hitRaw = new Map<string, string>();
+  const hitKey = (runId: string, rank: number) => `${runId}\0${rank}`;
+  for (const r of hitRows) {
+    const runId = String(r.run_id);
+    const rank = Number(r.rank);
+    const hit = JSON.parse(String(r.data)) as SearchRunHit;
+    hitKeyByObj.set(hit, { runId, rank });
+    hitRaw.set(hitKey(runId, rank), String(r.data));
+    let list = hitsGrouped.get(runId);
+    if (!list) {
+      list = [];
+      hitsGrouped.set(runId, list);
+    }
+    list.push({ rank, hit });
+  }
+  const hitsByRun: Record<string, SearchRunHit[]> = {};
+  for (const [runId, list] of hitsGrouped) {
+    list.sort((a, b) => a.rank - b.rank);
+    hitsByRun[runId] = list.map((x) => x.hit);
+  }
+
+  const edges: Edge[] = edgeRows.map((r) => JSON.parse(String(r.data)) as Edge);
+
+  const links: Record<string, CandidateLink> = {};
+  if (presentTables.has("candidate_links")) {
+    const linkRows = await db.selectAll("candidate_links", ["id", "data"], 400);
+    for (const r of linkRows) {
+      links[String(r.id)] = JSON.parse(String(r.data)) as CandidateLink;
+    }
+  }
+  if (Object.keys(links).length === 0) {
+    process.stderr.write(
+      "Warning: the database has no candidate links (run `lit candidates link`), so included candidates get no OpenAlex citation edges and tier3.\n"
+    );
+  }
+
+  const lenses = new Map<string, LensConfig>();
+  let loadedLensesFromDb = false;
+  if (lensesDocRes.rows.length > 0 && typeof lensesDocRes.rows[0][0] === "string" && lensesDocRes.rows[0][0].trim() !== "") {
+    try {
+      const parsed = JSON.parse(lensesDocRes.rows[0][0]) as unknown;
+      const list = Array.isArray(parsed)
+        ? (parsed as LensConfig[])
+        : parsed && typeof parsed === "object" && Array.isArray((parsed as { lenses?: unknown }).lenses)
+          ? (parsed as { lenses: LensConfig[] }).lenses
+          : parsed && typeof parsed === "object"
+            ? (Object.values(parsed) as LensConfig[])
+            : [];
+      for (const l of list) {
+        if (l && typeof l.id === "string") lenses.set(l.id, l);
+      }
+      loadedLensesFromDb = true;
+    } catch {
+      // Fall back to local lens definitions on malformed JSON.
+    }
+  }
+  if (!loadedLensesFromDb) {
+    for (const l of loadLenses()) lenses.set(l.id, l);
+  }
+
+  const result = applyCandidateDecisionsInMemory(
+    { papers, screening, links, runs, lenses, hitsByRun, edges },
+    decisions
+  );
+  const filteredSkipped = result.skipped.filter((s) => !s.why.startsWith("already decided"));
+
+  let markedApplied = 0;
+  let readingListRenamed: ApplyCandidateDecisionsDbResult["reading_list_renamed"] = [];
+  let notWritten: string[] = [];
+
+  if (!dryRun) {
+    const now = new Date().toISOString();
+    const screeningById = new Map(screening.map((s) => [s.id, s]));
+    const zoteroTouched =
+      result.changedScreening.some((s) => s.run_id === ZOTERO_SCREENING_RUN_ID) ||
+      decisions.some((d) => {
+        const s = screeningById.get(d.id);
+        return s?.run_id === ZOTERO_SCREENING_RUN_ID && s.decision === d.decision;
+      });
+    const zoteroBuilt = zoteroTouched ? buildZoteroScreeningRunAndHits(screening, runs.values()) : null;
+    const zoteroHitDeleteStmts: Statement[] = zoteroBuilt
+      ? [
+          {
+            sql: "DELETE FROM search_run_hits WHERE run_id = ? AND rank > ?",
+            args: [ZOTERO_SCREENING_RUN_ID, zoteroBuilt.hits.length],
+          },
+        ]
+      : [];
+    const zoteroHitWrites: GuardedWrite[] = zoteroBuilt
+      ? zoteroBuilt.hits.map((h) =>
+          searchRunHitWrite(ZOTERO_SCREENING_RUN_ID, h.rank, h, hitRaw.get(hitKey(ZOTERO_SCREENING_RUN_ID, h.rank)) ?? null)
+        )
+      : [];
+    const nonZoteroChangedHits = zoteroBuilt
+      ? result.changedHits.filter((h) => (hitKeyByObj.get(h.hit)?.runId ?? h.runId) !== ZOTERO_SCREENING_RUN_ID)
+      : result.changedHits;
+
+    // First the papers, hits and edges the decisions change. If any of those rows changed in the
+    // database since it was read, stop before the screening records and the marks: the decisions stay
+    // open, and a re-run applies them to what the database holds now (it finds papers it made).
+    const raced = await writeGuarded(
+      db,
+      [
+        ...result.changedPapers.map((p) => paperWrite(p, now, paperRaw.get(p.id) ?? null)),
+        ...nonZoteroChangedHits.map((h) => {
+          const key = hitKeyByObj.get(h.hit);
+          const runId = key?.runId ?? h.runId;
+          const rank = key?.rank ?? h.hit.rank ?? h.index + 1;
+          return searchRunHitWrite(runId, rank, h.hit, hitRaw.get(hitKey(runId, rank)) ?? null);
+        }),
+        ...zoteroHitWrites,
+      ],
+      [...zoteroHitDeleteStmts, ...result.addedEdges.map((e) => edgeInsertStatement(e))]
+    );
+    if (raced.length > 0) {
+      throw new Error(
+        `These rows changed in the database while the decisions were being applied, so they were not overwritten: ${raced
+          .map(describeGuardedWrite)
+          .join(", ")}. No decision was marked applied. Run \`lit candidates apply --db\` again.`
+      );
+    }
+
+    // Then the screening records, which say a decision has been applied, and the Zotero run derived
+    // from them. A record that changed meanwhile is not written, so its decision is not marked below.
+    const racedScreening = await writeGuarded(db, [
+      ...result.changedScreening.map((sc) => screeningWrite(sc, screeningRaw.get(sc.id) ?? null)),
+      ...(zoteroBuilt ? [searchRunWrite(zoteroBuilt.run, runRaw.get(zoteroBuilt.run.id) ?? null)] : []),
+    ]);
+    notWritten = racedScreening.map(describeGuardedWrite);
+    if (notWritten.length > 0) {
+      process.stderr.write(
+        `Warning: these rows changed in the database during the run and were not overwritten: ${notWritten.join(", ")}. Their decisions stay open for the next run.\n`
+      );
+    }
+
+    const worksPaperIds = new Set(result.changedPapers.map((p) => p.id));
+    const worksScreeningIds = new Set(result.changedScreening.map((s) => s.id));
+    for (const d of decisions) {
+      const s = screeningById.get(d.id);
+      if (s && s.decision === d.decision) {
+        worksScreeningIds.add(s.id);
+        if (s.paper_id) worksPaperIds.add(s.paper_id);
+      }
+    }
+    if (presentTables.has("works") && (worksPaperIds.size > 0 || worksScreeningIds.size > 0)) {
+      await backfillUnifiedWorks(db, {
+        paperIds: [...worksPaperIds],
+        screeningIds: [...worksScreeningIds],
+      });
+    }
+
+    const markStmts: Statement[] = decisions.map((d) => ({
+      sql:
+        "UPDATE screening_decisions SET applied_at = ? " +
+        "WHERE id = ? AND decided_at = ? AND (applied_at IS NULL OR decided_at > applied_at) " +
+        "AND EXISTS (SELECT 1 FROM screening_log s WHERE s.id = screening_decisions.id AND s.decision = screening_decisions.decision)",
+      args: [now, d.id, d.decided_at],
+    }));
+    const markResults = await db.writeChunked(markStmts);
+    markedApplied = markResults.reduce((n, r) => n + (r.affected > 0 ? 1 : 0), 0);
+  }
+  // Also in a dry run, which then reports the moves it would make.
+  readingListRenamed = await renameIncludedReadingListItems(db, dryRun);
+
+  return {
+    database: true,
+    dry_run: dryRun,
+    decisions: decisions.length,
+    included: result.included,
+    excluded: result.excluded,
+    skipped: filteredSkipped,
+    marked_applied: markedApplied,
+    reading_list_renamed: readingListRenamed,
+    ...(notWritten.length > 0 ? { not_written: notWritten } : {}),
+  };
 }
