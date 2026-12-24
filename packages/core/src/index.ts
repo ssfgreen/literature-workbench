@@ -16,6 +16,7 @@ export * from "./textMarkup.ts";
 export * from "./pipeline.ts";
 export * from "./importDate.ts";
 export * from "./preScreen.ts";
+export * from "./projectTags.ts";
 export * from "./relevance.ts";
 export * from "./schema.ts";
 export * from "./zoteroItem.ts";

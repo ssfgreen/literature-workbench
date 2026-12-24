@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { runPushHighlights } from "./zoteroHighlights.ts";
 import { runPushNotes } from "./zoteroNotes.ts";
+import { runPushCollections } from "./zoteroCollections.ts";
 import fs from "node:fs";
 import { format } from "node:util";
 import path from "node:path";
@@ -235,6 +236,12 @@ Commands:
                                           Zotero is left alone unless --force. The Learn view's notes go too, as
                                           one "Critical reading notes" note per lesson (tag lit-learning-note).
                                           Needs write access.
+  zotero push-collections [--dry-run] [--result-file F]
+                                          Mirror the Reading list as Zotero collections: "Reading lists", one
+                                          collection per project inside it, and one per tag (or section, for a
+                                          project with no tags) inside that. One way;
+                                          items are never deleted, and papers you file there by hand stay.
+                                          Reads the database. Needs write access.
   zotero sync [--full [--screen-all | --screen-since YYYY-MM-DD]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F] [--db]
                                           Live-sync Zotero items & PDF attachments via Zotero Web API v3;
                                           items not in the catalogue go to Screening (--no-screening: don't).
@@ -725,6 +732,15 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
           force: Boolean(flags.force),
           item: typeof flags.item === "string" ? flags.item : undefined,
         });
+        if (typeof flags["result-file"] === "string") {
+          fs.mkdirSync(path.dirname(path.resolve(flags["result-file"])), { recursive: true });
+          fs.writeFileSync(flags["result-file"], JSON.stringify(res, null, 2), "utf8");
+        }
+        console.log(JSON.stringify(res, null, 2));
+        return;
+      }
+      if (sub === "push-collections") {
+        const res = await runPushCollections({ dryRun: Boolean(flags["dry-run"]) });
         if (typeof flags["result-file"] === "string") {
           fs.mkdirSync(path.dirname(path.resolve(flags["result-file"])), { recursive: true });
           fs.writeFileSync(flags["result-file"], JSON.stringify(res, null, 2), "utf8");

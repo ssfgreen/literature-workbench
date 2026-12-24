@@ -208,6 +208,21 @@ jobs:
           node --no-warnings ../workbench/packages/cli/src/index.ts db push 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
           node --no-warnings ../workbench/packages/cli/src/index.ts sealed export 2>&1 | tee -a "$RUNNER_TEMP/worker.log"
 
+      # After the push, so papers matched to Zotero in this run are already linked in the database.
+      - name: Mirror the Reading list as Zotero collections
+        if: env.TURSO_DATABASE_URL != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: corpus
+        env:
+          ZOTERO_API_KEY: ${{ secrets.ZOTERO_API_KEY }}
+          ZOTERO_USER_ID: ${{ secrets.ZOTERO_USER_ID }}
+        run: |
+          echo "Mirror the Reading list as Zotero collections (lit zotero push-collections)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job progress "$JOB_ID" "Updating the Reading lists folder in Zotero" || true
+          node --no-warnings ../workbench/packages/cli/src/index.ts zotero push-collections 2>&1 | tail -c 4000 | tee -a "$RUNNER_TEMP/worker.log"
+
       - name: Export corpus & viewer data
         working-directory: corpus
         run: |
