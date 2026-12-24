@@ -5,10 +5,13 @@
 //       model behaviour         one per tag inside the project
 //     METR
 //       capabilities            "METR: capabilities" without its prefix
+//     DIS2027                   a project with no tags inside it has its sections instead, from its
+//       B1 Lesson planning ...  project seed and its manifest (listSections.ts)
 //     Untagged                  papers on the list with no tag
 //
 // The two levels are the ones the viewer's Reading list shows (core/projectTags.ts). The mirror goes one
-// way: nothing is read back from Zotero into the list. A paper with no Zotero item is left out and
+// way: nothing is read back from Zotero into the list. A work a project's page lists is filed even when it is
+// not on the Reading list itself. A paper with no Zotero item is left out and
 // counted as `not_in_zotero`; it appears once it has one.
 //
 // Table zotero_collection_sync keeps, per collection, its Zotero key and the items this command put
@@ -22,6 +25,8 @@
 // Writing needs a Zotero key with write access.
 import { buildProjectTagTree, childLabel, inProject } from "@lit-workbench/core/projectTags";
 import { openDb } from "./db.ts";
+import { PATHS } from "./config.ts";
+import { readListSections, type ListSection, type WorkRef } from "./listSections.ts";
 import { loadLitConfig } from "./litConfig.ts";
 import { fetchAllZoteroParallel, fetchZoteroItemsByKeys, resolveZoteroUserId, zoteroApiBase, type ZoteroApiItem } from "./zotero.ts";
 import { NoWriteAccess, zoteroWrite } from "./zoteroNotes.ts";
@@ -39,7 +44,7 @@ export const CREATE_COLLECTION_SYNC_TABLE = `CREATE TABLE IF NOT EXISTS zotero_c
   synced_at      TEXT
 )`;
 
-// Ids of the collections in zotero_collection_sync. Tags cannot contain "(" or ">", so these never clash.
+// Ids of the collections in zotero_collection_sync. Tags cannot contain "(", "[" or ">", so these never clash.
 const ROOT_PATH = "(root)";
 const UNTAGGED_PATH = "(untagged)";
 const SEPARATOR = " > ";
@@ -59,17 +64,24 @@ export interface WantedCollection {
 }
 
 /** The collections the reading list calls for, each after the one it sits in. */
-export function planCollections(list: readonly ListEntry[], namedProjects: readonly string[] = []): WantedCollection[] {
+export function planCollections(
+  list: readonly ListEntry[],
+  namedProjects: readonly string[] = [],
+  sections: ReadonlyMap<string, readonly ListSection[]> = new Map()
+): WantedCollection[] {
   const tree = buildProjectTagTree(list, namedProjects);
   const out: WantedCollection[] = [{ path: ROOT_PATH, parent: null, name: ROOT_COLLECTION_NAME, items: [] }];
   for (const project of tree.projects) {
     const path = project.tag.toLowerCase();
+    const inside = project.children.length ? [] : (sections.get(path) ?? []);
+    const tagged = list.filter((it) => inProject(it.projects, tree, project.tag)).map((it) => it.item_id);
     out.push({
       path,
       parent: ROOT_PATH,
       name: project.tag,
-      items: list.filter((it) => inProject(it.projects, tree, project.tag)).map((it) => it.item_id),
+      items: [...new Set([...tagged, ...inside.flatMap((s) => s.items)])],
     });
+    for (const s of inside) out.push({ path: `${path}${SEPARATOR}[${s.code}]`, parent: path, name: s.name, items: s.items });
     for (const child of project.children) {
       const tag = child.tag.toLowerCase();
       out.push({
@@ -146,22 +158,35 @@ export async function runPushCollections(opts: { dryRun?: boolean } = {}): Promi
     return result;
   }
 
-  // Reading list id -> Zotero item key; a catalogue paper's own link wins over its screening record's.
+  // Work id -> Zotero item key, and the works a list's sections can name: catalogue papers first.
   const itemKey = new Map<string, string>();
-  for (const table of ["screening_log", "papers"]) {
+  const works: WorkRef[] = [];
+  for (const table of ["papers", "screening_log"]) {
     if (!tables.has(table)) continue;
     const rows = await db.execute(
-      `SELECT id, json_extract(data, '$.zotero_item_key') FROM ${table}
-       WHERE id IN (SELECT item_id FROM reading_list) AND json_extract(data, '$.zotero_item_key') IS NOT NULL`
+      `SELECT id, json_extract(data, '$.zotero_item_key'), json_extract(data, '$.title'), json_extract(data, '$.year'),
+         json_extract(data, '$.doi'), json_extract(data, '$.arxiv_id') FROM ${table}`
     );
-    for (const r of rows.rows) itemKey.set(String(r[0]), String(r[1]));
+    for (const r of rows.rows) {
+      const id = String(r[0]);
+      if (r[1] && !itemKey.has(id)) itemKey.set(id, String(r[1]));
+      works.push({
+        id,
+        title: String(r[2] ?? ""),
+        year: r[3] ? Number(r[3]) : undefined,
+        doi: r[4] ? String(r[4]) : undefined,
+        arxiv_id: r[5] ? String(r[5]) : undefined,
+      });
+    }
   }
   const seeds = tables.has("documents")
-    ? (await db.execute("SELECT json_extract(data, '$.reading_list_tag') FROM documents WHERE key LIKE 'project_seed:%'")).rows
-        .map((r) => r[0])
-        .filter((t): t is string => typeof t === "string" && t.trim() !== "")
+    ? (await db.execute("SELECT data FROM documents WHERE key LIKE 'project_seed:%' ORDER BY key")).rows.map((r) => JSON.parse(String(r[0])) as { reading_list_tag?: string })
     : [];
-  const wanted = planCollections(list, [...seeds, ...(loadLitConfig().project?.default_project_tags ?? [])]);
+  const wanted = planCollections(
+    list,
+    [...seeds.map((s) => s.reading_list_tag ?? "").filter((t) => t.trim()), ...(loadLitConfig().project?.default_project_tags ?? [])],
+    readListSections(PATHS.repoRoot, seeds, works)
+  );
   const wantedPaths = new Set(wanted.map((w) => w.path));
 
   const prior = new Map<string, SyncRow>();
@@ -186,7 +211,7 @@ export async function runPushCollections(opts: { dryRun?: boolean } = {}): Promi
       .filter((c) => !c.data.deleted)
       .map((c) => [c.key, c])
   );
-  const itemKeysWanted = new Set(list.map((it) => itemKey.get(it.item_id)).filter((k): k is string => Boolean(k)));
+  const itemKeysWanted = new Set(wanted.flatMap((w) => w.items).map((id) => itemKey.get(id)).filter((k): k is string => Boolean(k)));
   const placedBefore = [...prior.values()].flatMap((r) => r.item_keys);
   const readItems = async (keys: Iterable<string>) =>
     new Map((await fetchZoteroItemsByKeys(who.userId, keys, "reading list items")).filter((it) => !it.data.deleted).map((it) => [it.key, it]));

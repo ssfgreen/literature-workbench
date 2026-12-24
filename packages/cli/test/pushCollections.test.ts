@@ -2,11 +2,13 @@
 // Zotero's collections and items API. No live Zotero calls.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { setupRepo } from "./helpers/repo.ts";
 import { startFakeTurso } from "./helpers/fakeTurso.ts";
 
-setupRepo();
+const dir = setupRepo();
 const turso = await startFakeTurso();
 process.env.TURSO_DATABASE_URL = turso.url;
 
@@ -77,6 +79,7 @@ after(async () => {
 });
 
 const { planCollections, runPushCollections } = await import("../src/zoteroCollections.ts");
+const { noteSection, readListSections } = await import("../src/listSections.ts");
 turso.db.exec(`CREATE TABLE reading_list (item_id TEXT PRIMARY KEY, position REAL NOT NULL, projects TEXT NOT NULL DEFAULT '[]');
   CREATE TABLE papers (id TEXT PRIMARY KEY, data TEXT NOT NULL);
   CREATE TABLE screening_log (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -115,6 +118,46 @@ test("projects, their tags and untagged papers become collections", () => {
       ["(untagged)", "(root)", "Untagged", ["c"]],
     ]
   );
+});
+
+test("a project with no tags inside has its sections; one with tags keeps to them", () => {
+  const sections = new Map([
+    ["dis", [{ code: "b1", name: "B1 Planning", items: ["a", "offlist"] }]],
+    ["metr", [{ code: "m1", name: "M1", items: ["b"] }]],
+  ]);
+  const plan = planCollections([{ item_id: "a", projects: ["DIS"] }, { item_id: "b", projects: ["METR: uplift"] }], [], sections);
+  assert.deepEqual(
+    plan.slice(1).map((p) => [p.path, p.name, p.items]),
+    [
+      ["dis", "DIS", ["a", "offlist"]],
+      ["dis > [b1]", "B1 Planning", ["a", "offlist"]],
+      ["metr", "METR", ["b"]],
+      ["metr > metr: uplift", "uplift", ["b"]],
+    ]
+  );
+});
+
+test("sections come from the project seed, then from the manifest's notes; set aside works have none", () => {
+  assert.equal(noteSection("[Method · Skim] x"), "Method");
+  assert.equal(noteSection("[SCREENING CANDIDATE] [T4 Differentiation #78] x"), "T4 Differentiation");
+  assert.equal(noteSection("[NEEDS ZOTERO PDF] x [T1 #1]"), null);
+  fs.mkdirSync(path.join(dir, "research"), { recursive: true });
+  const manifest = path.join(dir, "research/dis_reading_list.json");
+  fs.writeFileSync(
+    manifest,
+    JSON.stringify({ projects: ["DIS"], items: [{ item_id: "w1", note: "[Method · Skim]" }, { doi: "10.1234/TWO2", note: "[Method · Skim]" }, { item_id: "w3", note: "[Method · Skim]" }] })
+  );
+  const seed = {
+    reading_list_tag: "DIS",
+    themes: [{ id: "b1", code: "B1", title: "Planning" }, { id: "x", code: "Set aside", title: "Set aside" }],
+    entries: [{ theme: "b1", priority: "full", title: "A long enough title", year: 2020 }, { theme: "x", priority: "aside", title: "Three", match: { catalogue_id: "w3" } }],
+  };
+  const works = [{ id: "w1", title: "A Long Enough Title", year: 2021 }, { id: "w2", title: "Two", doi: "10.1234/two2" }, { id: "w3", title: "Three" }];
+  assert.deepEqual(readListSections(dir, [seed], works).get("dis"), [
+    { code: "b1", name: "B1 Planning", items: ["w1"] },
+    { code: "method", name: "Method", items: ["w2"] },
+  ]);
+  fs.rmSync(manifest);
 });
 
 test("an empty list changes nothing", async () => {

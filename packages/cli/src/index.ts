@@ -238,7 +238,8 @@ Commands:
                                           Needs write access.
   zotero push-collections [--dry-run] [--result-file F]
                                           Mirror the Reading list as Zotero collections: "Reading lists", one
-                                          collection per project inside it, and one per tag inside that. One way;
+                                          collection per project inside it, and one per tag (or section, for a
+                                          project with no tags) inside that. One way;
                                           items are never deleted, and papers you file there by hand stay.
                                           Reads the database. Needs write access.
   zotero sync [--full [--screen-all | --screen-since YYYY-MM-DD]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F] [--db]
