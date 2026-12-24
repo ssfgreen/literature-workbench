@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildProjectTagTree, childLabel, inProject, primaryTag } from "../src/utils/projectTags.ts";
+import { buildProjectTagTree, childLabel, inProject, primaryTag } from "../src/projectTags.ts";
 
 const items = [
   { projects: ["Thesis", "model training", "model behaviour"] },

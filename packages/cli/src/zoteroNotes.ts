@@ -128,9 +128,9 @@ export interface PushNotesResult {
   details: Array<{ item_id: string; outcome: string }>;
 }
 
-class NoWriteAccess extends Error {}
+export class NoWriteAccess extends Error {}
 
-async function zoteroWrite(
+export async function zoteroWrite(
   method: "POST" | "PATCH" | "DELETE",
   url: string,
   body?: unknown,

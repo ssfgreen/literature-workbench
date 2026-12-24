@@ -35,7 +35,7 @@ import { buildLibraryDiscoveryUrl } from "../utils/viewerConfig";
 import { useViewerConfig } from "../utils/useViewerConfig";
 import { BookIcon, DiscoverEdIcon } from "./ActionIcons";
 import { loadProjectIndex } from "../utils/projectLoad";
-import { buildProjectTagTree, childLabel, hasTag, inProject, primaryTag } from "../utils/projectTags";
+import { buildProjectTagTree, childLabel, hasTag, inProject, primaryTag } from "@lit-workbench/core/projectTags";
 
 const BROWSER_ONLY_LINE = "No database connection here: the reading list is kept in this browser only.";
 
@@ -457,7 +457,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
     if (phone) setProjectFilter("__all__");
   };
 
-  // Projects, and the tags inside each: see utils/projectTags.ts for how the two levels are told apart.
+  // Projects, and the tags inside each: see core/projectTags.ts for how the two levels are told apart.
   const tagTree = useMemo(
     () => buildProjectTagTree(list.items, [...seedTags, ...viewerConfig.defaultProjectTags]),
     [list.items, seedTags, viewerConfig.defaultProjectTags]
