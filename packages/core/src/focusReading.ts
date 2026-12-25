@@ -476,8 +476,11 @@ function looseLetters(text: string): { letters: string; at: number[] } {
       }
     }
     if (/[\p{L}\p{N}]/u.test(c)) {
-      out.push(c.toLowerCase());
-      at.push(i);
+      // Lower-casing can give two code units for one (the dotted capital I): each keeps the offset.
+      for (const ch of c.toLowerCase()) {
+        out.push(ch);
+        at.push(i);
+      }
     }
     i++;
   }

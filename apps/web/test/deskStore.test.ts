@@ -57,3 +57,9 @@ test("nextDeskWrite: a Tidy up goes first and alone, then the changed rows, at m
   }
   assert.equal(nextDeskWrite("p", many)!.ids.length, DESK_SAVE_LIMIT);
 });
+
+test("normaliseSeed maps an unknown priority to one the views know", async () => {
+  const { normaliseSeed } = await import("../src/utils/projectLoad.ts");
+  const seed = { entries: [{ id: "a", priority: "set-aside" }, { id: "b", priority: "full" }, { id: "c", priority: "later" }] } as never;
+  assert.deepEqual(normaliseSeed(seed).entries.map((e: { priority: string }) => e.priority), ["aside", "full", "cite"]);
+});

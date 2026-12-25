@@ -285,9 +285,10 @@ export function useDesk(project: string): Desk {
     const state: Record<string, DeskCardState> = {};
     for (const [id, s] of Object.entries(now.state)) {
       const row = { ...s, x: null, y: null };
-      if (!isBlank(row)) state[id] = row;
+      // A blank row that still has an unsent change (a ring just taken off) is kept until it is sent:
+      // the clear keeps rings on the server, so dropping it here would bring the ring back.
+      if (!isBlank(row) || now.dirty.includes(id)) state[id] = row;
     }
-    // A row whose only change was a move has nothing left to send: the clear covers it.
     put({ state, dirty: now.dirty.filter((id) => id in state), clear: true });
     schedule();
   }, [put, schedule]);

@@ -17,6 +17,7 @@ import {
   IDEA_CARD_SCHEMA_VERSION,
   IDEA_WEIGHTS,
   anchorIdeaCards,
+  mergeSeqHigh,
   parseIdeaCardsFile,
   parseIdeaCardsInput,
   reanchorIdeaCards,
@@ -68,6 +69,26 @@ export function readCardsFile(projectId: string): IdeaCardsFile | null {
   if (!parsed.ok) throw new Error(`${relPath(file)}: ${parsed.error}`);
   if (parsed.file.project_id !== projectId) throw new Error(`${relPath(file)} is for project ${parsed.file.project_id}, not ${projectId}.`);
   return parsed.file;
+}
+
+/**
+ * The card ids the owner's desk state names for a project, as sequence numbers. Read only: after
+ * `lit cards rm` the file is gone but the owner's rings remain, and new cards must not land on them.
+ */
+async function stateSeqs(projectId: string): Promise<Array<{ paper_id: string; seq: number }>> {
+  const db = maybeDb();
+  if (!db) return [];
+  try {
+    const rows = await db.execute("SELECT card_id FROM idea_card_state WHERE project_id = ?", [projectId]);
+    const out: Array<{ paper_id: string; seq: number }> = [];
+    for (const r of rows.rows) {
+      const m = /^(.+)\.(\d+)$/.exec(String(r[0]));
+      if (m) out.push({ paper_id: m[1], seq: Number(m[2]) });
+    }
+    return out;
+  } catch {
+    return []; // no such table yet: nothing of the owner's to protect
+  }
 }
 
 function writeCardsFile(record: IdeaCardsFile): string {
@@ -277,17 +298,14 @@ export async function cardsPut(projectId: string, file: string, opts: CardsPutOp
   const exists = fs.existsSync(target);
   // The cards the project has now: a card on the same passage keeps its id, so the owner's rings and
   // positions (stored against card ids in idea_card_state) stay with the idea they were given to.
-  let prior: IdeaCard[] = [];
-  if (exists) {
-    try {
-      prior = readCardsFile(projectId)?.cards ?? [];
-    } catch {
-      prior = []; // an unreadable file is replaced as if it were not there
-    }
-  }
+  // An unreadable file stops the command: replacing it blind would renumber the cards, and a new card
+  // could then take the id, and with it the owner's ring, of a different idea.
+  const before = exists ? readCardsFile(projectId) : null;
+  const prior: IdeaCard[] = before?.cards ?? [];
+  const seqHigh = mergeSeqHigh(before?.seq_high, prior, opts.noDb ? [] : await stateSeqs(projectId));
   const papers = new Map(loadPapers().map((p) => [p.id, p]));
   const sources = loadSources(input.cards, papers);
-  const result = anchorIdeaCards(input, sources.texts, sources.abstracts, prior);
+  const result = anchorIdeaCards(input, sources.texts, sources.abstracts, prior, seqHigh);
   const proposed = input.cards.length;
   const kept = result.cards.length;
   const report: CardsPutReport = {
@@ -325,6 +343,7 @@ export async function cardsPut(projectId: string, file: string, opts: CardsPutOp
     proposed,
     vocabulary: input.vocabulary,
     cards: result.cards,
+    seq_high: mergeSeqHigh(seqHigh, result.cards),
   };
   if (opts.dryRun) {
     report.db = "dry run";
@@ -392,7 +411,7 @@ export async function cardsPush(projectIds: string[], opts: { dryRun?: boolean; 
     const sources = loadSources(record.cards, papers);
     const r = reanchorIdeaCards(record.cards, sources.texts, sources.abstracts);
     if (r.changed || r.dropped.length) {
-      record = { ...record, cards: r.cards };
+      record = { ...record, cards: r.cards, seq_high: mergeSeqHigh(record.seq_high, record.cards) };
       if (!opts.dryRun) writeCardsFile(record);
     }
     const unverified = new Set(r.unverified);

@@ -43,6 +43,25 @@ export function loadProjectIndex(): Promise<ProjectIndexItem[] | null> {
 
 const seeds = new Map<string, Promise<ProjectSeed>>();
 
+const SEED_PRIORITIES = new Set(["full", "skim", "cite", "aside"]);
+
+/**
+ * A seed is written by hand or by an agent, and the views index by priority: a spelling they do not know
+ * ("set-aside") would otherwise stop the whole list from drawing. "set-aside" and "set aside" mean
+ * aside; anything else unknown is treated as cite only, the least demanding of the reader.
+ */
+export function normaliseSeed(seed: ProjectSeed): ProjectSeed {
+  if (!seed || !Array.isArray(seed.entries)) return seed;
+  let changed = false;
+  const entries = seed.entries.map((e) => {
+    const p = String(e.priority ?? "");
+    if (SEED_PRIORITIES.has(p)) return e;
+    changed = true;
+    return { ...e, priority: (/^set[-_ ]?aside$/i.test(p) ? "aside" : "cite") as typeof e.priority };
+  });
+  return changed ? { ...seed, entries } : seed;
+}
+
 export function loadProjectSeed(item: ProjectIndexItem): Promise<ProjectSeed> {
   let p = seeds.get(item.id);
   if (!p) {
@@ -56,7 +75,8 @@ export function loadProjectSeed(item: ProjectIndexItem): Promise<ProjectSeed> {
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           return r.json() as Promise<ProjectSeed>;
         })
-      );
+      )
+      .then(normaliseSeed);
     seeds.set(item.id, p);
     p.catch(() => seeds.delete(item.id));
   }

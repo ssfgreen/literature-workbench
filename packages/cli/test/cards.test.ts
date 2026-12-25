@@ -59,7 +59,7 @@ const db = openDb();
 await db.executeScript(readSchemaSql());
 await runSchemaMigrations(db);
 // The owner's own state: a ring on a card, and a moved placeholder card.
-await db.execute("INSERT INTO idea_card_state (project_id, card_id, x, y, ring, hidden, updated_at) VALUES ('example', 'gadgets2024.1', 10, 20, 'key', 0, 't')");
+await db.execute("INSERT INTO idea_card_state (project_id, card_id, x, y, ring, hidden, updated_at) VALUES ('example', 'gadgets2024.0', 10, 20, 'key', 0, 't')");
 await db.execute("INSERT INTO idea_card_state (project_id, card_id, x, y, ring, hidden, updated_at) VALUES ('example', 'entry:e-other', 5, 5, NULL, 1, 't')");
 
 const GUARDED = ["paper_reading_state", "sealed_artifacts", "zotero_annotations", "idea_card_state", "agent_highlights", "agent_highlight_sets"];
@@ -335,7 +335,7 @@ test("rm deletes the file and the project's rows and leaves idea_card_state alon
   assert.equal((await db.execute("SELECT COUNT(*) FROM idea_cards WHERE project_id = 'other'")).rows[0][0], 1);
   assert.deepEqual((await db.execute("SELECT card_id, x, y, ring, hidden FROM idea_card_state ORDER BY card_id")).rows, [
     ["entry:e-other", 5, 5, null, 1],
-    ["gadgets2024.1", 10, 20, "key", 0],
+    ["gadgets2024.0", 10, 20, "key", 0],
   ]);
   assert.equal((await db.execute("SELECT COUNT(*) FROM paper_fulltext WHERE paper_id = 'gadgets2024'")).rows[0][0], 1);
   const again = await cards.cardsRm("example");

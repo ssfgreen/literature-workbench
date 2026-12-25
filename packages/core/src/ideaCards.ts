@@ -94,6 +94,12 @@ export interface IdeaCardsFile {
   model: string | null;
   created_at: string;
   proposed: number;
+  /**
+   * The highest sequence number each paper's cards have ever had in this project, including cards since
+   * removed. A new card is numbered above it, so it can never take the id of an idea that is gone: the
+   * owner's rings and positions are stored against card ids and outlive the cards.
+   */
+  seq_high?: Record<string, number>;
   vocabulary: IdeaVocabularyTerm[];
   cards: IdeaCard[];
 }
@@ -257,8 +263,23 @@ export function parseIdeaCardsFile(raw: unknown): Parsed<{ file: IdeaCardsFile }
       proposed: isInt(o.proposed) && o.proposed >= cards.length ? o.proposed : cards.length,
       vocabulary: parsed.input.vocabulary,
       cards,
+      seq_high: mergeSeqHigh(readSeqHigh(o.seq_high), cards),
     },
   };
+}
+
+function readSeqHigh(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === "number" && Number.isInteger(v) && v > 0) out[k] = v;
+  return out;
+}
+
+/** The record of sequence numbers in use or once in use (IdeaCardsFile.seq_high), brought up to date with some cards. */
+export function mergeSeqHigh(high: Readonly<Record<string, number>> | undefined, ...lists: ReadonlyArray<ReadonlyArray<Pick<IdeaCard, "paper_id" | "seq">>>): Record<string, number> {
+  const out: Record<string, number> = { ...(high ?? {}) };
+  for (const list of lists) for (const c of list) if (c.seq > (out[c.paper_id] ?? 0)) out[c.paper_id] = c.seq;
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -329,7 +350,8 @@ export function anchorIdeaCards(
   input: Pick<IdeaCardsInput, "cards">,
   texts: ByPaper<IdeaPaperText>,
   abstracts: ByPaper<string>,
-  prior: readonly IdeaCard[] = []
+  prior: readonly IdeaCard[] = [],
+  seqHigh: Readonly<Record<string, number>> = {}
 ): IdeaAnchorResult {
   const sourceOf = sources(texts, abstracts);
   const dropped: IdeaDrop[] = [];
@@ -376,7 +398,8 @@ export function anchorIdeaCards(
       reused.add(seq);
       return seq;
     });
-    let next = Math.max(0, ...before.map((p) => p.seq));
+    // Above every number the paper has ever used (seqHigh), not only those of the cards it has now.
+    let next = Math.max(0, seqHigh[paperId] ?? 0, ...before.map((p) => p.seq));
     for (let i = 0; i < kept.length; i++) if (!seqs[i]) seqs[i] = ++next;
     kept.forEach((k, i) => {
       const text = k.source === "text";

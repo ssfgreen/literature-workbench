@@ -5,6 +5,7 @@ import {
   IDEA_CARD_SCHEMA_VERSION,
   IDEA_WEIGHTS,
   anchorIdeaCards,
+  mergeSeqHigh,
   effectiveRing,
   parseIdeaCardsFile,
   parseIdeaCardsInput,
@@ -232,7 +233,7 @@ test("parseIdeaCardsFile checks ids and anchor fields of a stored file", () => {
   const file: IdeaCardsFile = { schema_version: 1, project_id: "example", provenance: "agent_draft", model: null, created_at: "2027-01-05T10:00:00.000Z", proposed: 3, vocabulary: VOCAB, cards };
   const ok = parseIdeaCardsFile(JSON.parse(JSON.stringify(file)));
   assert.ok(ok.ok);
-  assert.deepEqual(ok.file, file);
+  assert.deepEqual(ok.file, { ...file, seq_high: { gadgets2024: 2 } });
   const bad = (change: (f: any) => void, re: RegExp) => {
     const copy = JSON.parse(JSON.stringify(file));
     change(copy);
@@ -277,4 +278,31 @@ test("anchorIdeaCards: a quote without the source's emphasis marks, citation num
     {}
   );
   assert.equal(p.cards.length, 0);
+});
+
+test("anchorIdeaCards: a new card never takes the number of a card that was removed earlier", () => {
+  const text = "# Invented\n\nThe first invented sentence stands here for the test. The second invented sentence stands here as well. The third invented sentence closes the paragraph.\n";
+  const texts = { inv2020: { text, sha256: "x" } };
+  const card = (quote: string) => ({ paper_id: "inv2020", quote, idea: "An idea.", keywords: [], weight: "support" as const });
+  const a = card("The first invented sentence stands here for the test.");
+  const b = card("The second invented sentence stands here as well.");
+  const c = card("The third invented sentence closes the paragraph.");
+  const one = anchorIdeaCards({ cards: [a, b] }, texts, {});
+  let high = mergeSeqHigh({}, one.cards);
+  const two = anchorIdeaCards({ cards: [a] }, texts, {}, one.cards, high);
+  high = mergeSeqHigh(high, two.cards);
+  const three = anchorIdeaCards({ cards: [a, c] }, texts, {}, two.cards, high);
+  assert.deepEqual(three.cards.map((x) => x.id), ["inv2020.1", "inv2020.3"]);
+});
+
+test("anchorIdeaCards: the looser search keeps its offsets after a dotted capital I", () => {
+  const text = "\u0130stanbul \u0130zmir. We call this _slow planning_: a habit that teachers keep when a draft arrives ready made.";
+  const r = anchorIdeaCards(
+    { cards: [{ paper_id: "inv2021", quote: "We call this slow planning: a habit that teachers keep when a draft arrives ready made.", idea: "x", keywords: [], weight: "support" }] },
+    { inv2021: { text, sha256: "x" } },
+    {}
+  );
+  assert.equal(r.cards.length, 1);
+  assert.ok(r.cards[0].quote.startsWith("We call this"));
+  assert.match(r.cards[0].quote, /ready made\.?$/);
 });
