@@ -28,7 +28,7 @@ npm run dev
 Contributions to the CLI, screening pipeline, or viewer must preserve the project's epistemic provenance guarantees:
 
 1. **Human decisions are sovereign:** Automated pre-screens, relevance scores, and agent draft scores (`provenance: "agent_draft"`) are strictly reading aids and must never overwrite human screening decisions or Zotero-derived `read_depth`.
-2. **Sealed extractions stay sealed:** Agent extractions (`sealed_artifacts`) must never be exposed in static exports or viewer APIs until `unsealed_at` is set after human deep reading. Focus reading highlights (`agent_highlights`) are verbatim reading aids under rule 1 and are not sealed; they must stay limited to the four descriptive colours and to quotes verified against the paper's text.
+2. **Sealed extractions stay sealed:** Agent extractions (`sealed_artifacts`) must never be exposed in static exports or viewer APIs until `unsealed_at` is set after human deep reading. Focus reading highlights (`agent_highlights`) are verbatim reading aids under rule 1 and are not sealed; they must stay limited to the four descriptive colours and to quotes verified against the paper's text. Idea cards (`idea_cards`) are likewise verbatim reading aids; an agent's `weight` is shown only as a suggestion and the ring that marks a key idea is the owner's (`idea_card_state`).
 3. **No decision without an abstract:** Records lacking a usable abstract remain `needs_abstract` and are never auto-excluded from title alone.
 4. **No private corpus data in this repository:** Keep all domain examples, test fixtures, and templates generic and free of personal or unpublished research data.
 

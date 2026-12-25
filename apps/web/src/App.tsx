@@ -191,17 +191,21 @@ export const App: React.FC = () => {
     setSelectedId(id);
     setTab("paper");
     setReader(false);
+    setReaderAt(null);
   };
   // Focus reading: the paper's full text with the agent's key passages (?tab=paper&reader=1).
   const [reader, setReader] = useState(initial.reader);
   // Whether focus reading was opened from the paper page, so its Back returns there.
   const [readerFromPage, setReaderFromPage] = useState(false);
-  const openReader = (id: string) => {
+  // The character offset of the reader text the full text opens at (&at=): a Desk card's passage.
+  const [readerAt, setReaderAt] = useState<number | null>(initial.at ?? null);
+  const openReader = (id: string, at?: number | null) => {
     setReaderFromPage(tab === "paper" && !reader);
     if (tab !== "paper") setPageFrom(tab);
     setSelectedId(id);
     setTab("paper");
     setReader(true);
+    setReaderAt(typeof at === "number" ? at : null);
   };
   // Focus reading belongs to the paper page: leaving that page leaves it too.
   useEffect(() => {
@@ -296,6 +300,7 @@ export const App: React.FC = () => {
       setLesson(next.lesson ?? null);
       setSelectedId(next.paper);
       setReader(next.reader);
+      setReaderAt(next.at ?? null);
       setActiveRunId(next.run);
       // Only a graph entry carries filters and the graph search. Back to another view keeps the
       // shared filters and the graph search as they are, so edits made off the graph are not undone.
@@ -325,6 +330,7 @@ export const App: React.FC = () => {
       tab,
       paper: selectedId,
       reader,
+      at: reader ? readerAt : null,
       lesson,
       run: activeRunId,
       filters: uf,
@@ -353,7 +359,7 @@ export const App: React.FC = () => {
     const replaceNext = replaceNextRef.current;
     replaceNextRef.current = false;
     lastNavKeyRef.current = syncBrowserHistory(state, lastNavKeyRef.current, replaceNext);
-  }, [tab, lesson, selectedId, reader, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW, aCredit]);
+  }, [tab, lesson, selectedId, reader, readerAt, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW, aCredit]);
 
   const [screeningSync, setScreeningSync] = useState<ScreeningSync>({ mode: "loading", status: "saved", unsaved: 0 });
   // Decisions the database has not confirmed yet (null withdraws one). Kept in localStorage too.
@@ -1549,9 +1555,11 @@ export const App: React.FC = () => {
         <FocusReadingPage
           paperId={selectedId}
           paper={selectedPaper}
+          at={readerAt}
           backLabel={readerFromPage ? "Paper" : TAB_LABELS[pageFrom]}
           onBack={() => {
             setReader(false);
+            setReaderAt(null);
             if (!readerFromPage) setTab(pageFrom);
           }}
         />
@@ -1587,6 +1595,7 @@ export const App: React.FC = () => {
             list={readingList}
             nodes={allNodesMap}
             onOpenPage={openPaperPage}
+            onOpenReader={openReader}
             onSelectPaper={showInGraph}
           />
         </ReadLayout>

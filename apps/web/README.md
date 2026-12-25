@@ -35,6 +35,17 @@ Viewer branding, institutional library discovery URL, EZproxy prefix, and defaul
 - `ANTHROPIC_API_KEY`: turns on the note review in the Learn view (`/api/note-review`). Optional `REVIEW_MODEL` (default `claude-opus-5-5`) and `REVIEW_EFFORT` (`low`, the default, to `max`). Without the key the Learn view still works, with no review button
 - `EZPROXY_PREFIX`, `LIBRARY_DISCOVERY_URL` — optional institutional proxy / library discovery templates
 
+## Desk view
+
+Read, then a project, then Desk, lays the project out as a desk of index cards to browse while writing: one card for each quotable idea (several for a paper that has several), and a plain card for every work that has none yet. Cards lie in one pile per section. The spec is [`docs/specs/idea-cards.md`](../../docs/specs/idea-cards.md).
+
+- What a card shows follows the zoom, as a map does. From far off: its keywords in large type, with the author and year beneath. Nearer (from 42%): the keywords, the idea in one line, author, year and venue. Near (from 78%): the whole card, with the quotation, its page, the idea, the list's first note and the citation.
+- Drag the desk to move it; zoom with the wheel, a pinch or the buttons; Whole desk fits everything. Drag a card to move it; Tidy up puts every card back in its pile. A keyword in the bar above the desk (most used first), or on a card, dims the cards that do not carry it. The sidebar's filters and Find dim the works they leave out, and a section picked in the sidebar shows only its pile.
+- Cards of one paper share the colour of their left edge and a "2 of 3" tag, and light up together under the pointer.
+- The cards are an agent draft, made with `lit cards put` and read from `/api/idea-cards`: the quotation is the paper's own words, and the keywords, the idea line and the weight are the agent's. A card the agent weighs as key has a dashed grey ring, which is only a suggestion. The solid red ring is the owner's: Key idea, Not key or As suggested in the card's drawer.
+- Clicking a card (or Enter on it) opens a drawer with the passage in context, the list's notes, Open in full text and Open in Read view. Open in full text opens the paper's stored text at the passage: `?tab=paper&paper=<work id>&reader=1&at=<character offset>`.
+- Where the cards lie and the rings are the owner's own state, kept in table `idea_card_state` through `/api/idea-cards` (writes need the sync passcode when one is set) and, with no database, in this browser only. The static export carries no idea cards, so there the desk shows the plain cards.
+
 ## Learn view
 
 Read, then Learn, is a short course in reading a paper critically: seven moves (orient, gap and question, what it builds on, method, evidence, claims and limits, use), each with the passages to read marked on the paper's own PDF, a note to write, and a review of that note by a model. The first two lessons are walked through, with worked example notes that thin out; the third is solo, with the passages hidden unless asked for and the review held until the end.

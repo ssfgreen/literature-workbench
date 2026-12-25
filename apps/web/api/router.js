@@ -10,6 +10,7 @@ import config from "./_routes/config.js";
 import extractions from "./_routes/extractions.js";
 import focusReading from "./_routes/focus-reading.js";
 import graph from "./_routes/graph.js";
+import ideaCards from "./_routes/idea-cards.js";
 import jobs from "./_routes/jobs.js";
 import learnNotes from "./_routes/learn-notes.js";
 import paperMarks from "./_routes/paper-marks.js";
@@ -33,6 +34,7 @@ export const ROUTES = {
   extractions,
   "focus-reading": focusReading,
   graph,
+  "idea-cards": ideaCards,
   jobs,
   "learn-notes": learnNotes,
   "paper-marks": paperMarks,

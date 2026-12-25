@@ -9,7 +9,7 @@ import type { Priority } from "./projectTypes.ts";
 
 export interface ProjectNav {
   project: string | null;
-  view: "table" | "read";
+  view: "table" | "read" | "desk";
   entry: string | null;
   /** The theme id the owner picked in the sidebar tree, or null for the whole project. */
   section: string | null;
@@ -32,7 +32,7 @@ export interface ProjectNav {
   /** Not saved: the full screen, distraction free reader is open over the Read view. */
   focusMode: boolean;
   /** Not saved: the view focus mode was opened from, to go back to on leaving it. */
-  focusFrom: "table" | "read";
+  focusFrom: "table" | "read" | "desk";
   /** Not saved: what the next screen should do on arrival. */
   focus: "editor" | null;
   scrollTo: string | null;
@@ -84,7 +84,7 @@ export function parseNav(raw: string | null): ProjectNav {
     return {
       ...DEFAULTS,
       project: typeof o.project === "string" ? o.project : null,
-      view: o.view === "read" ? "read" : "table",
+      view: o.view === "read" ? "read" : o.view === "desk" ? "desk" : "table",
       entry: typeof o.entry === "string" ? o.entry : null,
       priorities: pick(o.priorities, ["full", "skim", "cite", "aside"] as const),
       statuses: pick(o.statuses, ["to_read", "reading", "done"] as const),

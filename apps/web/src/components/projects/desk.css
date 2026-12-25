@@ -1,0 +1,243 @@
+/* The Desk view (DeskView.tsx): a pan and zoom surface of idea cards. Colours come from the app's own
+   tokens, so the desk follows whatever theme sets them. Sizes inside .dk-world are desk units: the
+   world is scaled as a whole, so a card's type is chosen for the zoom level at which it shows. */
+
+.proj-root.is-desk { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 12px; }
+.dk-root { flex: 1; min-height: 0; display: flex; flex-direction: column; --dk-key: var(--danger); --dk-mat: color-mix(in srgb, var(--panel-alt) 78%, var(--border)); }
+
+/* The bar: what is on the desk, then the keywords. */
+.dk-bar { display: flex; align-items: center; gap: 12px; min-height: 34px; padding-bottom: 8px; }
+.dk-count { flex: none; color: var(--ink-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.dk-terms { display: flex; gap: 6px; min-width: 0; overflow-x: auto; padding: 2px 1px; scrollbar-width: thin; }
+.dk-term {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dk-term:hover { color: var(--ink); border-color: var(--ink-faint); }
+.dk-term[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); font-weight: 600; }
+.dk-term:focus-visible, .dk-tool:focus-visible, .dk-seg button:focus-visible, .dk-d-sib:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dk-term-n { font-size: 11px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.dk-term-clear { border-style: dashed; color: var(--accent); }
+
+.dk-line { margin: 0 0 8px; color: var(--ink-faint); font-size: 12.5px; line-height: 1.5; }
+.dk-line code { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); }
+.dk-line-bad { color: var(--danger); }
+.dk-passcode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dk-passcode .search-input { width: 160px; }
+
+/* The stage: the surface, and the drawer beside it. */
+.dk-stage { flex: 1; min-height: 0; display: flex; position: relative; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--dk-mat); }
+.dk-surface-wrap { flex: 1; min-width: 0; position: relative; }
+.dk-surface {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  overflow: clip;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background-color: var(--dk-mat);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--ink-faint) 34%, transparent) 1px, transparent 1.6px);
+}
+.dk-surface.is-panning { cursor: grabbing; }
+.dk-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+.dk-world.is-measuring { visibility: hidden; }
+.dk-world.is-gliding { transition: transform 0.24s ease; }
+
+/* A pile's label: the theme's code and title, growing as the desk shrinks so it can always be read. */
+.dk-pile-label {
+  position: absolute;
+  transform: translateY(-100%);
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  line-height: 1.2;
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.dk-pile-label b { font-weight: 700; }
+.dk-pile-label span { overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); }
+.dk-pile-label i { font-family: var(--font-sans); font-style: normal; font-size: 0.62em; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+
+/* ---- A card ------------------------------------------------------------------------------- */
+
+.dk-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, var(--border));
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08), 0 5px 14px rgba(28, 25, 23, 0.07);
+  cursor: pointer;
+  transform-origin: 50% 50%;
+  transition: opacity 0.2s ease, box-shadow 0.15s ease;
+}
+.dk-card:hover { box-shadow: 0 2px 4px rgba(28, 25, 23, 0.1), 0 10px 26px rgba(28, 25, 23, 0.14); z-index: 3; }
+.dk-card.is-dragging { z-index: 6; cursor: grabbing; box-shadow: 0 16px 40px rgba(28, 25, 23, 0.26); }
+.dk-card:focus { outline: none; }
+.dk-card:focus-visible { outline: 4px solid var(--accent); outline-offset: 5px; z-index: 5; }
+.dk-card.is-open { outline: 3px solid var(--ink); outline-offset: 2px; z-index: 4; }
+.dk-card.is-sib { outline: 4px solid var(--dk-paper, var(--ink-faint)); outline-offset: 4px; z-index: 3; }
+.dk-card.is-open.is-sib, .dk-card.is-open:focus-visible { outline-color: var(--ink); }
+.dk-card.is-dim { opacity: 0.2; box-shadow: none; }
+.dk-card.is-dim:hover, .dk-card.is-dim:focus-visible, .dk-card.is-dim.is-open { opacity: 0.75; }
+
+/* From far off a soft shadow cannot be seen and costs time to draw on a full desk. */
+.dk-surface[data-level="far"] .dk-card:not(.is-dragging) { box-shadow: 0 1px 3px rgba(28, 25, 23, 0.16); }
+.dk-surface[data-level="far"] .dk-w-placeholder, .dk-surface[data-level="far"] .dk-card.is-dim { box-shadow: none; }
+
+/* Weight: a key card is larger (its width is set in the layout) and heavier; a background card paler. */
+.dk-w-key { border-color: color-mix(in srgb, var(--ink) 55%, var(--border)); border-width: 1.5px; box-shadow: 0 2px 3px rgba(28, 25, 23, 0.1), 0 10px 24px rgba(28, 25, 23, 0.13); }
+.dk-w-background { background: color-mix(in srgb, var(--panel) 62%, var(--dk-mat)); color: var(--ink-muted); box-shadow: 0 1px 2px rgba(28, 25, 23, 0.06); }
+.dk-w-placeholder { background: color-mix(in srgb, var(--panel) 38%, var(--dk-mat)); border-style: dashed; border-color: color-mix(in srgb, var(--ink-faint) 60%, var(--border)); color: var(--ink-muted); box-shadow: none; }
+/* Cards of one paper share the colour of their left edge. */
+.dk-multi { border-left: 7px solid var(--dk-paper); }
+
+/* The ring round a key idea. Its stroke keeps its width on the screen at any zoom. */
+.dk-ring { position: absolute; inset: -17px -15px; width: calc(100% + 30px); height: calc(100% + 34px); overflow: visible; pointer-events: none; z-index: 2; }
+.dk-ring path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.dk-ring-owner path { stroke: var(--dk-key); stroke-width: 3.5px; }
+.dk-ring-suggested path { stroke: var(--ink-faint); stroke-width: 2px; stroke-dasharray: 7 6; }
+
+/* The three faces lie on one another, so the card is as tall as the tallest and none is cut short. */
+.dk-face { grid-area: 1 / 1; min-width: 0; display: flex; flex-direction: column; opacity: 0; visibility: hidden; transition: opacity 0.18s ease, visibility 0s linear 0.18s; }
+.dk-surface[data-level="far"] .dk-far,
+.dk-surface[data-level="mid"] .dk-mid,
+.dk-surface[data-level="near"] .dk-near { opacity: 1; visibility: visible; transition-delay: 0s; }
+
+/* Far: keywords in large type, who and when beneath. */
+.dk-far { justify-content: center; gap: 18px; padding: 20px 18px; }
+.dk-far-words { display: flex; flex-direction: column; gap: 0.3em; font-family: var(--font-sans); font-weight: 650; line-height: 1.08; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.dk-w-key .dk-far-words { font-weight: 800; }
+.dk-w-background .dk-far-words { font-weight: 500; }
+.dk-far-title { font-family: var(--font-serif); font-size: 29px; line-height: 1.2; overflow-wrap: anywhere; }
+.dk-far-who { font-size: 28px; line-height: 1.2; color: var(--ink-muted); overflow-wrap: anywhere; }
+.dk-far-who span { color: var(--ink-faint); }
+
+/* Mid: keywords, the idea in one line, who, when and where. */
+.dk-mid { gap: 14px; padding: 20px 20px 18px; }
+.dk-mid-kws { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.dk-mid-kws .dk-kw { font-size: 23px; font-weight: 700; line-height: 1.2; padding: 3px 10px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.dk-mid-idea { margin: 0; font-family: var(--font-serif); font-size: 25px; line-height: 1.3; overflow-wrap: anywhere; }
+.dk-mid-title { margin: 0; font-family: var(--font-serif); font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
+.dk-mid-who { margin-top: auto; font-size: 20px; line-height: 1.3; color: var(--ink-muted); overflow-wrap: anywhere; }
+.dk-mid-who b { color: var(--ink); font-weight: 600; }
+.dk-w-background .dk-mid-who b, .dk-w-placeholder .dk-mid-who b { color: var(--ink-muted); }
+
+/* Near: the whole card. */
+.dk-near { gap: 9px; padding: 14px 16px 13px; font-size: 13.5px; line-height: 1.45; }
+.dk-near-head { display: flex; align-items: flex-start; gap: 8px; }
+.dk-near-kws { display: flex; flex-wrap: wrap; gap: 4px 5px; min-width: 0; }
+.dk-near-kws .dk-kw { font-size: 11.5px; font-weight: 600; line-height: 1.3; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 8%, transparent); white-space: nowrap; }
+.dk-kw { cursor: pointer; }
+.dk-mid-kws .dk-kw:hover, .dk-near-kws .dk-kw:hover { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+.dk-mid-kws .dk-kw.is-on, .dk-near-kws .dk-kw.is-on { background: var(--ink); color: var(--panel); }
+.dk-nocard { font-size: 11.5px; color: var(--ink-faint); font-style: italic; }
+.dk-stamps { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; }
+.dk-sibtag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 3px; color: #fff; background: var(--dk-paper); white-space: nowrap; }
+.dk-stamp { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; padding: 1px 6px; border: 1px solid var(--ink-faint); border-radius: 3px; color: var(--ink-muted); white-space: nowrap; }
+.dk-stamp-full { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.dk-stamp-cite { border-color: var(--border); color: var(--ink-faint); }
+.dk-stamp-aside { border-style: dashed; color: var(--ink-faint); }
+.dk-quote { margin: 2px 0 0; padding: 0 0 0 11px; border-left: 3px solid color-mix(in srgb, var(--ink) 28%, transparent); font-family: var(--font-serif); font-size: 15.5px; line-height: 1.42; color: var(--ink); overflow-wrap: anywhere; }
+.dk-w-background .dk-quote { color: var(--ink-muted); }
+.dk-qsrc { margin-top: -4px; padding-left: 14px; font-size: 11px; color: var(--ink-faint); }
+.dk-idea { margin: 0; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.dk-ptitle { margin: 0; font-family: var(--font-serif); font-size: 15.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.dk-note { margin: 0; font-size: 12.5px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.dk-note b { margin-right: 3px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); }
+.dk-cite { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); font-size: 11.5px; line-height: 1.4; color: var(--ink-muted); overflow-wrap: anywhere; }
+.dk-cite-who { font-weight: 600; color: var(--ink); }
+.dk-cite-title { font-style: italic; }
+.dk-cite-venue { color: var(--ink-faint); }
+
+/* ---- Controls on the surface ---------------------------------------------------------------- */
+
+.dk-tools { position: absolute; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: calc(100% - 20px); }
+.dk-tool {
+  min-height: 30px;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(28, 25, 23, 0.1);
+}
+.dk-tool:hover:not(:disabled) { border-color: var(--ink-faint); }
+.dk-tool:disabled { color: var(--ink-faint); cursor: default; box-shadow: none; }
+.dk-tool-sq { width: 30px; padding: 0; font-size: 17px; line-height: 1; }
+.dk-tool-go { background: var(--ink); border-color: var(--ink); color: var(--panel); }
+.dk-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); font-size: 12.5px; color: var(--ink); box-shadow: 0 1px 3px rgba(28, 25, 23, 0.1); }
+.dk-confirm .dk-tool { box-shadow: none; min-height: 26px; }
+
+/* ---- The drawer ----------------------------------------------------------------------------- */
+
+.dk-drawer { flex: none; width: min(430px, 42%); display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border); background: var(--panel); outline: none; }
+.dk-d-head { padding: 12px 16px 12px; border-bottom: 1px solid var(--border); }
+.dk-d-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.dk-d-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.dk-d-theme { font-size: 11.5px; color: var(--ink-muted); }
+.dk-d-title { margin: 0 0 4px; font-family: var(--font-serif); font-size: 17px; line-height: 1.3; }
+.dk-d-cite { font-size: 12.5px; line-height: 1.45; color: var(--ink-muted); }
+.dk-d-sibs { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 9px; font-size: 12px; color: var(--ink-muted); }
+.dk-d-sibs > span { margin-right: 3px; }
+.dk-d-sib { min-width: 26px; min-height: 24px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--ink-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.dk-d-sib[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--panel); font-weight: 600; }
+.dk-d-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 16px; font-size: 13.5px; line-height: 1.5; }
+.dk-d-body section { display: flex; flex-direction: column; gap: 8px; }
+.dk-d-h { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); }
+.dk-d-idea { margin: 0; font-family: var(--font-serif); font-size: 17px; line-height: 1.38; }
+.dk-d-kws { display: flex; flex-wrap: wrap; gap: 6px; }
+.dk-d-faint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink-faint); }
+.dk-seg { display: inline-flex; align-self: flex-start; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.dk-seg button { padding: 5px 12px; border: none; border-left: 1px solid var(--border); background: var(--panel); color: var(--ink-muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.dk-seg button:first-child { border-left: none; }
+.dk-seg button:hover { color: var(--ink); }
+.dk-seg button[aria-pressed="true"] { background: var(--ink); color: var(--panel); font-weight: 600; }
+.dk-seg button:first-child[aria-pressed="true"] { background: var(--dk-key); }
+.dk-d-passage { position: relative; max-height: 44vh; overflow-y: auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-family: var(--font-serif); font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dk-d-around { color: var(--ink-muted); }
+.dk-d-passage mark { background: color-mix(in srgb, #fde68a 70%, transparent); color: var(--ink); padding: 1px 0; border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.dk-d-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dk-d-prov { margin: 0; padding-top: 10px; border-top: 1px dashed var(--border); font-size: 11.5px; line-height: 1.5; color: var(--ink-faint); }
+
+@media (max-width: 760px) {
+  .dk-bar { gap: 8px; padding-bottom: 6px; }
+  .dk-count { max-width: 44%; font-size: 12px; white-space: normal; }
+  .dk-term { min-height: 32px; font-size: 13px; }
+  .dk-stage { margin: 0 -12px; border-left: none; border-right: none; border-radius: 0; }
+  .dk-tool { min-height: 36px; }
+  .dk-tool-sq { width: 36px; }
+  /* The drawer covers the desk. */
+  .dk-drawer { position: absolute; inset: 0; width: auto; z-index: 10; border-left: none; }
+  .dk-d-passage { max-height: none; }
+  .dk-seg button { min-height: 36px; }
+  .dk-d-sib { min-width: 34px; min-height: 32px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dk-world.is-gliding, .dk-card, .dk-face { transition: none; }
+}

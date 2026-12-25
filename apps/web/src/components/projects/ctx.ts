@@ -32,5 +32,7 @@ export interface ProjectCtx {
   nodes: Map<string, PaperNode>;
   onOpenPage: (id: string) => void;
   onSelectPaper: (id: string) => void;
+  /** Opens a paper's full text, at a character offset of its reader text when one is given. */
+  onOpenReader?: (id: string, at?: number | null) => void;
   openRead: (entryId: string, focus?: boolean) => void;
 }

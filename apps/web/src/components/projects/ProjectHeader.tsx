@@ -216,7 +216,7 @@ export interface HeaderSlotProps {
 
 /**
  * The project page's one header row: the sidebar's menu button when it is closed, a breadcrumb (when the
- * sidebar is not there to show where you are), the view's own summary (`Slot`), then the Table, Read and
+ * sidebar is not there to show where you are), the view's own summary (`Slot`), then the Table, Read, Desk and
  * Focus tabs and a "..." menu with the list's other actions. Notices about saving sit under it.
  *
  * `ownsTitle`: the view's slot shows the section's name itself (the Table), so the breadcrumb stops at the project.
@@ -304,6 +304,15 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void; Slo
             onClick={() => setProjectNav({ view: "read", entry: nav.entry ?? ctx.next })}
           >
             Read
+          </button>
+          <button
+            type="button"
+            className={`proj-viewtab ${nav.view === "desk" ? "active" : ""}`}
+            aria-pressed={nav.view === "desk"}
+            onClick={() => setProjectNav({ view: "desk" })}
+            title="Every idea as a card on a desk you can pan and zoom"
+          >
+            Desk
           </button>
           <button
             type="button"

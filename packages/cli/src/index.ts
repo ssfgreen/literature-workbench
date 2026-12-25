@@ -69,6 +69,8 @@ const NOTES_RENDER_REFUSED_EXIT = 3;
 const BOOLEAN_FLAGS = new Set(["db"]);
 /** `lit focus` switches, kept apart so they cannot swallow a paper id (see FOCUS_BOOLEAN_FLAGS in focus.ts). */
 const FOCUS_BOOLEAN_FLAGS = new Set([...BOOLEAN_FLAGS, "estimate", "replace", "dry-run", "no-db", "text-only", "pending", "all"]);
+/** `lit cards` switches, kept apart for the same reason (see CARDS_BOOLEAN_FLAGS in cards.ts). */
+const CARDS_BOOLEAN_FLAGS = new Set([...BOOLEAN_FLAGS, "replace", "dry-run", "no-db"]);
 
 function parseFlags(
   args: string[],
@@ -169,6 +171,14 @@ Commands:
   focus status [<selection>] [--pending]  Focus reading state per paper; --pending: ids with Markdown and no focus file
   focus rm <paper_id>                     Delete a paper's focus file and highlights (the reader text stays)
                                           (selection: ids, --list <manifest.json>, --project <tag> or --all)
+  cards put <project_id> <file.json|->    Anchor a model's idea cards (verbatim quotes, keywords, a one-line idea, a suggested
+         [--model m] [--replace]          weight) on their papers and write library/idea-cards/<project_id>.json and the
+                                          database (agent_draft reading aids for the Desk view); exits 1 when nothing
+                                          was kept; [--dry-run] [--no-db]
+  cards push [<project_id>] [--dry-run]   Bring the database in step with library/idea-cards/ (re-anchors cards whose
+                                          paper's text changed, and sends the reader text of each card's paper)
+  cards status [<project_id>]             Per project: cards, papers with cards, entries without a card, stale anchors
+  cards rm <project_id>                   Delete a project's cards file and rows (never the owner's rings and positions)
   disciplines [--apply]                   List works whose discipline their venue corrects (an ACL paper found by the
                                           AIEd lens is NLP); --apply saves them. Every corpus save applies the same rule
   search <query> [--limit N]              Zero-token local FTS5 search over papers & critiques
@@ -359,7 +369,7 @@ async function main() {
     printHelp();
     return;
   }
-  const { positional, flags } = parseFlags(rest, cmd === "focus" ? FOCUS_BOOLEAN_FLAGS : BOOLEAN_FLAGS);
+  const { positional, flags } = parseFlags(rest, cmd === "focus" ? FOCUS_BOOLEAN_FLAGS : cmd === "cards" ? CARDS_BOOLEAN_FLAGS : BOOLEAN_FLAGS);
   // "s2" is the old name for Semantic Scholar; keep accepting it.
   if (typeof flags.source === "string") {
     flags.source = flags.source.replace(/\b(s2|semanticscholar|semantic_scholar)\b/gi, "semantic-scholar");
@@ -1148,6 +1158,11 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
     case "focus": {
       const { runFocusCommand } = await import("./focus.ts");
       return runFocusCommand(positional, flags);
+    }
+
+    case "cards": {
+      const { runCardsCommand } = await import("./cards.ts");
+      return runCardsCommand(positional, flags);
     }
 
     case "export": {

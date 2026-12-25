@@ -8,6 +8,7 @@ export * from "./evidence.ts";
 export * from "./focusReading.ts";
 export * from "./highlights.ts";
 export * from "./idClaims.ts";
+export * from "./ideaCards.ts";
 export * from "./lensInfer.ts";
 export * from "./litConfig.ts";
 export * from "./match.ts";
