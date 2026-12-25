@@ -400,7 +400,15 @@ function cleanWhy(why: string | null | undefined): string | null {
   return t ? t : null;
 }
 
-function anchorItems(text: string, items: AnchorItem[]): AnchorResult {
+/** What anchoring needs to know about a text, built once per text. */
+interface TextIndex {
+  pages: Array<{ page: number; start: number; end: number }>;
+  figures: Span[];
+  /** The exact source spans where the normalised needle occurs between two source offsets, in document order. */
+  occurrences(needle: string, from: number, to: number): Span[];
+}
+
+function indexText(text: string): TextIndex {
   const norm = normaliseWithMap(text);
   const figures = figureRanges(text);
   const pages = pageRanges(text);
@@ -431,6 +439,86 @@ function anchorItems(text: string, items: AnchorItem[]): AnchorResult {
     }
     return out;
   };
+
+  return { pages, figures, occurrences };
+}
+
+export interface QuoteMatcher {
+  /**
+   * Every place the quote occurs in the text under normaliseForQuote, as exact source spans: in document
+   * order, or nearest to `near` first when it is given. Empty when the quote is not there.
+   */
+  find(quote: string, near?: number): Array<{ start: number; end: number }>;
+  /**
+   * A second, looser search for a quote that `find` misses: only letters and digits are compared, and
+   * tags, comments and bracketed citation numbers are skipped on both sides. It finds a sentence quoted
+   * without the Markdown emphasis marks, the citation numbers or the line-break hyphen of the source.
+   * The words must still all be there, in order, so it never accepts a paraphrase.
+   */
+  findLoose(quote: string): Array<{ start: number; end: number }>;
+  inFigure(span: { start: number; end: number }): boolean;
+  pageOf(offset: number): number | null;
+}
+
+/** Letters and digits of a text, lower-cased, with the source offset of each. See QuoteMatcher.findLoose. */
+function looseLetters(text: string): { letters: string; at: number[] } {
+  const out: string[] = [];
+  const at: number[] = [];
+  const skip = /<!--[\s\S]*?-->|<\/?[a-zA-Z][^<>]{0,200}>|\[\d+(?:\s*[,;\u2013-]\s*\d+)*\]/y;
+  for (let i = 0; i < text.length; ) {
+    const c = text[i];
+    if (c === "<" || c === "[") {
+      skip.lastIndex = i;
+      const m = skip.exec(text);
+      if (m) {
+        i += m[0].length;
+        continue;
+      }
+    }
+    if (/[\p{L}\p{N}]/u.test(c)) {
+      // Lower-casing can give two code units for one (the dotted capital I): each keeps the offset.
+      for (const ch of c.toLowerCase()) {
+        out.push(ch);
+        at.push(i);
+      }
+    }
+    i++;
+  }
+  return { letters: out.join(""), at };
+}
+
+/**
+ * The quote matching of anchorPassages for callers with their own rules about what to keep (idea cards,
+ * ideaCards.ts): where a quote sits in a text, without colours, length limits or the overlap rule.
+ */
+export function quoteMatcher(text: string): QuoteMatcher {
+  const index = indexText(text);
+  let loose: { letters: string; at: number[] } | null = null;
+  return {
+    findLoose(quote) {
+      const needle = looseLetters(quote).letters;
+      // A short run of letters could sit anywhere: the loose search is for whole sentences only.
+      if (needle.length < 24) return [];
+      loose ??= looseLetters(text);
+      const found: Array<{ start: number; end: number }> = [];
+      for (let p = loose.letters.indexOf(needle); p !== -1; p = loose.letters.indexOf(needle, p + 1)) {
+        found.push({ start: loose.at[p], end: loose.at[p + needle.length - 1] + 1 });
+      }
+      return found;
+    },
+    find(quote, near) {
+      const needle = normaliseForQuote(quote);
+      if (!needle) return [];
+      const found = index.occurrences(needle, 0, text.length).filter((c) => c.end > c.start);
+      return near === undefined ? found : found.sort((a, b) => Math.abs(a.start - near) - Math.abs(b.start - near));
+    },
+    inFigure: (span) => index.figures.some((f) => intersects(f, span)),
+    pageOf: (offset) => pageIn(index.pages, offset),
+  };
+}
+
+function anchorItems(text: string, items: AnchorItem[]): AnchorResult {
+  const { pages, figures, occurrences } = indexText(text);
 
   const isHeadingLine = (span: Span): boolean => {
     const lineStart = text.lastIndexOf("\n", span.start - 1) + 1;

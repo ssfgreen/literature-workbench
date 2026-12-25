@@ -60,6 +60,12 @@ export const PATHS = {
   cardsDir: path.join(REPO_ROOT, "library/cards"),
   /** Unsealed agent artifacts, written once by `lit export` (sealed ones live only in the database). */
   extractionsDir: path.join(REPO_ROOT, "library/extractions"),
+  /**
+   * Idea cards for the Desk view, one agent_draft file per project (`lit cards put`; cards.ts). Not
+   * cardsDir: that folder holds one paper card per paper id, and `lit db push` and `lit db pull` treat
+   * every JSON file in it as one.
+   */
+  ideaCardsDir: path.join(REPO_ROOT, "library/idea-cards"),
   /** Focus reading highlights, one agent_draft file per paper (`lit focus put`; focus.ts). */
   focusDir: path.join(REPO_ROOT, "library/focus"),
   /** The owner's Zotero annotations and child notes, and the read depth derived from them (zoteroReading.ts). */

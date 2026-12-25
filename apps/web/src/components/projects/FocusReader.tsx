@@ -15,7 +15,7 @@ export function exitFocusMode(): void {
 }
 
 /** Opens focus mode at a work, asking the browser for full screen (it needs the click or key press that called this). */
-export function enterFocusMode(entry: string | null, from: "table" | "read" = "read"): void {
+export function enterFocusMode(entry: string | null, from: "table" | "read" | "desk" = "read"): void {
   setProjectNav({ view: "read", focusMode: true, focusFrom: from, ...(entry ? { entry } : {}) });
   requestFullScreen();
 }

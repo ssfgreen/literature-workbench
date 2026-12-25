@@ -58,6 +58,8 @@ export interface UrlState {
   paper: string | null;
   /** The paper page shows the paper's full text in focus reading (?reader=1, with tab=paper only). */
   reader: boolean;
+  /** Focus reading opens scrolled to this character offset of the reader text (&at=, with reader=1 only). */
+  at?: number | null;
   /** Learn: the lesson that is open (none: the course page). */
   lesson?: string | null;
   run: string | null;
@@ -166,6 +168,7 @@ export function parseUrlState(search?: string | URLSearchParams): UrlState {
     tab,
     paper: sp.get("paper") || null,
     reader: tab === "paper" && sp.get("reader") === "1",
+    ...(tab === "paper" && sp.get("reader") === "1" && /^\d{1,9}$/.test(sp.get("at") ?? "") ? { at: Number(sp.get("at")) } : {}),
     ...(tab === "learn" && sp.get("lesson") ? { lesson: sp.get("lesson") } : {}),
     run: sp.get("run") || null,
     filters: filtersFromParams(sp),
@@ -219,6 +222,7 @@ export function buildSearchString(s: UrlState, opts?: { phone?: boolean }): stri
   sp.set("tab", s.tab);
   if (s.paper) sp.set("paper", s.paper);
   if (s.reader && s.tab === "paper") sp.set("reader", "1");
+  if (s.reader && s.tab === "paper" && typeof s.at === "number" && s.at >= 0) sp.set("at", String(Math.floor(s.at)));
   if (s.tab === "learn" && s.lesson) sp.set("lesson", s.lesson);
   if (s.run) sp.set("run", s.run);
   if (s.filters) filtersToParams(s.filters, sp);

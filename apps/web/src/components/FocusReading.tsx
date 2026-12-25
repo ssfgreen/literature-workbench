@@ -335,6 +335,8 @@ interface ReaderProps {
   abstract?: React.ReactNode;
   /** The owner's own highlights and comments on the text; none, and the text cannot be marked. */
   marks?: PaperMarks;
+  /** Open scrolled to the block that holds this character offset of the reader text (a Desk card's passage). */
+  scrollTo?: number | null;
 }
 
 const NO_RANGES: MarkRange[] = [];
@@ -376,7 +378,7 @@ export function withoutAbstract(blocks: Block[], body: string): Block[] {
   return [...blocks.slice(0, from), ...blocks.slice(from + 1, to).filter((b) => b.kind === "page"), ...blocks.slice(to)];
 }
 
-function Reader({ text, set, keysPaused, abstract, marks }: ReaderProps) {
+function Reader({ text, set, keysPaused, abstract, marks, scrollTo }: ReaderProps) {
   const [prefs, setPrefsState] = useState<FocusPrefs>(loadFocusPrefs);
   const setPrefs = useCallback((f: (p: FocusPrefs) => FocusPrefs) => {
     setPrefsState((p) => {
@@ -480,6 +482,25 @@ function Reader({ text, set, keysPaused, abstract, marks }: ReaderProps) {
     };
   }, [lastPage, blocks]);
   const col = useRef<HTMLDivElement>(null);
+  // Arriving at an offset (?at=): bring the block that holds it to the middle and mark it for a moment.
+  // Each block draws one element in the column, in order. Deferred so the page's own scroll to the top is done.
+  useEffect(() => {
+    if (scrollTo == null) return;
+    let at = blocks.findIndex((b) => b.kind !== "page" && b.end > scrollTo);
+    if (at < 0) at = blocks.length - 1;
+    let clear = 0;
+    const timer = window.setTimeout(() => {
+      const el = col.current?.children[at] as HTMLElement | undefined;
+      if (!el) return;
+      el.scrollIntoView({ block: "center", behavior: "auto" });
+      el.classList.add("fr-at");
+      clear = window.setTimeout(() => el.classList.remove("fr-at"), 4000);
+    }, 80);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(clear);
+    };
+  }, [scrollTo, blocks]);
   // The owner's own highlights: select words for the colour bar, click one for its editor.
   const own = useOwnMarks(marks, col, (range) => {
     const blockOf = (n: Node | null) => (n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>("[data-mblock]") ?? null;
@@ -809,7 +830,9 @@ export const FocusReadingText: React.FC<{
   abstract?: React.ReactNode;
   /** The work the owner's own highlights on the text are kept under (as in the PDF reader); none, and the text cannot be marked. */
   workId?: string;
-}> = ({ paperId, keysPaused, abstract, workId }) => {
+  /** A character offset of the reader text to open at. */
+  scrollTo?: number | null;
+}> = ({ paperId, keysPaused, abstract, workId, scrollTo }) => {
   const data = useFocusPaper(paperId);
   const marks = usePaperMarks(workId ?? null);
   if (data.state === "error")
@@ -828,7 +851,7 @@ export const FocusReadingText: React.FC<{
         <p className="fr-status">{data.state === "loading" ? "Loading the full text…" : "No full text loaded for this work."}</p>
       </>
     );
-  return <Reader key={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} abstract={abstract} marks={workId ? marks : undefined} />;
+  return <Reader key={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} abstract={abstract} marks={workId ? marks : undefined} scrollTo={scrollTo} />;
 };
 
 /** The four-dot glyph that marks agent highlights. */
@@ -868,9 +891,11 @@ export function hasFullText(paper: PaperNode | null | undefined, stored: boolean
 /**
  * The full text page (?tab=paper&paper=<id>&reader=1): title block, back button and the reader. The
  * paper is read from its PDF in Zotero when it is there, else from the stored Markdown text; either
- * way the owner can highlight and comment on it, and the marks are kept under the paper.
+ * way the owner can highlight and comment on it, and the marks are kept under the paper. With `at`
+ * (&at=<offset>, a Desk card's passage) the stored text is shown, scrolled to that offset: the offset
+ * counts characters of the stored text, which the PDF's pages do not share.
  */
-export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | null; backLabel: string; onBack: () => void }> = ({ paperId, paper, backLabel, onBack }) => {
+export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | null; at?: number | null; backLabel: string; onBack: () => void }> = ({ paperId, paper, at, backLabel, onBack }) => {
   const shell = useRef<HTMLDivElement>(null);
   useEffect(() => {
     shell.current?.scrollTo?.(0, 0);
@@ -893,18 +918,19 @@ export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | n
         )}
       </header>
       <main className="fr-page-main">
-        <FullText paperId={paperId} paper={paper} />
+        <FullText paperId={paperId} paper={paper} at={at} />
       </main>
     </div>
   );
 };
 
-const FullText: React.FC<{ paperId: string; paper?: PaperNode | null }> = ({ paperId, paper }) => {
+const FullText: React.FC<{ paperId: string; paper?: PaperNode | null; at?: number | null }> = ({ paperId, paper, at }) => {
   const focusIndex = useFocusIndex();
   const stored = focusIndex.papers.has(paperId);
   const abstract = paper?.abstract ? <HighlightableAbstract paperId={paperId} text={paper.abstract} className="fr-abstract-text" /> : undefined;
-  const markdown = <FocusReadingText paperId={paperId} workId={paperId} abstract={abstract} />;
-  if (!paper || !canReadPdf(paper)) return markdown;
+  const markdown = <FocusReadingText paperId={paperId} workId={paperId} abstract={abstract} scrollTo={at} />;
+  // An offset names a place in the stored text, so that text is shown even when the PDF could be.
+  if (!paper || !canReadPdf(paper) || (at != null && (stored || focusIndex.state === "loading"))) return markdown;
   return (
     <Suspense fallback={<p className="fr-status">Loading the paper...</p>}>
       <FocusPdfReader

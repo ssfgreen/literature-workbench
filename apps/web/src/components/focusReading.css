@@ -202,6 +202,8 @@
 }
 .fr-hl:hover { background: color-mix(in srgb, var(--fr) 60%, transparent); }
 .fr-hl:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The block a link with an offset (&at=) arrived at. */
+.fr-at { background: color-mix(in srgb, #fde68a 55%, transparent); box-shadow: -6px 0 0 color-mix(in srgb, #fde68a 55%, transparent), 6px 0 0 color-mix(in srgb, #fde68a 55%, transparent); border-radius: 2px; }
 .fr-hl.fr-flash { animation: fr-flash 1s ease-out; }
 @keyframes fr-flash {
   0%, 30% { background: color-mix(in srgb, var(--fr) 85%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fr) 45%, transparent); }

@@ -18,13 +18,13 @@ const client = new HttpDbClient(turso.url);
 
 test("runSchemaMigrations applies numbered migrations in order and is idempotent", async () => {
   const first = await runSchemaMigrations(client);
-  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql", "0006_work_id_references.sql"]);
+  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql", "0006_work_id_references.sql", "0007_idea_cards.sql"]);
   assert.deepEqual(first.alreadyApplied, []);
 
   const migRows = turso.db
     .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
     .all() as Array<{ version: number; name: string }>;
-  assert.equal(migRows.length, 6);
+  assert.equal(migRows.length, 7);
   assert.equal(migRows[0].version, 1);
   assert.equal(migRows[0].name, "0001_baseline.sql");
   assert.equal(migRows[1].version, 2);
@@ -33,6 +33,7 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
   assert.equal(migRows[3].name, "0004_works_retired_at.sql");
   assert.equal(migRows[4].name, "0005_focus_reading.sql");
   assert.equal(migRows[5].name, "0006_work_id_references.sql");
+  assert.equal(migRows[6].name, "0007_idea_cards.sql");
 
   const tables = new Set(
     (
@@ -53,6 +54,9 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
     "paper_fulltext",
     "agent_highlight_sets",
     "agent_highlights",
+    "idea_card_sets",
+    "idea_cards",
+    "idea_card_state",
   ]) {
     assert.ok(tables.has(t), `expected table ${t} to exist`);
   }
@@ -60,7 +64,7 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
   // Second run applies nothing
   const second = await runSchemaMigrations(client);
   assert.deepEqual(second.applied, []);
-  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql", "0006_work_id_references.sql"]);
+  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql", "0006_work_id_references.sql", "0007_idea_cards.sql"]);
 });
 
 test("backfillUnifiedWorks migrates papers + screening_log + screening_decisions idempotently and logs DOI conflicts", async () => {
@@ -521,6 +525,35 @@ test("migration 0005 applies on a database that already has the schema, and its 
   await assert.rejects(() =>
     client.execute(`INSERT INTO agent_highlights (paper_id, seq, start, "end", colour, quote) VALUES ('p', 1, 0, 4, 'green', 'abcd')`)
   );
+});
+
+test("migration 0007 applies on a database that already has the schema, and its CHECKs refuse other weights, sources, rings and provenances", async () => {
+  const { SqliteDbClient } = await import("../src/sqliteDb.ts");
+  const { readSchemaSql } = await import("../src/db.ts");
+  const os = await import("node:os");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const existing = new SqliteDbClient(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lit-mig-")), "x.sqlite"));
+  await existing.executeScript(readSchemaSql());
+  const res = await runSchemaMigrations(existing);
+  assert.ok(res.applied.includes("0007_idea_cards.sql"));
+  const card = (id: string, source: string, weight: string) =>
+    `INSERT INTO idea_cards (project_id, card_id, paper_id, seq, source, quote, idea, keywords, weight) VALUES ('p', '${id}', 'w', 1, '${source}', 'q', 'i', '[]', '${weight}')`;
+  for (const db of [existing, client]) {
+    await db.execute(card("w.1", "abstract", "key"));
+    await assert.rejects(() => db.execute(card("w.2", "abstract", "vital")));
+    await assert.rejects(() => db.execute(card("w.3", "notes", "key")));
+    await assert.rejects(() => db.execute(card("w.1", "abstract", "support")));
+    await db.execute("INSERT INTO idea_card_state (project_id, card_id, ring, updated_at) VALUES ('p', 'w.1', 'key', 't')");
+    await assert.rejects(() => db.execute("INSERT INTO idea_card_state (project_id, card_id, ring, updated_at) VALUES ('p', 'w.2', 'suggested', 't')"));
+    await assert.rejects(() =>
+      db.execute(
+        "INSERT INTO idea_card_sets (project_id, provenance, schema_version, vocabulary, proposed, kept, created_at, pushed_at) VALUES ('p', 'human', 1, '[]', 1, 1, 't', 't')"
+      )
+    );
+    await db.execute("DELETE FROM idea_cards WHERE project_id = 'p'");
+    await db.execute("DELETE FROM idea_card_state WHERE project_id = 'p'");
+  }
 });
 
 test("migration 0006 adds and backfills work_id on reading_list and screening_decisions with zero FK violations", async () => {

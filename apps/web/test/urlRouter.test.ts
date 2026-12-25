@@ -239,6 +239,25 @@ test("reader=1 round-trips on the paper page and is ignored on other tabs", () =
   assert.notEqual(navKeyOf(s, { phone: false }), navKeyOf({ ...s, reader: false }, { phone: false }));
 });
 
+test("at=<offset> opens the reader at a place in the text, and only with reader=1", () => {
+  const s = parseUrlState("?tab=paper&paper=doe2025bridge&reader=1&at=1520");
+  assert.equal(s.reader, true);
+  assert.equal(s.at, 1520);
+  const search = buildSearchString(s, { phone: false });
+  assert.equal(search, "?tab=paper&paper=doe2025bridge&reader=1&at=1520");
+  assert.equal(parseUrlState(search).at, 1520);
+  // Not a whole number, or no reader: no offset.
+  assert.equal(parseUrlState("?tab=paper&paper=p&reader=1&at=abc").at ?? null, null);
+  assert.equal(parseUrlState("?tab=paper&paper=p&reader=1&at=-4").at ?? null, null);
+  assert.equal(parseUrlState("?tab=paper&paper=p&at=10").at ?? null, null);
+  assert.equal(parseUrlState("?tab=reading&reader=1&at=10").at ?? null, null);
+  assert.equal(buildSearchString({ ...s, reader: false }, { phone: false }).includes("at="), false);
+  assert.equal(buildSearchString({ ...s, at: null }, { phone: false }).includes("at="), false);
+  // Offset 0 is a place too, and a different offset is a different history entry.
+  assert.equal(parseUrlState("?tab=paper&paper=p&reader=1&at=0").at, 0);
+  assert.notEqual(navKeyOf(s, { phone: false }), navKeyOf({ ...s, at: 90 }, { phone: false }));
+});
+
 test("the Learn tab keeps the open lesson in the URL, and only there", () => {
   const open = parseUrlState("?tab=learn&lesson=lee-2025");
   assert.equal(open.tab, "learn");

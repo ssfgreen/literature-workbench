@@ -148,7 +148,7 @@ export function loadPaperText(paper: Paper | undefined, paperId: string): PaperT
   return { paper, markdown, reader, sha256: sha256(reader.text), source_sha256: sha256(markdown) };
 }
 
-const isText = (x: PaperText | { error: string }): x is PaperText => !("error" in x);
+export const isText = (x: PaperText | { error: string }): x is PaperText => !("error" in x);
 
 /** The full prompt for one paper: instructions, JSON shape, then the reader text in <paper> tags. */
 export function buildPrompt(paperId: string, readerText: string): string {
@@ -183,7 +183,7 @@ async function selectIds(ids: string[], flags: Record<string, string | boolean>,
 }
 
 /** The database when one is configured, else null. */
-function maybeDb(): DbClient | null {
+export function maybeDb(): DbClient | null {
   return loadEnv().tursoDatabaseUrl ? openDb() : null;
 }
 
@@ -239,6 +239,14 @@ async function storedText(db: DbClient, paperId: string): Promise<{ sha256: stri
   if (!r.rows.length) return null;
   const [sha, src, fv] = r.rows[0];
   return { sha256: String(sha), source_sha256: String(src), format_version: Number(fv) };
+}
+
+/**
+ * The statement that brings a paper's paper_fulltext row in step with its Markdown, or null when the row
+ * is already right. Shared with `lit cards` (cards.ts), whose text cards point into the same reader text.
+ */
+export async function fulltextStatement(db: DbClient, t: PaperText, now: string): Promise<Statement | null> {
+  return textChanged(await storedText(db, t.paper.id), t) ? textStatement(t, now) : null;
 }
 
 const textChanged = (stored: Awaited<ReturnType<typeof storedText>>, t: PaperText) =>
