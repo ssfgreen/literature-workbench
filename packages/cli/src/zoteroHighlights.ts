@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { PATHS, loadEnv } from "./config.ts";
 import { readJsonl } from "./store.ts";
 import { hasWrongPdf, type Paper, type ScreeningDecision } from "@lit-workbench/core/schema";
-import { downloadZoteroPdf, fetchAllZoteroParallel, getZoteroHeaders, resolveZoteroUserId, zoteroApiBase } from "./zotero.ts";
+import { downloadZoteroPdf, fetchAllZoteroParallel, getZoteroHeaders, linkedEditions, resolveZoteroUserId, zoteroApiBase } from "./zotero.ts";
 import { findLocalZoteroPdf } from "./zoteroIngest.ts";
 import { LIT_ABSTRACT_TAG, abstractPageIndex } from "./zoteroReading.ts";
 import { openDb, type SqlValue } from "./db.ts";
@@ -274,6 +274,7 @@ export function positionOf(loc: Located): string {
 export function pdfKeys(papers: Paper[], screening: ScreeningDecision[]): Map<string, { key: string; wrong: boolean; paper?: Paper }> {
   const m = new Map<string, { key: string; wrong: boolean; paper?: Paper }>();
   for (const s of screening) if (s.zotero_pdf_key) m.set(s.id, { key: s.zotero_pdf_key, wrong: false });
+  for (const [id, p] of linkedEditions(papers)) if (p.zotero_pdf_key) m.set(id, { key: p.zotero_pdf_key, wrong: hasWrongPdf(p), paper: p });
   for (const p of papers) if (p.zotero_pdf_key) m.set(p.id, { key: p.zotero_pdf_key, wrong: hasWrongPdf(p), paper: p });
   return m;
 }

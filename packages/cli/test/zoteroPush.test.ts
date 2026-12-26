@@ -172,3 +172,16 @@ test("a project entry with its own id is matched to the paper by DOI, then by ti
   const got = entryPapers([{ id: "a" }, { id: "x", doi: "https://doi.org/10.1234/x1a" }, { id: "y", title: "Another title" }, { id: "z", title: "Review of Another title" }, { id: "n" }], papers);
   assert.deepEqual([...got], [["x", "a"], ["y", "b"]]);
 });
+
+test("a book held as two editions uses the Zotero item of the one that is linked", async () => {
+  const { linkedEditions } = await import("../src/zotero.ts");
+  const book = (id: string, title: string, author: string, key?: string) => paper(id, { title, authors: [author], zotero_item_key: key }) as never;
+  const got = linkedEditions([
+    book("first", "The Last Human Job: The Work of Connecting", "Allison J. Pugh"),
+    book("second", "The Last Human Job: Seeing Each Other", "Allison J. Pugh", "ITEMBOOK"),
+    book("review", "Review of The Last Human Job: The Work of Connecting", "Mary Blair-Loy"),
+    book("other", "The Last Human Job: A Reply", "Ann Other"),
+    book("plain", "The Last Human Job", "Allison J. Pugh"),
+  ]);
+  assert.deepEqual([...got].map(([id, p]) => [id, p.id]), [["first", "second"]]);
+});

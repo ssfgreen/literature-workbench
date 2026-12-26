@@ -28,7 +28,7 @@ import { normalizeDoi, normalizeTitle } from "@lit-workbench/core/normalize";
 import { PATHS } from "./config.ts";
 import { readJsonl } from "./store.ts";
 import type { Paper, ScreeningDecision } from "@lit-workbench/core/schema";
-import { getZoteroHeaders, resolveZoteroUserId, zoteroApiBase } from "./zotero.ts";
+import { getZoteroHeaders, linkedEditions, resolveZoteroUserId, zoteroApiBase } from "./zotero.ts";
 import { openDb } from "./db.ts";
 import { markdownToHtml } from "./markdownToHtml.ts";
 import { LIT_READING_NOTE_TAG } from "./zoteroReading.ts";
@@ -65,7 +65,7 @@ export interface ProjectEntry {
  * Project entry id -> catalogue paper id, for entries whose id is not a paper's (a project can name a
  * work before the catalogue has it, so its id may differ): the paper with the same DOI, else the same title.
  */
-export function entryPapers(entries: ProjectEntry[], papers: Array<Pick<Paper, "id" | "title" | "doi">>): Map<string, string> {
+export function entryPapers(entries: ProjectEntry[], papers: Array<{ id: string; title?: string | null; doi?: string | null }>): Map<string, string> {
   const ids = new Set(papers.map((p) => p.id));
   const byDoi = new Map<string, string>();
   const byTitle = new Map<string, string>();
@@ -176,6 +176,7 @@ export function noteText(html: string): string {
 export function itemKeys(papers: Paper[], screening: ScreeningDecision[]): Map<string, string> {
   const m = new Map<string, string>();
   for (const s of screening) if (s.zotero_item_key) m.set(s.id, s.zotero_item_key);
+  for (const [id, edition] of linkedEditions(papers)) m.set(id, edition.zotero_item_key!);
   for (const p of papers) if (p.zotero_item_key) m.set(p.id, p.zotero_item_key);
   return m;
 }
@@ -269,6 +270,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
   if (!tables.size) return result;
 
   const papers = readJsonl<Paper>(PATHS.papersJsonl);
+  const screening = readJsonl<ScreeningDecision>(PATHS.screeningLogJsonl);
   const want = new Map<string, string>();
   if (tables.has("reading_list")) {
     const notes = await db.execute("SELECT item_id, note FROM reading_list");
@@ -276,7 +278,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
   }
   // The notes on projects' pages, which are all the owner's (the page's planning text is in its seed).
   if (tables.has("project_entry_state")) {
-    const paperOf = entryPapers(projectEntries(), papers);
+    const paperOf = entryPapers(projectEntries(), [...screening, ...papers]);
     const byPaper = new Map<string, Array<{ project: string; note: string }>>();
     for (const r of (await db.execute("SELECT entry_id, project_id, notes FROM project_entry_state WHERE notes IS NOT NULL ORDER BY entry_id, project_id")).rows) {
       const id = paperOf.get(String(r[0])) ?? String(r[0]);
@@ -306,7 +308,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
       return [row.item_id, row];
     })
   );
-  const keys = itemKeys(papers, readJsonl<ScreeningDecision>(PATHS.screeningLogJsonl));
+  const keys = itemKeys(papers, screening);
   for (const [id, key] of lessonKeys) keys.set(id, key);
 
   // Notes on the list only: a note copied before whose paper has since left the list stays in Zotero.
