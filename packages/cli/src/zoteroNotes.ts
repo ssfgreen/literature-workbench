@@ -70,14 +70,14 @@ export function entryPapers(entries: ProjectEntry[], papers: Array<Pick<Paper, "
   const byDoi = new Map<string, string>();
   const byTitle = new Map<string, string>();
   for (const p of papers) {
-    const doi = normalizeDoi(p.doi)?.toLowerCase();
+    const doi = normalizeDoi(p.doi);
     if (doi) byDoi.set(doi, p.id);
     if (p.title) byTitle.set(normalizeTitle(p.title), p.id);
   }
   const out = new Map<string, string>();
   for (const e of entries) {
     if (ids.has(e.id)) continue;
-    const paper = byDoi.get(normalizeDoi(e.doi)?.toLowerCase() ?? "") ?? byTitle.get(normalizeTitle(e.title ?? ""));
+    const paper = byDoi.get(normalizeDoi(e.doi) ?? "") ?? byTitle.get(normalizeTitle(e.title ?? ""));
     if (paper) out.set(e.id, paper);
   }
   return out;

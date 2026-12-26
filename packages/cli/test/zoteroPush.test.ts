@@ -168,7 +168,7 @@ test("a paper's Reading list note and project notes make one note", () => {
 });
 
 test("a project entry with its own id is matched to the paper by DOI, then by title", () => {
-  const papers = [{ id: "a", title: "One title", doi: "10.1/A" }, { id: "b", title: "Another: title" }];
-  const got = entryPapers([{ id: "a" }, { id: "x", doi: "https://doi.org/10.1/a" }, { id: "y", title: "Another title" }, { id: "z", title: "Review of Another title" }, { id: "n" }], papers);
+  const papers = [{ id: "a", title: "One title", doi: "10.1234/x1A" }, { id: "b", title: "Another: title" }];
+  const got = entryPapers([{ id: "a" }, { id: "x", doi: "https://doi.org/10.1234/x1a" }, { id: "y", title: "Another title" }, { id: "z", title: "Review of Another title" }, { id: "n" }], papers);
   assert.deepEqual([...got], [["x", "a"], ["y", "b"]]);
 });
