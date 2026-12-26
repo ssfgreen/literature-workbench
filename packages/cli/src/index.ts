@@ -238,8 +238,8 @@ Commands:
   zotero push-highlights [--paper <id>] [--time-budget-min N] [--dry-run] [--result-file F]
                                           Copy the highlights made on abstracts in the viewer into Zotero, as
                                           highlight annotations placed on each paper's PDF (tag lit-abstract).
-                                          One your own Zotero highlight already covers (same colour, all of its
-                                          text and comment) is left out; your own annotations are never changed.
+                                          Where one overlaps your own Zotero highlight the most recent is kept
+                                          (an older one in Zotero is removed; table zotero_replaced keeps a copy).
                                           Needs a Zotero key with write access.
   zotero push-notes [--item <id>] [--force] [--dry-run] [--result-file F]
                                           Copy the owner's note on each Reading list paper into Zotero, as one

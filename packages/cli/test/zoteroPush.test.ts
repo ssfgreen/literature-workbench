@@ -1,5 +1,5 @@
-// What `lit zotero push-highlights` and `push-notes` leave out: highlights the owner's own Zotero
-// highlight already covers, and planning notes.
+// What `lit zotero push-highlights` does where the owner's own Zotero highlights overlap the viewer's (the
+// most recent is kept), and what `push-notes` leaves out (planning notes).
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -17,7 +17,7 @@ process.env.ZOTERO_USER_ID = "4242";
 const own = (key: string, text: string, color: string, comment = "") => ({
   key,
   version: 1,
-  data: { itemType: "annotation", annotationType: "highlight", annotationText: text, annotationComment: comment, annotationColor: color, annotationPageLabel: "1205", annotationPosition: '{"pageIndex":0,"rects":[]}', tags: [] as Array<{ tag: string }> },
+  data: { dateModified: "2026-02-01T00:00:00Z", itemType: "annotation", annotationType: "highlight", annotationText: text, annotationComment: comment, annotationColor: color, annotationPageLabel: "1205", annotationPosition: '{"pageIndex":0,"rects":[[0,0,100,10]]}', tags: [] as Array<{ tag: string }> },
 });
 let annotations = [own("OWNAAAA1", "We ran a study with 16 employees, and it went well", "#aaaaaa")];
 const writes: string[] = [];
@@ -31,6 +31,11 @@ const server = http.createServer((req, res) => {
   if (url.startsWith("/keys/")) return send({ userID: 4242, access: { user: { write: true } } });
   if (url.includes("/children")) return send(annotations);
   if (url.endsWith("/file")) return res.end("%PDF-" + " ".repeat(2000));
+  if (req.method === "DELETE") {
+    annotations = annotations.filter((a) => !url.endsWith(a.key));
+    res.writeHead(204, { "Last-Modified-Version": "6" });
+    return res.end();
+  }
   let body = "";
   req.on("data", (c) => (body += c));
   req.on("end", () => {
@@ -46,13 +51,14 @@ const locator = path.join(dir, "locator.mjs");
 fs.writeFileSync(
   locator,
   `import fs from "node:fs"; const r = JSON.parse(fs.readFileSync(process.argv[2]));
-   console.log(JSON.stringify(r.quotes.map((q) => ({ id: q.id, found: true, page_index: 0, page_label: "1", rects: [[0,0,1,1]], sort_index: "0" }))));`
+   console.log(JSON.stringify(r.quotes.map((q) => ({ id: q.id, found: true, page_index: 0, page_label: "1", rects: [q.quote.includes("elsewhere") ? [0,50,60,60] : [0,0,60,10]], sort_index: "0" }))));`
 );
 process.env.LIT_QUOTE_LOCATOR = `node ${locator}`;
 fs.mkdirSync(path.join(dir, ".lit"), { recursive: true });
 writePapers(dir, [paper("a2024", { zotero_pdf_key: "PDFAAAA1" })]);
+fs.writeFileSync(path.join(dir, "data/screening_log.jsonl"), JSON.stringify({ id: "scr-a", title: "Title of a2024", zotero_pdf_key: "PDFAAAA1" }) + "\n");
 
-const { CREATE_TABLE, coveredBy, runPushHighlights } = await import("../src/zoteroHighlights.ts");
+const { CREATE_TABLE, coveredBy, overlapOf, runPushHighlights } = await import("../src/zoteroHighlights.ts");
 const { ownNote } = await import("../src/zoteroNotes.ts");
 const { openDb } = await import("../src/db.ts");
 
@@ -72,7 +78,7 @@ test("a highlight is covered only by the owner's own, same colour, whole text an
 test("covered highlights are left out, the rest are copied once, and one no longer covered is copied", async () => {
   const db = openDb();
   await db.execute(CREATE_TABLE);
-  for (const [id, quote, colour] of [["covered-1", "study with 16 employees", "grey"], ["another-1", "it went well", "yellow"]]) {
+  for (const [id, quote, colour] of [["covered-1", "study with 16 employees", "grey"], ["another-1", "said elsewhere", "yellow"]]) {
     await db.execute(`INSERT INTO abstract_highlights (id, paper_id, start, "end", quote, colour, created_at, updated_at) VALUES (?, 'a2024', 0, 9, ?, ?, '2026-01-01', '2026-01-01')`, [id, quote, colour]);
   }
   const status = async () => (await db.execute("SELECT id, zotero_status, zotero_key FROM abstract_highlights ORDER BY id")).rows.map((r) => [...r].map(String));
@@ -89,6 +95,59 @@ test("covered highlights are left out, the rest are copied once, and one no long
   annotations = annotations.filter((a) => a.key !== "OWNAAAA1");
   assert.equal((await runPushHighlights()).created, 1);
   assert.equal((await status())[1][1], "synced");
+});
+
+test("where they overlap the most recent is kept, and an older one's comment moves to it", async () => {
+  const db = openDb();
+  const add = (id: string, quote: string, at: string) =>
+    db.execute(`INSERT INTO abstract_highlights (id, paper_id, start, "end", quote, colour, comment, created_at, updated_at) VALUES (?, 'a2024', 0, 9, ?, 'green', 'New thought', ?, ?)`, [id, quote, at, at]);
+  const reset = async () => {
+    await db.execute("DELETE FROM abstract_highlights");
+    annotations = [own("OWNBBBB1", "We ran a study with 16 employees", "#aaaaaa", "Old thought")];
+  };
+
+  await reset();
+  await add("older-1", "study with 16 employees", "2026-01-01T00:00:00Z");
+  const kept = await runPushHighlights();
+  assert.deepEqual([kept.created, kept.replaced, kept.skipped.covered], [0, 0, 1]);
+  assert.deepEqual(annotations.map((a) => a.key), ["OWNBBBB1"]);
+
+  await reset();
+  await add("newer-1", "study with 16 employees", "2026-03-01T00:00:00Z");
+  assert.equal((await runPushHighlights({ dryRun: true })).replaced, 0);
+  assert.equal(annotations.length, 1, "a dry run changes nothing");
+  const out = await runPushHighlights();
+  assert.deepEqual([out.created, out.replaced], [1, 1]);
+  assert.deepEqual(annotations.map((a) => [a.data.annotationText, a.data.annotationComment]), [["study with 16 employees", "New thought\n\nOld thought"]]);
+  const saved = (await db.execute("SELECT key, data FROM zotero_replaced")).rows;
+  assert.equal(saved[0][0], "OWNBBBB1");
+  assert.equal(JSON.parse(String(saved[0][1])).annotationComment, "Old thought");
+  assert.equal((await runPushHighlights()).checked, 0);
+});
+
+test("a work highlighted on its screening record and again as a paper gets the most recent, with both comments", async () => {
+  const db = openDb();
+  await db.execute("DELETE FROM abstract_highlights");
+  annotations = [];
+  const add = (id: string, paperId: string, quote: string, comment: string, at: string) =>
+    db.execute(`INSERT INTO abstract_highlights (id, paper_id, start, "end", quote, colour, comment, created_at, updated_at) VALUES (?, ?, 0, 9, ?, 'green', ?, ?, ?)`, [id, paperId, quote, comment, at, at]);
+  await add("scr-one", "scr-a", "study with 16 employees", "What does this mean?", "2026-03-01T00:00:00.000Z");
+  await add("scr-two", "scr-a", "said elsewhere", "Only here", "2026-03-01T00:00:00.000Z");
+  await runPushHighlights();
+  assert.equal(annotations.length, 2);
+  await add("paper-one", "a2024", "study with 16 employees", "Sample", "2026-03-02T00:00:00.000Z");
+  await runPushHighlights({ paper: "a2024" });
+  assert.deepEqual(annotations.map((a) => a.data.annotationComment).sort(), ["Only here", "Sample\n\nWhat does this mean?"]);
+  const before = writes.length;
+  await runPushHighlights();
+  assert.equal(writes.length, before, "a second run writes nothing");
+});
+
+test("highlights that only touch do not overlap", () => {
+  const at = (...rects: number[][]) => ({ pageIndex: 0, rects });
+  assert.equal(overlapOf(at([0, 0, 50, 10]), at([52, 0, 90, 10])), 0);
+  assert.equal(overlapOf(at([0, 0, 50, 10]), at([0, 9, 50, 19])), 0);
+  assert.equal(overlapOf(at([0, 0, 50, 10]), at([40, 0, 90, 10])), 10);
 });
 
 test("only what the owner wrote is taken from a Reading list note", () => {
