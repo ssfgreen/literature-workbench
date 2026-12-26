@@ -26,7 +26,7 @@ export interface AbstractHighlight {
 }
 
 export type ZoteroState = {
-  state: "pending" | "synced" | "no_pdf" | "wrong_pdf" | "pdf_unavailable" | "not_found" | "changed_in_zotero" | "failed";
+  state: "pending" | "synced" | "covered" | "no_pdf" | "wrong_pdf" | "pdf_unavailable" | "not_found" | "changed_in_zotero" | "failed";
   page?: number;
 };
 
@@ -36,6 +36,8 @@ export function zoteroText(z: ZoteroState | undefined): string | null {
   switch (z.state) {
     case "synced":
       return z.page ? `In Zotero, on page ${z.page} of the PDF` : "In Zotero";
+    case "covered":
+      return "Already in Zotero, under your own highlight there";
     case "pending":
       return "Goes to Zotero at the next Zotero sync";
     case "no_pdf":

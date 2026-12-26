@@ -123,6 +123,31 @@ export async function resolveZoteroUserId(): Promise<{ userId: string; username?
   );
 }
 
+/**
+ * The catalogue can hold one book twice, as two editions with their own subtitle, year and DOI, and only
+ * the edition saved in Zotero is linked to an item. Maps each paper that has no Zotero item to the linked
+ * one with the same title before the colon and the same first author.
+ */
+export function linkedEditions(papers: Paper[]): Map<string, Paper> {
+  const nameOf = (p: Paper): string | null => {
+    const [main, subtitle] = p.title.split(/:\s/, 2);
+    const surname = firstSurname(p.authors);
+    return subtitle && surname && normalizeTitle(main).length >= 10 ? `${normalizeTitle(main)}|${surname}` : null;
+  };
+  const linked = new Map<string, Paper | null>();
+  for (const p of papers) {
+    const name = p.zotero_item_key ? nameOf(p) : null;
+    // Two linked works of one name: no telling which is meant.
+    if (name) linked.set(name, linked.has(name) ? null : p);
+  }
+  const out = new Map<string, Paper>();
+  for (const p of papers) {
+    const edition = p.zotero_item_key ? null : linked.get(nameOf(p) ?? "");
+    if (edition) out.set(p.id, edition);
+  }
+  return out;
+}
+
 /** Zotero answered 412: the library changed since the version a request named in If-Unmodified-Since-Version. */
 export class ZoteroLibraryChangedError extends Error {}
 

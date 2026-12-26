@@ -13,16 +13,22 @@
 //     changes in the viewer once more; `--force` overwrites it with the viewer's note;
 //   - a note emptied in the viewer is deleted from Zotero. Taking a paper off the Reading list leaves
 //     its note in Zotero: it is still the owner's writing;
+//   - notes written on a project's page (table project_entry_state) go into the same Zotero note as the
+//     paper's Reading list note, each under its own heading when there is more than one;
+//   - only what the owner wrote is copied: a planning note put there with the list is not (see ownNote);
 //   - a paper with no Zotero item waits as `no_zotero_item` and is copied once it has one.
 // The notes written in the viewer's Learn view (table learn_notes, one row per lesson step) go the same
 // way: the steps of one lesson are put together, each under its heading, into one child note headed
 // LEARNING_NOTE_TITLE and tagged LIT_LEARNING_NOTE_TAG, under the Zotero item the viewer found for the
 // lesson's paper. Its row in zotero_note_sync is `learn:<lesson id>`. The model's feedback is not copied.
 // Zotero is not read back into reading_list. Writing needs a Zotero key with write access.
+import fs from "node:fs";
+import path from "node:path";
+import { normalizeDoi, normalizeTitle } from "@lit-workbench/core/normalize";
 import { PATHS } from "./config.ts";
 import { readJsonl } from "./store.ts";
 import type { Paper, ScreeningDecision } from "@lit-workbench/core/schema";
-import { getZoteroHeaders, resolveZoteroUserId, zoteroApiBase } from "./zotero.ts";
+import { getZoteroHeaders, linkedEditions, resolveZoteroUserId, zoteroApiBase } from "./zotero.ts";
 import { openDb } from "./db.ts";
 import { markdownToHtml } from "./markdownToHtml.ts";
 import { LIT_READING_NOTE_TAG } from "./zoteroReading.ts";
@@ -47,6 +53,52 @@ export function compileLearnNote(steps: Array<{ position: number; heading: strin
     .filter((s) => (s.note ?? "").trim())
     .map((s) => `## ${(s.heading ?? "").trim() || `Step ${s.position}`}\n\n${(s.note ?? "").trim()}`)
     .join("\n\n");
+}
+
+export interface ProjectEntry {
+  id: string;
+  title?: string;
+  doi?: string;
+}
+
+/**
+ * Project entry id -> catalogue paper id, for entries whose id is not a paper's (a project can name a
+ * work before the catalogue has it, so its id may differ): the paper with the same DOI, else the same title.
+ */
+export function entryPapers(entries: ProjectEntry[], papers: Array<{ id: string; title?: string | null; doi?: string | null }>): Map<string, string> {
+  const ids = new Set(papers.map((p) => p.id));
+  const byDoi = new Map<string, string>();
+  const byTitle = new Map<string, string>();
+  for (const p of papers) {
+    const doi = normalizeDoi(p.doi);
+    if (doi) byDoi.set(doi, p.id);
+    if (p.title) byTitle.set(normalizeTitle(p.title), p.id);
+  }
+  const out = new Map<string, string>();
+  for (const e of entries) {
+    if (ids.has(e.id)) continue;
+    const paper = byDoi.get(normalizeDoi(e.doi) ?? "") ?? byTitle.get(normalizeTitle(e.title ?? ""));
+    if (paper) out.set(e.id, paper);
+  }
+  return out;
+}
+
+/** Every project's entries, from the corpus's projects/*.json. */
+function projectEntries(): ProjectEntry[] {
+  const dir = path.join(PATHS.repoRoot, "projects");
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .flatMap((f) => (JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as { entries?: ProjectEntry[] }).entries ?? []);
+}
+
+/** A paper's Reading list note and its notes on project pages as one note (headings only when there are several). */
+export function compileReadingNote(listNote: string, projects: Array<{ project: string; note: string }>): string {
+  const parts = [{ heading: "Reading list", note: listNote }, ...projects.map((p) => ({ heading: p.project.toUpperCase(), note: p.note }))]
+    .map((p) => ({ ...p, note: p.note.trim() }))
+    .filter((p) => p.note);
+  return parts.length === 1 ? parts[0].note : parts.map((p) => `## ${p.heading}\n\n${p.note}`).join("\n\n");
 }
 
 export type NoteStatus = "synced" | "no_zotero_item" | "changed_in_zotero" | "failed";
@@ -81,8 +133,21 @@ export function noteHtml(markdown: string, title: string = READING_NOTE_TITLE): 
   return `<div data-schema-version="9"><h1>${title}</h1>\n${markdownToHtml(markdown.trim())}</div>`;
 }
 
-/** The text to have in Zotero for a note as the viewer stores it ("" for none). */
-export const wantedNote = (note: string | null | undefined): string => (note ?? "").trim();
+// How the notes written for the owner when a reading list is planned begin: "[Thesis T4.1 · Read in full] ...",
+// "Step 3, reliance anchor (36). ...", "Already in library (SSRN); ...". Each is a single paragraph.
+// The notes editor writes "[" as "\[" once a note is edited. Other text in brackets ("[p. 12] ...") is the owner's.
+const PLANNING_NOTE = /^(\\?\[(?:[^\]\n]*·[^\]\n]*|T\d[^\]\n]*#\d+|NEEDS ZOTERO PDF|SCREENING CANDIDATE)\\?\]|Step \d+,|Already in library\b)/;
+
+/**
+ * The part of a Reading list note that the owner wrote: all of it, or, under a planning note, what
+ * follows its paragraph. "" when there is only the planning note.
+ */
+export function ownNote(note: string | null | undefined): string {
+  const text = (note ?? "").trim();
+  if (!PLANNING_NOTE.test(text)) return text;
+  const [, ...rest] = text.split(/\n/);
+  return rest.join("\n").trim();
+}
 
 /** True when what Zotero should hold differs from what was copied last (or the item moved). */
 export function needsPush(want: string, parentKey: string | null, prior: NoteSyncRow | undefined, force = false): boolean {
@@ -112,6 +177,7 @@ export function noteText(html: string): string {
 export function itemKeys(papers: Paper[], screening: ScreeningDecision[]): Map<string, string> {
   const m = new Map<string, string>();
   for (const s of screening) if (s.zotero_item_key) m.set(s.id, s.zotero_item_key);
+  for (const [id, edition] of linkedEditions(papers)) m.set(id, edition.zotero_item_key!);
   for (const p of papers) if (p.zotero_item_key) m.set(p.id, p.zotero_item_key);
   return m;
 }
@@ -200,14 +266,26 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
     }
   }
   const tables = new Set(
-    (await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('reading_list', 'learn_notes')")).rows.map((r) => String(r[0]))
+    (await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('reading_list', 'learn_notes', 'project_entry_state')")).rows.map((r) => String(r[0]))
   );
   if (!tables.size) return result;
 
+  const papers = readJsonl<Paper>(PATHS.papersJsonl);
+  const screening = readJsonl<ScreeningDecision>(PATHS.screeningLogJsonl);
   const want = new Map<string, string>();
   if (tables.has("reading_list")) {
     const notes = await db.execute("SELECT item_id, note FROM reading_list");
-    for (const r of notes.rows) want.set(String(r[0]), wantedNote(r[1] as string | null));
+    for (const r of notes.rows) want.set(String(r[0]), ownNote(r[1] as string | null));
+  }
+  // The notes on projects' pages, which are all the owner's (the page's planning text is in its seed).
+  if (tables.has("project_entry_state")) {
+    const paperOf = entryPapers(projectEntries(), [...screening, ...papers]);
+    const byPaper = new Map<string, Array<{ project: string; note: string }>>();
+    for (const r of (await db.execute("SELECT entry_id, project_id, notes FROM project_entry_state WHERE notes IS NOT NULL ORDER BY entry_id, project_id")).rows) {
+      const id = paperOf.get(String(r[0])) ?? String(r[0]);
+      byPaper.set(id, [...(byPaper.get(id) ?? []), { project: String(r[1]), note: String(r[2]) }]);
+    }
+    for (const [id, notes] of byPaper) want.set(id, compileReadingNote(want.get(id) ?? "", notes));
   }
   // The Learn view's notes: one note per lesson, under the Zotero item the viewer found for its paper.
   const lessonKeys = new Map<string, string>();
@@ -231,7 +309,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
       return [row.item_id, row];
     })
   );
-  const keys = itemKeys(readJsonl<Paper>(PATHS.papersJsonl), readJsonl<ScreeningDecision>(PATHS.screeningLogJsonl));
+  const keys = itemKeys(papers, screening);
   for (const [id, key] of lessonKeys) keys.set(id, key);
 
   // Notes on the list only: a note copied before whose paper has since left the list stays in Zotero.
