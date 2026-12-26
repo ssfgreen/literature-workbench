@@ -8,9 +8,13 @@
 // that changed since:
 //   - a new note is created (or, when an earlier run's answer was lost, the tagged note found again);
 //   - a changed note is updated, guarded by the Zotero version last seen. When Zotero's version moved
-//     but its text is still what was copied, the update goes ahead. A note whose text was edited in
-//     Zotero is left alone and reported as `changed_in_zotero`, and not tried again until the note
-//     changes in the viewer once more; `--force` overwrites it with the viewer's note;
+//     but its text is still what was copied, the update goes ahead. `--force` overwrites whatever is there;
+//   - a note edited in Zotero is brought back first (pullEdits, and zoteroPull.ts for the rule: the most
+//     recent edit wins, for each part of the note by itself), and what is written over is kept. One that
+//     cannot be brought back (its part headings were changed, it was emptied, it is too long, or it is a
+//     Learn note) is left alone and reported as `changed_in_zotero`, and not tried again until the note
+//     changes in the viewer once more;
+//   - a note deleted in Zotero stays in the viewer, and is copied again when it next changes there;
 //   - a note emptied in the viewer is deleted from Zotero. Taking a paper off the Reading list leaves
 //     its note in Zotero: it is still the owner's writing;
 //   - notes written on a project's page (table project_entry_state) go into the same Zotero note as the
@@ -21,7 +25,7 @@
 // way: the steps of one lesson are put together, each under its heading, into one child note headed
 // LEARNING_NOTE_TITLE and tagged LIT_LEARNING_NOTE_TAG, under the Zotero item the viewer found for the
 // lesson's paper. Its row in zotero_note_sync is `learn:<lesson id>`. The model's feedback is not copied.
-// Zotero is not read back into reading_list. Writing needs a Zotero key with write access.
+// Writing needs a Zotero key with write access.
 import fs from "node:fs";
 import path from "node:path";
 import { normalizeDoi, normalizeTitle } from "@lit-workbench/core/normalize";
@@ -32,6 +36,8 @@ import { getZoteroHeaders, linkedEditions, resolveZoteroUserId, zoteroApiBase } 
 import { openDb } from "./db.ts";
 import { markdownToHtml } from "./markdownToHtml.ts";
 import { LIT_READING_NOTE_TAG } from "./zoteroReading.ts";
+import { ensureReadingListColumns } from "./readingList.ts";
+import { keepOverwritten, liveItems, mergeField, noteBody, splitParts, zoteroIsLater } from "./zoteroPull.ts";
 
 /** Tag on every note this command makes, so they can be told apart in Zotero (and when read back). */
 export const LIT_NOTE_TAG = LIT_READING_NOTE_TAG;
@@ -95,11 +101,28 @@ function projectEntries(): ProjectEntry[] {
 
 /** A paper's Reading list note and its notes on project pages as one note (headings only when there are several). */
 export function compileReadingNote(listNote: string, projects: Array<{ project: string; note: string }>): string {
-  const parts = [{ heading: "Reading list", note: listNote }, ...projects.map((p) => ({ heading: p.project.toUpperCase(), note: p.note }))]
-    .map((p) => ({ ...p, note: p.note.trim() }))
-    .filter((p) => p.note);
+  return joinParts([{ heading: "Reading list", note: listNote }, ...projects.map((p) => ({ heading: p.project.toUpperCase(), note: p.note }))]);
+}
+
+function joinParts(all: Array<{ heading: string; note: string }>): string {
+  const parts = all.map((p) => ({ ...p, note: p.note.trim() })).filter((p) => p.note);
   return parts.length === 1 ? parts[0].note : parts.map((p) => `## ${p.heading}\n\n${p.note}`).join("\n\n");
 }
+
+/** One place in the viewer that a reading note is put together from, and how to write it back there. */
+interface NotePart {
+  heading: string;
+  /** What the owner wrote there. */
+  note: string;
+  updated_at: string | null;
+  /** Write it back, only while it is as it was read. False: it changed meanwhile. */
+  write: (note: string, at: string) => Promise<boolean>;
+  max: number;
+}
+
+/** The longest notes the viewer's API keeps, on the Reading list and on a project page. */
+const MAX_LIST_NOTE = 2000;
+const MAX_PROJECT_NOTE = 20000;
 
 export type NoteStatus = "synced" | "no_zotero_item" | "changed_in_zotero" | "failed";
 
@@ -189,6 +212,8 @@ export interface PushNotesResult {
   deleted: number;
   /** Notes an earlier run made whose answer was lost, found again by their tag and updated. */
   taken_over: number;
+  /** Notes changed here because the owner edited them in Zotero. */
+  pulled: number;
   skipped: Partial<Record<NoteStatus | "no_write_access", number>>;
   stopped?: string;
   details: Array<{ item_id: string; outcome: string }>;
@@ -250,11 +275,12 @@ async function zoteroGet(url: string): Promise<{ status: number; json: any; vers
 }
 
 export async function runPushNotes(opts: { dryRun?: boolean; item?: string; force?: boolean } = {}): Promise<PushNotesResult> {
-  const result: PushNotesResult = { checked: 0, created: 0, updated: 0, deleted: 0, taken_over: 0, skipped: {}, details: [] };
+  const result: PushNotesResult = { checked: 0, created: 0, updated: 0, deleted: 0, taken_over: 0, pulled: 0, skipped: {}, details: [] };
   const skip = (id: string, outcome: NoteStatus | "no_write_access", detail?: string) => {
     result.skipped[outcome] = (result.skipped[outcome] ?? 0) + 1;
     result.details.push({ item_id: id, outcome: detail ? `${outcome}: ${detail}` : outcome });
   };
+  const stamp = new Date().toISOString();
   const db = openDb();
   await db.execute(CREATE_SYNC_TABLE);
   const cols = new Set((await db.execute("PRAGMA table_info(zotero_note_sync)")).rows.map((r) => String(r[1])));
@@ -273,20 +299,56 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
   const papers = readJsonl<Paper>(PATHS.papersJsonl);
   const screening = readJsonl<ScreeningDecision>(PATHS.screeningLogJsonl);
   const want = new Map<string, string>();
+  const partsOf = new Map<string, NotePart[]>();
   if (tables.has("reading_list")) {
-    const notes = await db.execute("SELECT item_id, note FROM reading_list");
-    for (const r of notes.rows) want.set(String(r[0]), ownNote(r[1] as string | null));
+    await ensureReadingListColumns(db);
+    const notes = await db.execute("SELECT item_id, note, note_updated_at FROM reading_list");
+    for (const r of notes.rows) {
+      const id = String(r[0]);
+      const whole = r[1] as string | null;
+      const own = ownNote(whole);
+      // A planning note above the owner's stays as it is.
+      const above = own ? (whole ?? "").trimEnd().slice(0, -own.length) : `${(whole ?? "").trimEnd()}\n\n`;
+      partsOf.set(id, [
+        {
+          heading: "Reading list",
+          note: own,
+          updated_at: r[2] as string | null,
+          max: MAX_LIST_NOTE - above.length,
+          write: async (note, at) =>
+            (await db.execute("UPDATE reading_list SET note = ?, note_updated_at = ? WHERE item_id = ? AND note IS ?", [(above + note).trim() || null, at, id, whole])).affected > 0,
+        },
+      ]);
+    }
   }
   // The notes on projects' pages, which are all the owner's (the page's planning text is in its seed).
   if (tables.has("project_entry_state")) {
     const paperOf = entryPapers(projectEntries(), [...screening, ...papers]);
-    const byPaper = new Map<string, Array<{ project: string; note: string }>>();
-    for (const r of (await db.execute("SELECT entry_id, project_id, notes FROM project_entry_state WHERE notes IS NOT NULL ORDER BY entry_id, project_id")).rows) {
+    for (const r of (await db.execute("SELECT entry_id, project_id, notes, notes_rev, updated_at FROM project_entry_state WHERE notes IS NOT NULL ORDER BY entry_id, project_id")).rows) {
       const id = paperOf.get(String(r[0])) ?? String(r[0]);
-      byPaper.set(id, [...(byPaper.get(id) ?? []), { project: String(r[1]), note: String(r[2]) }]);
+      partsOf.set(id, [
+        ...(partsOf.get(id) ?? []),
+        {
+          heading: String(r[1]).toUpperCase(),
+          note: String(r[2]).trim(),
+          updated_at: r[4] as string | null,
+          max: MAX_PROJECT_NOTE,
+          // As the viewer writes it: a page open on it sees the new revision, and asks before writing over it.
+          write: async (note, at) =>
+            (
+              await db.execute("UPDATE project_entry_state SET notes = ?, notes_rev = notes_rev + 1, updated_at = ? WHERE project_id = ? AND entry_id = ? AND notes_rev = ?", [
+                note || null,
+                at,
+                r[1],
+                r[0],
+                r[3],
+              ])
+            ).affected > 0,
+        },
+      ]);
     }
-    for (const [id, notes] of byPaper) want.set(id, compileReadingNote(want.get(id) ?? "", notes));
   }
+  for (const [id, parts] of partsOf) want.set(id, joinParts(parts));
   // The Learn view's notes: one note per lesson, under the Zotero item the viewer found for its paper.
   const lessonKeys = new Map<string, string>();
   if (tables.has("learn_notes")) {
@@ -312,6 +374,10 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
   const keys = itemKeys(papers, screening);
   for (const [id, key] of lessonKeys) keys.set(id, key);
 
+  if (!prior.size && !want.size) return result;
+  const who = await resolveZoteroUserId();
+  if (!opts.force) await pullEdits();
+
   // Notes on the list only: a note copied before whose paper has since left the list stays in Zotero.
   const todo = [...want]
     .filter(([id]) => !opts.item || id === opts.item)
@@ -321,7 +387,6 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
   result.checked = todo.length;
   if (!todo.length) return result;
 
-  const who = await resolveZoteroUserId();
   const access = who.access as { user?: { write?: boolean } } | undefined;
   if (access?.user && access.user.write === false) {
     result.stopped = "The Zotero API key cannot write to the library. Give it write access at https://www.zotero.org/settings/keys.";
@@ -329,7 +394,6 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
     return result;
   }
   const base = `${zoteroApiBase()}/users/${who.userId}`;
-  const stamp = new Date().toISOString();
 
   const save = async (id: string, fields: Partial<NoteSyncRow>) => {
     if (opts.dryRun) return;
@@ -417,6 +481,82 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
     throw err;
   }
   return result;
+
+  /** Bring in what the owner changed in Zotero on the notes copied there (most recent edit wins, part by part). */
+  async function pullEdits(): Promise<void> {
+    const copied = [...prior.values()].filter((r) => r.zotero_key && partsOf.has(r.item_id) && (!opts.item || r.item_id === opts.item));
+    const live = await liveItems(who.userId, copied.map((r) => r.zotero_key!), "copied notes");
+    for (const row of copied) {
+      const item = live.get(row.zotero_key!);
+      if (!item || item.data.deleted || item.version === row.zotero_version) continue;
+      const id = row.item_id;
+      const title = titleFor(id);
+      const there = noteBody(String(item.data.note ?? ""), title);
+      const base = noteBody(noteHtml(row.pushed_note ?? "", title), title);
+      // Zotero changed the note's HTML or its other fields, not what it says; or the owner emptied it, which is a deletion.
+      if (there === base || !there) continue;
+
+      // Which parts the note had when it was last the same on both sides: several, each under its heading, or one.
+      const parts = partsOf.get(id)!;
+      const same = (md: string) => (md ? noteBody(noteHtml(md, title), title) : "");
+      const lines = new Set(base.split("\n").map((l) => l.trim()));
+      const headings = parts.map((p) => p.heading).filter((h) => lines.has(`## ${h}`));
+      const were = headings.length > 1 ? splitParts(base, headings) : null;
+      const are = were && splitParts(there, headings);
+      let only: NotePart | undefined;
+      if (!were) {
+        const written = parts.filter((p) => p.note);
+        only = parts.find((p) => same(p.note) === base) ?? (written.length === 1 ? written[0] : parts.length === 1 ? parts[0] : undefined);
+      }
+      if (were ? !are : !only) {
+        result.details.push({ item_id: id, outcome: "edited in Zotero, but its parts could not be told apart there: not brought in" });
+        continue;
+      }
+      const at = (list: string[] | null, whole: string, p: NotePart) => (list ? (list[headings.indexOf(p.heading)] ?? "") : p === only ? whole : "");
+      const merged = parts.map((p) => {
+        const inZotero = at(are, there, p);
+        return { p, inZotero, ...mergeField(same(p.note), inZotero, at(were, base, p), zoteroIsLater(item.data.dateModified, p.updated_at)) };
+      });
+      if (merged.some((m) => m.from === "zotero" && m.value.length > m.p.max)) {
+        result.details.push({ item_id: id, outcome: "edited in Zotero, but longer than the viewer keeps: not brought in" });
+        continue;
+      }
+      let pulled = false;
+      let raced = false;
+      for (const { p, inZotero, from, conflict, value } of merged) {
+        if (from === "viewer" && conflict && !opts.dryRun) await keepOverwritten(db, "note", id, "zotero", { part: p.heading, note: inZotero, date_modified: item.data.dateModified });
+        if (from !== "zotero") continue;
+        if (!opts.dryRun) {
+          await keepOverwritten(db, "note", id, "viewer", { part: p.heading, note: p.note, updated_at: p.updated_at });
+          const time = Math.max(Date.parse(item.data.dateModified ?? "") || 0, (Date.parse(p.updated_at ?? "") || 0) + 1);
+          if (!(await p.write(value, new Date(time).toISOString()))) {
+            raced = true;
+            continue;
+          }
+        }
+        p.note = value;
+        pulled = true;
+      }
+      const now = joinParts(parts);
+      want.set(id, now);
+      // A part edited in the viewer just now: the next run compares again, from the same starting point.
+      if (raced) continue;
+      // In step, or else what Zotero holds, so that the note is copied there below.
+      const next = { zotero_version: item.version, pushed_note: same(now) === there ? now : there, zotero_status: "synced", refused_note: null };
+      if (!opts.dryRun)
+        await db.execute("UPDATE zotero_note_sync SET zotero_version = ?, pushed_note = ?, zotero_status = ?, refused_note = ? WHERE item_id = ?", [
+          next.zotero_version,
+          next.pushed_note,
+          next.zotero_status,
+          next.refused_note,
+          id,
+        ]);
+      prior.set(id, { ...row, ...next });
+      if (!pulled) continue;
+      result.pulled++;
+      result.details.push({ item_id: id, outcome: opts.dryRun ? "would be updated from Zotero" : "updated from Zotero" });
+    }
+  }
 
   async function pushOne(id: string, text: string): Promise<void> {
     const was = prior.get(id);

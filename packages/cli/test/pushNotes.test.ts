@@ -46,6 +46,10 @@ const zotero = http.createServer((req, res) => {
       items.set(k, { version: libraryVersion, data: item });
       return send(200, { successful: { "0": { key: k, version: libraryVersion } }, success: { "0": k }, failed: {} }, { "Last-Modified-Version": String(libraryVersion) });
     }
+    if (req.method === "GET" && !key) {
+      const want = (url.searchParams.get("itemKey") ?? "").split(",");
+      return send(200, want.filter((k) => items.has(k)).map((k) => ({ key: k, version: items.get(k)!.version, data: items.get(k)!.data })), { "Total-Results": String(want.length) });
+    }
     const it = key ? items.get(key) : undefined;
     if (!it) return send(404);
     const want = Number(req.headers["if-unmodified-since-version"]);
@@ -131,26 +135,105 @@ test("a Zotero version bump that left the words alone does not block an update",
   assert.match(items.get(r.zotero_key)!.data.note, /Updated after Zotero touched it\./);
 });
 
-test("a note whose words were edited in Zotero is left alone, not retried, and --force overwrites it", async () => {
-  const r = sync("inzotero2024")!;
-  const it = items.get(r.zotero_key)!;
-  it.version = 999;
-  it.data.note = "<h1>Reading note</h1><p>Fixed a typo in Zotero.</p>";
+/** An edit the owner makes to a note in Zotero. */
+const editInZotero = (id: string, change: (html: string) => string, at: string) => {
+  const it = items.get(sync(id)!.zotero_key)!;
+  it.version = ++libraryVersion;
+  it.data.note = change(it.data.note);
+  it.data.dateModified = at;
+};
+const listNote = (id: string) => (turso.db.prepare("SELECT note FROM reading_list WHERE item_id = ?").get(id) as { note: string }).note;
+const inZotero = (id: string) => items.get(sync(id)!.zotero_key)!.data.note as string;
+
+test("a note edited in Zotero comes into the viewer, under the planning note where there is one", async () => {
+  setNote("inzotero2024", "[B1 · Skim] Overview.\n\nMy **own** <u>thought</u>.");
+  await runPushNotes();
+  editInZotero("inzotero2024", (h) => h.replace("thought", "second thought").replace("</div>", "<ul><li><p>One</p><ul><li>Two</li></ul></li></ul></div>"), "2027-01-02T10:00:00Z");
+  calls.length = 0;
+  assert.equal((await runPushNotes({ dryRun: true })).pulled, 1);
+  const res = await runPushNotes();
+  assert.deepEqual([res.pulled, res.updated], [1, 0]);
+  assert.equal(listNote("inzotero2024"), "[B1 · Skim] Overview.\n\nMy **own** <u>second thought</u>.\n\n- One\n  - Two");
+  assert.deepEqual(writes(), [], "nothing is written back to Zotero");
+  assert.equal((await runPushNotes()).pulled, 0);
+  const saved = turso.db.prepare("SELECT data FROM zotero_overwritten WHERE item_id = 'inzotero2024'").get() as { data: string };
+  assert.equal(JSON.parse(saved.data).note, "My **own** <u>thought</u>.");
+});
+
+test("a note with several parts is settled part by part, and the later edit of one part wins", async () => {
+  turso.db.exec("CREATE TABLE project_entry_state (project_id TEXT, entry_id TEXT, status TEXT, priority TEXT, notes TEXT, notes_rev INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)");
+  turso.db.exec("INSERT INTO project_entry_state (project_id, entry_id, notes, notes_rev, updated_at) VALUES ('dis2027', 'inzotero2024', '# Motivation\n\n- Project one', 3, '2027-01-03T10:00:00.000Z')");
+  const project = () => turso.db.prepare("SELECT notes, notes_rev, updated_at FROM project_entry_state").get() as { notes: string; notes_rev: number; updated_at: string };
+  const setProject = (note: string, at: string) => turso.db.prepare("UPDATE project_entry_state SET notes = ?, notes_rev = notes_rev + 1, updated_at = ?").run(note, at);
+  setNote("inzotero2024", "List one");
+  await runPushNotes();
+  assert.match(inZotero("inzotero2024"), /<h2>DIS2027<\/h2>/);
+
+  // One part changed on each side: both stand.
+  editInZotero("inzotero2024", (h) => h.replace("Project one", "Project two"), "2027-01-04T10:00:00Z");
+  setNote("inzotero2024", "List two");
+  await runPushNotes();
+  assert.deepEqual([listNote("inzotero2024"), project().notes, project().notes_rev], ["List two", "# Motivation\n\n- Project two", 4]);
+  assert.match(inZotero("inzotero2024"), /List two[\s\S]*Project two/);
+
+  // The same part changed on both: the later one.
+  editInZotero("inzotero2024", (h) => h.replace("Project two", "Zotero early"), "2027-01-05T10:00:00Z");
+  setProject("Viewer late", "2027-01-05T11:00:00.000Z");
+  await runPushNotes();
+  assert.equal(project().notes, "Viewer late");
+  assert.match(inZotero("inzotero2024"), /Viewer late/);
+  editInZotero("inzotero2024", (h) => h.replace("Viewer late", "Zotero late"), "2027-01-06T11:00:00Z");
+  setProject("Viewer early", "2027-01-06T10:00:00.000Z");
+  await runPushNotes();
+  assert.equal(project().notes, "Zotero late");
+  const lost = (turso.db.prepare("SELECT data FROM zotero_overwritten").all() as Array<{ data: string }>).map((r) => JSON.parse(r.data).note);
+  assert.ok(lost.includes("- Zotero early") || lost.some((n) => String(n).includes("Zotero early")));
+  assert.ok(lost.includes("Viewer early"));
+
+  // A part added here while the other was edited in Zotero.
+  setNote("inzotero2024", null);
+  await runPushNotes();
+  editInZotero("inzotero2024", (h) => h.replace("Zotero late", "Zotero again"), "2027-01-07T11:00:00Z");
+  setNote("inzotero2024", "List is back");
+  await runPushNotes();
+  assert.deepEqual([listNote("inzotero2024"), project().notes], ["List is back", "Zotero again"]);
+  assert.match(inZotero("inzotero2024"), /List is back[\s\S]*Zotero again/);
+
+  // A part heading renamed in Zotero: which part is which cannot be told, so nothing is written over.
+  editInZotero("inzotero2024", (h) => h.replace("<h2>DIS2027</h2>", "<h2>My project</h2>"), "2027-01-08T11:00:00Z");
+  const res = await runPushNotes();
+  assert.equal(res.pulled, 0);
+  assert.match(res.details[0].outcome, /could not be told apart/);
+  assert.deepEqual([listNote("inzotero2024"), project().notes], ["List is back", "Zotero again"]);
+  turso.db.exec("DROP TABLE project_entry_state");
+  await runPushNotes({ force: true });
+});
+
+test("a note that cannot be brought back is left alone, not retried, and --force overwrites it", async () => {
+  editInZotero("inzotero2024", () => `<h1>Reading note</h1><p>${"Too long. ".repeat(300)}</p>`, "2027-01-09T10:00:00Z");
   setNote("inzotero2024", "Changed in the viewer.");
   const res = await runPushNotes();
   assert.equal(res.skipped.changed_in_zotero, 1);
-  assert.match(it.data.note, /Fixed a typo in Zotero/);
+  assert.match(inZotero("inzotero2024"), /Too long/);
   assert.equal(sync("inzotero2024")!.zotero_status, "changed_in_zotero");
 
   calls.length = 0;
-  const again = await runPushNotes();
-  assert.equal(again.checked, 0, "not tried again until the note changes");
+  assert.equal((await runPushNotes()).checked, 0, "not tried again until the note changes");
   assert.deepEqual(writes(), []);
 
   const forced = await runPushNotes({ force: true });
   assert.equal(forced.updated, 1);
-  assert.match(it.data.note, /Changed in the viewer\./);
-  assert.equal(sync("inzotero2024")!.zotero_status, "synced");
+  assert.match(inZotero("inzotero2024"), /Changed in the viewer/);
+});
+
+test("a note deleted or emptied in Zotero stays in the viewer", async () => {
+  editInZotero("inzotero2024", () => "", "2027-01-10T10:00:00Z");
+  assert.equal((await runPushNotes()).pulled, 0);
+  items.get(sync("inzotero2024")!.zotero_key)!.data.deleted = 1;
+  assert.equal((await runPushNotes()).pulled, 0);
+  assert.equal(listNote("inzotero2024"), "Changed in the viewer.");
+  delete items.get(sync("inzotero2024")!.zotero_key)!.data.deleted;
+  await runPushNotes({ force: true, item: "inzotero2024" });
 });
 
 test("a paper that gets a Zotero item later has its note copied then", async () => {

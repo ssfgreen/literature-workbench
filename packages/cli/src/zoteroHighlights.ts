@@ -21,8 +21,10 @@
 // What Zotero answers is written back with compare and set on updated_at, so an edit made in the
 // viewer while this runs stays pending for the next run.
 //
-// Zotero is not read back into abstract_highlights: an annotation changed in Zotero is reported as
-// `changed_in_zotero` (HTTP 412) and left alone. Writing needs a Zotero key with write access; with a
+// First of all, what the owner changed in Zotero on these annotations is brought in (pullEdits, and
+// zoteroPull.ts for the rule: the most recent edit wins): a new colour or comment goes into the row, and a
+// highlight deleted in Zotero is deleted here, with a copy kept. One changed in Zotero in the moment between
+// that and the write is reported as `changed_in_zotero` (HTTP 412) and settled by the next run. Writing needs a Zotero key with write access; with a
 // read-only key the run stops at the first write and reports `no_write_access`.
 import fs from "node:fs";
 import os from "node:os";
@@ -36,6 +38,7 @@ import { downloadZoteroPdf, fetchAllZoteroParallel, getZoteroHeaders, linkedEdit
 import { findLocalZoteroPdf } from "./zoteroIngest.ts";
 import { LIT_ABSTRACT_TAG, abstractPageIndex } from "./zoteroReading.ts";
 import { openDb, type SqlValue } from "./db.ts";
+import { cleanComment, keepOverwritten, liveItems, mergeHighlight, parsePushed, shareText, zoteroIsLater } from "./zoteroPull.ts";
 import { ZOTERO_HEX, colourClassOf, type ColourClass } from "@lit-workbench/core/highlights";
 
 /** Tag on every annotation this command makes, so they can be told apart in Zotero. */
@@ -66,6 +69,8 @@ export interface HighlightRow {
   zotero_attempted_at: string | null;
   /** The comment of this highlight that was moved to a newer one, so that it is moved once only. */
   comment_moved: string | null;
+  /** The colour and comment that this row and Zotero last had in common (JSON). */
+  zotero_pushed: string | null;
 }
 
 export interface Located {
@@ -101,6 +106,7 @@ export const SYNC_COLUMNS: Array<[string, string]> = [
   ["zotero_pdf_key", "TEXT"],
   ["zotero_attempted_at", "TEXT"],
   ["comment_moved", "TEXT"],
+  ["zotero_pushed", "TEXT"],
 ];
 
 /** True when the row has something to push: a tombstone, or a change since the last push. */
@@ -293,6 +299,8 @@ export interface PushResult {
   deleted: number;
   /** The owner's older Zotero highlights that newer ones took the place of. */
   replaced: number;
+  /** Highlights changed here because the owner edited or deleted them in Zotero. */
+  pulled: number;
   /** Highlights left as they are, by reason. */
   skipped: Partial<Record<ZoteroStatus | "no_write_access", number>>;
   /** Set when the Zotero key cannot write: nothing more was tried. */
@@ -376,11 +384,14 @@ export function occurrenceOf(abstract: string | undefined | null, quote: string,
   return n;
 }
 
+/** The longest comment the viewer's API accepts. */
+const MAX_COMMENT = 4000;
+
 /** Hours a highlight whose PDF could not be had waits before it is tried again. */
 export const RETRY_UNAVAILABLE_HOURS = 24;
 
 export async function runPushHighlights(opts: PushOptions = {}): Promise<PushResult> {
-  const result: PushResult = { checked: 0, created: 0, updated: 0, deleted: 0, replaced: 0, skipped: {}, details: [] };
+  const result: PushResult = { checked: 0, created: 0, updated: 0, deleted: 0, replaced: 0, pulled: 0, skipped: {}, details: [] };
   const started = Date.now();
   const skip = (r: HighlightRow, outcome: ZoteroStatus | "no_write_access", detail?: string) => {
     result.skipped[outcome] = (result.skipped[outcome] ?? 0) + 1;
@@ -408,10 +419,10 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
 
   const res = await db.execute(
     `SELECT id, paper_id, start, "end", quote, colour, comment, created_at, updated_at, deleted_at, zotero_key, zotero_version,
-            zotero_status, zotero_synced_at, zotero_position, zotero_pdf_key, zotero_attempted_at, comment_moved
+            zotero_status, zotero_synced_at, zotero_position, zotero_pdf_key, zotero_attempted_at, comment_moved, zotero_pushed
        FROM abstract_highlights ORDER BY paper_id, start`
   );
-  const rows: HighlightRow[] = res.rows.map((v) => Object.fromEntries(res.columns.map((c, i) => [c, v[i]])) as unknown as HighlightRow);
+  let rows: HighlightRow[] = res.rows.map((v) => Object.fromEntries(res.columns.map((c, i) => [c, v[i]])) as unknown as HighlightRow);
   // One that Zotero refused waits for an edit, as any other does.
   for (const r of rows) if (!r.zotero_key && r.zotero_status === "failed" && !needsPush(r)) unfinished.delete(r.id);
   const papers = readJsonl<Paper>(PATHS.papersJsonl);
@@ -422,13 +433,17 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
   for (const p of papers) if (p.abstract) abstracts.set(p.id, p.abstract);
   /** Records of one work share a PDF, and are handled together. */
   const groupOf = (paperId: string) => keys.get(paperId)?.key ?? paperId;
+  const inScope = (r: HighlightRow) => !opts.paper || r.paper_id === opts.paper || groupOf(r.paper_id) === groupOf(opts.paper);
+  if (!rows.some(inScope)) return result;
+  const who = await resolveZoteroUserId();
+  await pullEdits();
   const now = Date.now();
   const waiting = (r: HighlightRow) =>
     r.zotero_status === "pdf_unavailable" && r.zotero_attempted_at && now - Date.parse(r.zotero_attempted_at) < RETRY_UNAVAILABLE_HOURS * 3600_000;
   // Changed since the last push, removed, or on a PDF the paper no longer has.
   const todo = rows.filter(
     (r) =>
-      (!opts.paper || r.paper_id === opts.paper || groupOf(r.paper_id) === groupOf(opts.paper)) &&
+      inScope(r) &&
       (needsPush(r) || r.zotero_status === "covered" || unfinished.has(r.id) || Boolean(r.zotero_key && r.zotero_pdf_key && keys.get(r.paper_id)?.key !== r.zotero_pdf_key)) &&
       // A PDF that could not be had is tried again once a day, or at once after an edit.
       !(waiting(r) && !r.deleted_at && r.updated_at <= (r.zotero_attempted_at ?? ""))
@@ -436,7 +451,6 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
   result.checked = todo.length;
   if (!todo.length) return result;
 
-  const who = await resolveZoteroUserId();
   const access = who.access as { user?: { write?: boolean } } | undefined;
   if (access?.user && access.user.write === false) {
     result.stopped = "The Zotero API key cannot write to the library. Give it write access at https://www.zotero.org/settings/keys.";
@@ -501,7 +515,7 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
       // Only while it is still the tombstone that was read: brought back in the meantime, it keeps its
       // row but loses the annotation just deleted, and is made again on the next run.
       const gone = await db.execute("DELETE FROM abstract_highlights WHERE id = ? AND updated_at = ? AND deleted_at IS NOT NULL", [r.id, r.updated_at]);
-      if (!gone.affected) await db.execute("UPDATE abstract_highlights SET zotero_key = NULL, zotero_version = NULL, zotero_position = NULL, zotero_pdf_key = NULL, zotero_status = NULL WHERE id = ?", [r.id]);
+      if (!gone.affected) await db.execute("UPDATE abstract_highlights SET zotero_key = NULL, zotero_version = NULL, zotero_position = NULL, zotero_pdf_key = NULL, zotero_status = NULL, zotero_pushed = NULL WHERE id = ?", [r.id]);
       result.deleted++;
       result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "deleted" });
     }
@@ -539,6 +553,95 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   return result;
+
+  /** Bring in what the owner changed in Zotero on the highlights copied there (most recent edit wins). */
+  async function pullEdits() {
+    const copied = rows.filter((r) => r.zotero_key && inScope(r));
+    const live = await liveItems(who.userId, copied.map((r) => r.zotero_key!), "copied highlights");
+    const gone = (key: string) => !live.has(key) || Boolean(live.get(key)!.data.deleted);
+    // A PDF that was itself deleted or replaced takes its annotations with it: that is not the owner deleting them.
+    const missing = copied.filter((r) => gone(r.zotero_key!));
+    const pdfs = await liveItems(who.userId, [...new Set(missing.map((r) => r.zotero_pdf_key).filter(Boolean) as string[])], "their PDFs");
+    const pdfThere = (r: HighlightRow) => Boolean(r.zotero_pdf_key && pdfs.has(r.zotero_pdf_key) && !pdfs.get(r.zotero_pdf_key)!.data.deleted);
+    // A key that may not read notes sees none of them, and a great many gone at once is more likely a fault than a choice.
+    const deleted = missing.filter((r) => !r.deleted_at && r.zotero_status !== "covered" && pdfThere(r));
+    const access = who.access as { user?: { notes?: boolean } } | undefined;
+    const believe = access?.user?.notes !== false && !(deleted.length >= 10 && deleted.length > copied.length / 2);
+    if (deleted.length && !believe) result.details.push({ id: "-", paper_id: "-", outcome: `${deleted.length} of ${copied.length} copied highlights are gone from Zotero: too many to take as deleted, so none was deleted here` });
+    const changedHere = (r: HighlightRow) => {
+      const base = parsePushed(r.zotero_pushed);
+      return base ? base.colour !== r.colour || base.comment !== cleanComment(r.comment) : needsPush(r);
+    };
+    const told = (r: HighlightRow, outcome: string) => {
+      result.pulled++;
+      result.details.push({ id: r.id, paper_id: r.paper_id, outcome: opts.dryRun ? `would be ${outcome}` : outcome });
+    };
+
+    for (const r of copied) {
+      if (gone(r.zotero_key!)) {
+        if (!believe || !deleted.includes(r)) continue;
+        if (changedHere(r)) {
+          // Edited here since: that edit stands, and the highlight is made again below.
+          if (opts.dryRun) continue;
+          await db.execute("UPDATE abstract_highlights SET zotero_key = NULL, zotero_version = NULL, zotero_position = NULL, zotero_pdf_key = NULL, zotero_status = NULL, zotero_synced_at = NULL, zotero_pushed = NULL WHERE id = ?", [r.id]);
+          Object.assign(r, { zotero_key: null, zotero_version: null, zotero_position: null, zotero_pdf_key: null, zotero_status: null, zotero_synced_at: null, zotero_pushed: null });
+          continue;
+        }
+        // An older copy of the same passage on the work's other record goes too, or it would take this one's place.
+        const older = rows.filter((x) => !x.zotero_key && x.zotero_status === "covered" && x.paper_id !== r.paper_id && groupOf(x.paper_id) === groupOf(r.paper_id) && shareText(x.quote, r.quote));
+        for (const x of [r, ...older]) {
+          if (!opts.dryRun) {
+            await keepOverwritten(db, "highlight", x.id, "viewer", x);
+            const out = await db.execute("DELETE FROM abstract_highlights WHERE id = ? AND updated_at = ?", [x.id, x.updated_at]);
+            if (!out.affected) continue;
+          }
+          rows = rows.filter((y) => y !== x);
+          told(x, "deleted here: deleted in Zotero");
+        }
+        continue;
+      }
+
+      const item = live.get(r.zotero_key!)!;
+      const base = parsePushed(r.zotero_pushed) ?? (needsPush(r) ? undefined : { colour: r.colour, comment: cleanComment(r.comment) });
+      if (item.version === r.zotero_version) continue;
+      const m = mergeHighlight(r, item, base);
+      if (r.deleted_at) {
+        // Removed here, then edited in Zotero after that: the edit is the later of the two, so it comes back.
+        const edited = base && (m.there.colour !== base.colour || m.there.comment !== base.comment);
+        if (!edited || !zoteroIsLater(item.data.dateModified, r.deleted_at)) continue;
+        m.colour = m.there.colour;
+        m.comment = m.there.comment;
+        m.tookZotero = true;
+      }
+      if (m.comment.length > MAX_COMMENT) {
+        result.details.push({ id: r.id, paper_id: r.paper_id, outcome: `comment in Zotero is over ${MAX_COMMENT} characters: not brought in` });
+        continue;
+      }
+      const inStep = m.colour === m.there.colour && m.comment === m.there.comment;
+      // The time of the edit that was taken, and always later than before, so that no open page mistakes it.
+      const at = m.tookZotero ? new Date(Math.max(Date.parse(item.data.dateModified ?? "") || 0, Date.parse(r.updated_at) + 1)).toISOString() : r.updated_at;
+      const next = {
+        colour: m.colour,
+        comment: m.comment || null,
+        updated_at: at,
+        deleted_at: m.tookZotero ? null : r.deleted_at,
+        zotero_version: item.version,
+        zotero_pushed: JSON.stringify(m.there),
+        zotero_status: inStep ? "synced" : r.zotero_status,
+        // Not in step: what is here still has to go to Zotero.
+        zotero_synced_at: inStep ? at : null,
+      };
+      if (!opts.dryRun) {
+        for (const side of m.lost) await keepOverwritten(db, "highlight", r.id, side, side === "viewer" ? { colour: r.colour, comment: r.comment, updated_at: r.updated_at } : item.data);
+        const names = Object.keys(next) as Array<keyof typeof next>;
+        const out = await db.execute(`UPDATE abstract_highlights SET ${names.map((n) => `${n} = ?`).join(", ")} WHERE id = ? AND updated_at = ?`, [...names.map((n) => next[n]), r.id, r.updated_at]);
+        // Edited in the viewer just now: the next run compares again.
+        if (!out.affected) continue;
+      }
+      Object.assign(r, next);
+      if (m.tookZotero) told(r, "updated from Zotero");
+    }
+  }
 
   async function pushPaper(group: string, list: HighlightRow[]) {
     // The catalogue paper's record where there is one: it knows its Markdown, and whether the PDF is wrong.
@@ -647,6 +750,7 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
       // Here only for a replacement that was not finished.
       if (inZotero(r) && !needsPush(r)) continue;
       if (inZotero(r)) {
+        const pushed = JSON.stringify({ colour: r.colour, comment: cleanComment(r.comment) });
         const patch = { annotationColor: ZOTERO_HEX[r.colour as ColourClass] ?? ZOTERO_HEX.yellow, annotationComment: r.comment ?? "" };
         if (opts.dryRun) {
           result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "would_update" });
@@ -662,14 +766,14 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
           written.add(r.id);
           result.updated++;
           result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "updated" });
-          if (await record(r, { zotero_version: out.version ?? version }, "synced")) r.zotero_synced_at = r.updated_at;
+          if (await record(r, { zotero_version: out.version ?? version, zotero_pushed: pushed }, "synced")) r.zotero_synced_at = r.updated_at;
         } else if (out.status === 412) {
           skip(r, "changed_in_zotero");
           await record(r, {}, "changed_in_zotero");
         } else if (out.status === 404) {
           // Deleted in Zotero: forget it, so the next run finds it in the PDF and makes it again.
           skip(r, "failed", "deleted in Zotero; made again on the next run");
-          if (!opts.dryRun) await db.execute("UPDATE abstract_highlights SET zotero_key = NULL, zotero_version = NULL, zotero_position = NULL, zotero_status = NULL WHERE id = ?", [r.id]);
+          if (!opts.dryRun) await db.execute("UPDATE abstract_highlights SET zotero_key = NULL, zotero_version = NULL, zotero_position = NULL, zotero_status = NULL, zotero_pushed = NULL WHERE id = ?", [r.id]);
         } else {
           skip(r, "failed", `update answered HTTP ${out.status}`);
           if (out.status >= 400 && out.status < 500 && out.status !== 429) await record(r, {}, "failed");
@@ -687,6 +791,7 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
         await record(r, {}, "not_found");
         continue;
       }
+      const pushed = JSON.stringify({ colour: r.colour, comment: cleanComment(r.comment) });
       const item = annotationItem(r, { ...loc, page_label: pageLabelFrom(annotations, loc.page_index ?? 0) ?? loc.page_label }, k.key);
       const page = String(item.annotationPageLabel);
       if (opts.dryRun) {
@@ -729,7 +834,7 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
       written.add(r.id);
       result.created++;
       result.details.push({ id: r.id, paper_id: r.paper_id, outcome: prior && key === prior.key ? "found_again" : "created", page });
-      const kept = await record(r, { zotero_key: key, zotero_version: version, zotero_position: positionOf(loc), zotero_pdf_key: k.key }, "synced");
+      const kept = await record(r, { zotero_key: key, zotero_version: version, zotero_position: positionOf(loc), zotero_pdf_key: k.key, zotero_pushed: pushed }, "synced");
       if (!kept) {
         // Edited in the viewer while this ran: the key is kept and the edit goes on the next run.
         // Removed in the meantime (gone, or a tombstone): it must not stay in Zotero.

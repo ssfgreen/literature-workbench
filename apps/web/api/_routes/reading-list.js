@@ -37,6 +37,7 @@ const ADDED_COLUMNS = [
   ["projects", "TEXT NOT NULL DEFAULT '[]'"],
   ["depth", "TEXT CHECK (depth IS NULL OR depth IN ('full_read','structured_skim','abstract'))"],
   ["work_id", "TEXT"],
+  ["note_updated_at", "TEXT"],
 ];
 const columnsReady = new WeakSet();
 
@@ -315,8 +316,8 @@ export function statementsFor(
       args.push(u.status);
     }
     if ("note" in u) {
-      sets.push("note = ?");
-      args.push(u.note);
+      sets.push("note = ?", "note_updated_at = ?");
+      args.push(u.note, now);
     }
     if ("position" in u) {
       sets.push("position = ?");

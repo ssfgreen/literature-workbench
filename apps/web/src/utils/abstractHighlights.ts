@@ -49,7 +49,7 @@ export function zoteroText(z: ZoteroState | undefined): string | null {
     case "not_found":
       return "Not in Zotero: this text was not found in the PDF";
     case "changed_in_zotero":
-      return "Changed in Zotero since, so left as it is there";
+      return "Changed in Zotero too: the next Zotero sync keeps the most recent";
     case "failed":
       return "Not in Zotero: the last Zotero sync could not add it";
   }

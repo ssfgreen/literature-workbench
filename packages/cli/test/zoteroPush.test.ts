@@ -33,6 +33,7 @@ const server = http.createServer((req, res) => {
   if (req.method !== "GET") writes.push(`${req.method} ${url}`);
   if (url.startsWith("/keys/")) return send({ userID: 4242, access: { user: { write: true } } });
   if (url.includes("/children")) return send(annotations);
+  if (url.includes("itemKey=")) return send([...annotations, { key: "PDFAAAA1", version: 1, data: {} }].filter((a) => url.includes(a.key)));
   if (url.endsWith("/file")) return res.end("%PDF-" + " ".repeat(2000));
   if (req.method === "DELETE" && loseDeletes) {
     annotations = annotations.filter((a) => !url.endsWith(a.key));
