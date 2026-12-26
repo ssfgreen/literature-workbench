@@ -213,7 +213,7 @@ def locate(d: Doc, quote: str, near: int, occurrence: int = 0):
         hits = []
         for pno in pages:
             _raw, _words, toks = d.words(pno)
-            hits += [(pno, h) for h in hits_on_page(join_hyphens(quote, set(toks)), toks)]
+            hits += [(pno, h) for h in hits_on_page(q, toks) or hits_on_page(join_hyphens(quote, set(toks)), toks)]
         return hits
 
     hits = search(close)

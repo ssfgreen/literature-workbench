@@ -135,7 +135,8 @@ export function noteHtml(markdown: string, title: string = READING_NOTE_TITLE): 
 
 // How the notes written for the owner when a reading list is planned begin: "[Thesis T4.1 · Read in full] ...",
 // "Step 3, reliance anchor (36). ...", "Already in library (SSRN); ...". Each is a single paragraph.
-const PLANNING_NOTE = /^(\[[^\]\n]+\]|Step \d+,|Already in library\b)/;
+// The notes editor writes "[" as "\[" once a note is edited. Other text in brackets ("[p. 12] ...") is the owner's.
+const PLANNING_NOTE = /^(\\?\[(?:[^\]\n]*·[^\]\n]*|T\d[^\]\n]*#\d+|NEEDS ZOTERO PDF|SCREENING CANDIDATE)\\?\]|Step \d+,|Already in library\b)/;
 
 /**
  * The part of a Reading list note that the owner wrote: all of it, or, under a planning note, what

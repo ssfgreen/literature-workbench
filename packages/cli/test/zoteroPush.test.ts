@@ -21,6 +21,7 @@ const own = (key: string, text: string, color: string, comment = "") => ({
 });
 let annotations = [own("OWNAAAA1", "We ran a study with 16 employees, and it went well", "#aaaaaa")];
 const writes: string[] = [];
+let failDeletes = false;
 const server = http.createServer((req, res) => {
   const send = (body: unknown) => {
     res.writeHead(200, { "Content-Type": "application/json", "Last-Modified-Version": "5" });
@@ -31,6 +32,10 @@ const server = http.createServer((req, res) => {
   if (url.startsWith("/keys/")) return send({ userID: 4242, access: { user: { write: true } } });
   if (url.includes("/children")) return send(annotations);
   if (url.endsWith("/file")) return res.end("%PDF-" + " ".repeat(2000));
+  if (req.method === "DELETE" && failDeletes) {
+    res.writeHead(400);
+    return res.end();
+  }
   if (req.method === "DELETE") {
     annotations = annotations.filter((a) => !url.endsWith(a.key));
     res.writeHead(204, { "Last-Modified-Version": "6" });
@@ -141,6 +146,23 @@ test("a work highlighted on its screening record and again as a paper gets the m
   const before = writes.length;
   await runPushHighlights();
   assert.equal(writes.length, before, "a second run writes nothing");
+  await db.execute("UPDATE abstract_highlights SET comment = 'Sample', updated_at = '2026-03-03T00:00:00.000Z' WHERE id = 'paper-one'");
+  await runPushHighlights();
+  assert.equal((await db.execute("SELECT comment FROM abstract_highlights WHERE id = 'paper-one'")).rows[0][0], "Sample", "a moved comment taken out stays out");
+});
+
+test("a replacement that could not be finished is finished by the next run", async () => {
+  const db = openDb();
+  await db.execute("DELETE FROM abstract_highlights");
+  annotations = [own("OWNCCCC1", "We ran a study with 16 employees", "#aaaaaa")];
+  await db.execute(`INSERT INTO abstract_highlights (id, paper_id, start, "end", quote, colour, created_at, updated_at) VALUES ('late-one', 'a2024', 0, 9, 'study with 16 employees', 'green', '2026-03-01T00:00:00Z', '2026-03-01T00:00:00Z')`);
+  failDeletes = true;
+  const first = await runPushHighlights();
+  failDeletes = false;
+  assert.deepEqual([first.created, first.replaced, annotations.length], [1, 0, 2]);
+  const second = await runPushHighlights();
+  assert.deepEqual([second.created, second.updated, second.replaced, annotations.length], [0, 0, 1, 1]);
+  assert.equal((await runPushHighlights()).checked, 0);
 });
 
 test("highlights that only touch do not overlap", () => {
@@ -152,6 +174,10 @@ test("highlights that only touch do not overlap", () => {
 
 test("only what the owner wrote is taken from a Reading list note", () => {
   assert.equal(ownNote("[Thesis T4.1 · Read in full] A taxonomy."), "");
+  assert.equal(ownNote("\\[Discussion · Cite only\\] A taxonomy.\n\nMine."), "Mine.");
+  assert.equal(ownNote("[T2A #17] Stand-in."), "");
+  assert.equal(ownNote("[NEEDS ZOTERO PDF] NeurIPS."), "");
+  assert.equal(ownNote("\\[p. 12\\] A good point."), "\\[p. 12\\] A good point.");
   assert.equal(ownNote("Step 3, reliance anchor (36). Explanations."), "");
   assert.equal(ownNote("[B1 · Skim] Overview.\n\nMy own thought.\n\nAnd more."), "My own thought.\n\nAnd more.");
   assert.equal(ownNote(" Citation for workload problem.\n\nGreat. "), "Citation for workload problem.\n\nGreat.");

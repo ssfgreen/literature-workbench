@@ -53,6 +53,7 @@ export const SYNC_COLUMNS = [
   ["zotero_position", "TEXT"],
   ["zotero_pdf_key", "TEXT"],
   ["zotero_attempted_at", "TEXT"],
+  ["comment_moved", "TEXT"],
 ];
 
 /** Check and normalise a POST body. Returns null when anything in it is invalid. */
