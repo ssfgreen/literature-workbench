@@ -13,6 +13,7 @@
 //     changes in the viewer once more; `--force` overwrites it with the viewer's note;
 //   - a note emptied in the viewer is deleted from Zotero. Taking a paper off the Reading list leaves
 //     its note in Zotero: it is still the owner's writing;
+//   - only what the owner wrote is copied: a planning note put there with the list is not (see ownNote);
 //   - a paper with no Zotero item waits as `no_zotero_item` and is copied once it has one.
 // The notes written in the viewer's Learn view (table learn_notes, one row per lesson step) go the same
 // way: the steps of one lesson are put together, each under its heading, into one child note headed
@@ -81,8 +82,20 @@ export function noteHtml(markdown: string, title: string = READING_NOTE_TITLE): 
   return `<div data-schema-version="9"><h1>${title}</h1>\n${markdownToHtml(markdown.trim())}</div>`;
 }
 
-/** The text to have in Zotero for a note as the viewer stores it ("" for none). */
-export const wantedNote = (note: string | null | undefined): string => (note ?? "").trim();
+// How the notes written for the owner when a reading list is planned begin: "[Thesis T4.1 · Read in full] ...",
+// "Step 3, reliance anchor (36). ...", "Already in library (SSRN); ...". Each is a single paragraph.
+const PLANNING_NOTE = /^(\[[^\]\n]+\]|Step \d+,|Already in library\b)/;
+
+/**
+ * The part of a Reading list note that the owner wrote: all of it, or, under a planning note, what
+ * follows its paragraph. "" when there is only the planning note.
+ */
+export function ownNote(note: string | null | undefined): string {
+  const text = (note ?? "").trim();
+  if (!PLANNING_NOTE.test(text)) return text;
+  const [, ...rest] = text.split(/\n/);
+  return rest.join("\n").trim();
+}
 
 /** True when what Zotero should hold differs from what was copied last (or the item moved). */
 export function needsPush(want: string, parentKey: string | null, prior: NoteSyncRow | undefined, force = false): boolean {
@@ -207,7 +220,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
   const want = new Map<string, string>();
   if (tables.has("reading_list")) {
     const notes = await db.execute("SELECT item_id, note FROM reading_list");
-    for (const r of notes.rows) want.set(String(r[0]), wantedNote(r[1] as string | null));
+    for (const r of notes.rows) want.set(String(r[0]), ownNote(r[1] as string | null));
   }
   // The Learn view's notes: one note per lesson, under the Zotero item the viewer found for its paper.
   const lessonKeys = new Map<string, string>();

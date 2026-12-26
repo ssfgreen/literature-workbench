@@ -10,7 +10,10 @@
 //   2. get the PDF (Zotero Desktop's local copy, else Zotero's cloud storage) and find the quote in it
 //      with python/locate_quotes.py (word by word, nearest the abstract's page first). A quote that is
 //      not there is `not_found` and is not tried again until the highlight changes;
-//   3. create the annotation (tag LIT_TAG) or update the one made before, with Zotero's colour, the
+//   3. leave out a highlight the owner's own Zotero highlight already covers (see coveredBy): it is
+//      `covered`, and looked at again on every run, so it is copied if that one is recoloured or
+//      removed. Annotations the owner made in Zotero are never changed;
+//   4. create the annotation (tag LIT_TAG) or update the one made before, with Zotero's colour, the
 //      comment and the position; a highlight removed in the viewer (deleted_at, kept as a tombstone
 //      while it has a Zotero key) is deleted from Zotero and then from the table.
 // What Zotero answers is written back with compare and set on updated_at, so an edit made in the
@@ -27,18 +30,18 @@ import { fileURLToPath } from "node:url";
 import { PATHS, loadEnv } from "./config.ts";
 import { readJsonl } from "./store.ts";
 import { hasWrongPdf, type Paper, type ScreeningDecision } from "@lit-workbench/core/schema";
-import { downloadZoteroPdf, getZoteroHeaders, resolveZoteroUserId, zoteroApiBase } from "./zotero.ts";
+import { downloadZoteroPdf, fetchAllZoteroParallel, getZoteroHeaders, resolveZoteroUserId, zoteroApiBase } from "./zotero.ts";
 import { findLocalZoteroPdf } from "./zoteroIngest.ts";
 import { LIT_ABSTRACT_TAG, abstractPageIndex } from "./zoteroReading.ts";
 import { openDb, type SqlValue } from "./db.ts";
-import { ZOTERO_HEX, type ColourClass } from "@lit-workbench/core/highlights";
+import { ZOTERO_HEX, colourClassOf, type ColourClass } from "@lit-workbench/core/highlights";
 
 /** Tag on every annotation this command makes, so they can be told apart in Zotero. */
 export const LIT_TAG = LIT_ABSTRACT_TAG;
 
 export { ZOTERO_HEX };
 
-export type ZoteroStatus = "synced" | "no_pdf" | "wrong_pdf" | "pdf_unavailable" | "not_found" | "changed_in_zotero" | "failed";
+export type ZoteroStatus = "synced" | "covered" | "no_pdf" | "wrong_pdf" | "pdf_unavailable" | "not_found" | "changed_in_zotero" | "failed";
 
 export interface HighlightRow {
   id: string;
@@ -98,6 +101,59 @@ export const SYNC_COLUMNS: Array<[string, string]> = [
 export function needsPush(r: Pick<HighlightRow, "deleted_at" | "updated_at" | "zotero_synced_at">): boolean {
   if (r.deleted_at) return true;
   return !r.zotero_synced_at || r.updated_at > r.zotero_synced_at;
+}
+
+/** An annotation on the PDF as Zotero lists it. */
+export interface PdfAnnotation {
+  key: string;
+  version: number;
+  data: {
+    annotationType?: string;
+    annotationText?: string;
+    annotationComment?: string;
+    annotationColor?: string;
+    annotationPageLabel?: string;
+    annotationPosition?: string;
+    tags?: Array<{ tag: string }>;
+  };
+}
+
+/** Text as its words alone, with a space at each end so that only whole words match. */
+const words = (s: string | null | undefined) => ` ${(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+const squash = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+const isOurs = (a: PdfAnnotation) => Boolean(a.data.tags?.some((t) => t.tag === LIT_TAG));
+
+/**
+ * The owner's own Zotero highlight that already says all this one does: the same colour (colours carry
+ * meaning), text that holds all of its text, and no comment here that is missing there. Anything less
+ * is copied beside it, so that neither side's colour or comment is lost.
+ */
+export function coveredBy(r: Pick<HighlightRow, "quote" | "colour" | "comment">, annotations: PdfAnnotation[]): PdfAnnotation | null {
+  const quote = words(r.quote);
+  const comment = squash(r.comment);
+  return (
+    annotations.find(
+      (a) =>
+        !isOurs(a) &&
+        (a.data.annotationType === "highlight" || a.data.annotationType === "underline") &&
+        colourClassOf(a.data.annotationColor) === r.colour &&
+        words(a.data.annotationText).includes(quote) &&
+        (!comment || squash(a.data.annotationComment) === comment)
+    ) ?? null
+  );
+}
+
+/** The page label Zotero itself gave this page (a journal's page number, say), from an annotation the owner made on it. */
+export function pageLabelFrom(annotations: PdfAnnotation[], pageIndex: number): string | null {
+  for (const a of annotations) {
+    if (isOurs(a) || !a.data.annotationPageLabel) continue;
+    try {
+      if (JSON.parse(a.data.annotationPosition ?? "").pageIndex === pageIndex) return a.data.annotationPageLabel;
+    } catch {
+      // No readable position: not a guide to the page.
+    }
+  }
+  return null;
 }
 
 /** The Zotero item for a located highlight (a new one, or the fields of an update). */
@@ -258,7 +314,7 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
   const todo = rows.filter(
     (r) =>
       (!opts.paper || r.paper_id === opts.paper) &&
-      (needsPush(r) || Boolean(r.zotero_key && r.zotero_pdf_key && keys.get(r.paper_id)?.key !== r.zotero_pdf_key)) &&
+      (needsPush(r) || r.zotero_status === "covered" || Boolean(r.zotero_key && r.zotero_pdf_key && keys.get(r.paper_id)?.key !== r.zotero_pdf_key)) &&
       // A PDF that could not be had is tried again once a day, or at once after an edit.
       !(waiting(r) && !r.deleted_at && r.updated_at <= (r.zotero_attempted_at ?? ""))
   );
@@ -290,24 +346,20 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
   };
   /** A status that does not count as pushed: tried again on a later run. */
   const note = async (r: HighlightRow, status: ZoteroStatus) => {
-    if (!opts.dryRun) await db.execute("UPDATE abstract_highlights SET zotero_status = ?, zotero_attempted_at = ? WHERE id = ?", [status, stamp, r.id]);
+    if (!opts.dryRun) await db.execute(
+        "UPDATE abstract_highlights SET zotero_status = ?, zotero_attempted_at = ?, zotero_synced_at = CASE WHEN zotero_key IS NULL THEN NULL ELSE zotero_synced_at END WHERE id = ?",
+        [status, stamp, r.id]
+      );
   };
 
-  /** Annotations this command made before on a PDF, by text: found again instead of made twice. */
-  const ours = new Map<string, Map<string, Array<{ key: string; version: number }>>>();
-  const madeBefore = async (pdfKey: string) => {
-    if (!ours.has(pdfKey)) {
-      const m = new Map<string, Array<{ key: string; version: number }>>();
-      const got = await fetch(`${base}/items/${pdfKey}/children?itemType=annotation&tag=${encodeURIComponent(LIT_TAG)}&limit=100`, { headers: getZoteroHeaders() });
-      if (got.ok) {
-        for (const it of (await got.json()) as Array<{ key: string; version: number; data: { annotationText?: string } }>) {
-          const t = (it.data.annotationText ?? "").replace(/\s+/g, " ").trim();
-          m.set(t, [...(m.get(t) ?? []), { key: it.key, version: it.version }]);
-        }
-      }
-      ours.set(pdfKey, m);
+  /** Every annotation on a PDF, the owner's and those this command made. Read once per PDF. */
+  const onPdf = new Map<string, PdfAnnotation[]>();
+  const annotationsOn = async (pdfKey: string): Promise<PdfAnnotation[]> => {
+    if (!onPdf.has(pdfKey)) {
+      const { items } = await fetchAllZoteroParallel<PdfAnnotation>(`${base}/items/${pdfKey}/children?itemType=annotation`, `annotations on ${pdfKey}`);
+      onPdf.set(pdfKey, items);
     }
-    return ours.get(pdfKey)!;
+    return onPdf.get(pdfKey)!;
   };
   const claimed = new Set(rows.map((r) => r.zotero_key).filter(Boolean) as string[]);
 
@@ -386,6 +438,13 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
     // A highlight's range never changes once made (only its colour and comment can), so one already in
     // Zotero on this PDF is only patched, and the PDF is read just for the others.
     const inZotero = (r: HighlightRow) => Boolean(r.zotero_key && r.zotero_position && r.zotero_pdf_key === k.key);
+    const annotations = list.every(inZotero) ? [] : await annotationsOn(k.key);
+    const covered = new Set(list.filter((r) => !r.zotero_key && coveredBy(r, annotations)).map((r) => r.id));
+    for (const r of list.filter((x) => covered.has(x.id))) {
+      skip(r, "covered");
+      if (r.zotero_status !== "covered" || needsPush(r)) await record(r, {}, "covered");
+    }
+    list = list.filter((r) => !covered.has(r.id));
     const needLocate = list.filter((r) => !inZotero(r));
     let located = new Map<string, Located>();
     let pdfMissing: string | null = null;
@@ -446,7 +505,7 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
         await record(r, {}, "not_found");
         continue;
       }
-      const item = annotationItem(r, loc, k.key);
+      const item = annotationItem(r, { ...loc, page_label: pageLabelFrom(annotations, loc.page_index ?? 0) ?? loc.page_label }, k.key);
       const page = String(item.annotationPageLabel);
       if (opts.dryRun) {
         result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "would_create", page });
@@ -459,7 +518,7 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
       }
       // Made by an earlier run whose answer was lost (a timeout, an edit during that run): take it over.
       const text = String(item.annotationText);
-      const prior = (await madeBefore(k.key)).get(text)?.find((x) => !claimed.has(x.key));
+      const prior = annotations.find((a) => isOurs(a) && !claimed.has(a.key) && (a.data.annotationText ?? "").replace(/\s+/g, " ").trim() === text);
       let key: string | null = null;
       let version: number | null = null;
       if (prior) {

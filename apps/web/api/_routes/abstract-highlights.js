@@ -14,7 +14,8 @@
 // client's created_at when it is a plausible time (made offline and sent later, it still sorts by when it
 // was made); otherwise the time it arrives. Deleting an unknown id does
 // nothing (a highlight already in Zotero is marked deleted and kept until Zotero is told: see
-// SYNC_COLUMNS). Each row carries `zotero: { state, page? }`, where state is pending, synced, no_pdf,
+// SYNC_COLUMNS). Each row carries `zotero: { state, page? }`, where state is pending, synced, covered (the
+// owner's own Zotero highlight already says it), no_pdf,
 // wrong_pdf, pdf_unavailable, not_found, changed_in_zotero or failed. Reads are open; writes are gated by the optional SYNC_PASSCODE, like project notes.
 
 import { COLOUR_CLASSES } from "@lit-workbench/core/dist/highlights.js";

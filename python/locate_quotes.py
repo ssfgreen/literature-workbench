@@ -55,6 +55,16 @@ def tokens(text: str) -> list[str]:
     return [t for t in (norm(w) for w in re.split(r"\s+|" + SPLIT, text)) if t]
 
 
+def join_hyphens(quote: str, toks: set[str]) -> list[str]:
+    """The quote's tokens, with a hyphenated word ("follow-up") as one token where the page has it so:
+    page_words joins a line-end hyphen, which may be the word's own."""
+    out = []
+    for word in quote.split():
+        whole = norm(word)
+        out += [whole] if whole in toks and re.search(SPLIT, word) else tokens(word)
+    return out
+
+
 def page_words(page: pymupdf.Page):
     """The page's words in block order, with a hyphenated line end joined to the next line's word."""
     # x0, y0, x1, y1, word, block, line, word_no
@@ -203,7 +213,7 @@ def locate(d: Doc, quote: str, near: int, occurrence: int = 0):
         hits = []
         for pno in pages:
             _raw, _words, toks = d.words(pno)
-            hits += [(pno, h) for h in hits_on_page(q, toks)]
+            hits += [(pno, h) for h in hits_on_page(join_hyphens(quote, set(toks)), toks)]
         return hits
 
     hits = search(close)
