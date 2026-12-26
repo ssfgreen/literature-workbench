@@ -243,6 +243,7 @@ Commands:
                                           Needs a Zotero key with write access.
   zotero push-notes [--item <id>] [--force] [--dry-run] [--result-file F]
                                           Copy the owner's note on each Reading list paper into Zotero, as one
+                                          with your notes on it from project pages
                                           (planning notes such as "[Thesis T4.1 · Skim] ..." are left out)
                                           child note on the paper's item (tag lit-reading-note). A note edited in
                                           Zotero is left alone unless --force. The Learn view's notes go too, as

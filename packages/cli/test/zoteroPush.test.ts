@@ -59,7 +59,7 @@ writePapers(dir, [paper("a2024", { zotero_pdf_key: "PDFAAAA1" })]);
 fs.writeFileSync(path.join(dir, "data/screening_log.jsonl"), JSON.stringify({ id: "scr-a", title: "Title of a2024", zotero_pdf_key: "PDFAAAA1" }) + "\n");
 
 const { CREATE_TABLE, coveredBy, overlapOf, runPushHighlights } = await import("../src/zoteroHighlights.ts");
-const { ownNote } = await import("../src/zoteroNotes.ts");
+const { compileReadingNote, entryPapers, noteHtml, ownNote } = await import("../src/zoteroNotes.ts");
 const { openDb } = await import("../src/db.ts");
 
 test("a highlight is covered only by the owner's own, same colour, whole text and comment", () => {
@@ -156,4 +156,19 @@ test("only what the owner wrote is taken from a Reading list note", () => {
   assert.equal(ownNote("[B1 · Skim] Overview.\n\nMy own thought.\n\nAnd more."), "My own thought.\n\nAnd more.");
   assert.equal(ownNote(" Citation for workload problem.\n\nGreat. "), "Citation for workload problem.\n\nGreat.");
   assert.equal(ownNote(null), "");
+});
+
+test("a paper's Reading list note and project notes make one note", () => {
+  const dis = { project: "dis2027", note: "**Motivation** <u>key</u>" };
+  assert.equal(compileReadingNote("", [dis]), dis.note);
+  assert.equal(compileReadingNote("Mine", []), "Mine");
+  assert.equal(compileReadingNote("Mine", [dis]), `## Reading list\n\nMine\n\n## DIS2027\n\n${dis.note}`);
+  assert.equal(compileReadingNote("", []), "");
+  assert.match(noteHtml(dis.note), /<strong>Motivation<\/strong> <u>key<\/u>/);
+});
+
+test("a project entry with its own id is matched to the paper by DOI, then by title", () => {
+  const papers = [{ id: "a", title: "One title", doi: "10.1/A" }, { id: "b", title: "Another: title" }];
+  const got = entryPapers([{ id: "a" }, { id: "x", doi: "https://doi.org/10.1/a" }, { id: "y", title: "Another title" }, { id: "z", title: "Review of Another title" }, { id: "n" }], papers);
+  assert.deepEqual([...got], [["x", "a"], ["y", "b"]]);
 });
