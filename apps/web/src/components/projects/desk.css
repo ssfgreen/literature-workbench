@@ -241,3 +241,7 @@
 @media (prefers-reduced-motion: reduce) {
   .dk-world.is-gliding, .dk-card, .dk-face { transition: none; }
 }
+
+/* Rearranging: cards are what a drag moves, and say so. Otherwise a drag anywhere pans the desk. */
+.dk-surface.is-arranging .dk-card { cursor: move; outline: 1.5px dashed var(--ink-faint); outline-offset: 3px; }
+.dk-tool-mode[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }

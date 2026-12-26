@@ -222,6 +222,8 @@ export const DeskView: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const [openId, setOpenId] = useState<string | null>(null);
   const [keyword, setKeyword] = useState<string | null>(null);
   const [confirmTidy, setConfirmTidy] = useState(false);
+  /** Rearranging: a drag on a card moves the card. Off, a drag anywhere pans the desk. */
+  const [arrange, setArrange] = useState(false);
 
   const cards = useMemo(() => buildDeskCards(seed, links, desk.cards), [seed, links, desk.cards]);
   const labels = useMemo(() => new Map((desk.set?.vocabulary ?? []).map((t) => [t.id, t.label])), [desk.set]);
@@ -433,8 +435,8 @@ export const DeskView: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
 
   // ---- Pointer: pan, pinch, drag a card, click -------------------------------------------------
 
-  const live = useRef({ move: desk.move, open: setOpenId, pick: setKeyword });
-  live.current = { move: desk.move, open: setOpenId, pick: setKeyword };
+  const live = useRef({ move: desk.move, open: setOpenId, pick: setKeyword, arrange });
+  live.current = { move: desk.move, open: setOpenId, pick: setKeyword, arrange };
   useEffect(() => {
     const s = surface.current;
     if (!s) return;
@@ -470,7 +472,7 @@ export const DeskView: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
       const el = target.closest<HTMLElement>(".dk-card");
       // A keyword is a control only where it is drawn as one: on the mid and near faces.
       const kw = s.dataset.level === "far" ? null : target.closest<HTMLElement>("[data-kw]")?.dataset.kw ?? null;
-      gesture = { type: el ? "card" : "pan", el, id: el?.dataset.id ?? null, kw, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+      gesture = { type: el && live.current.arrange ? "card" : "pan", el, id: el?.dataset.id ?? null, kw, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
     };
     const onMove = (e: PointerEvent) => {
       if (!ptrs.has(e.pointerId) || !gesture) return;
@@ -513,7 +515,7 @@ export const DeskView: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
       }
       gesture = null;
       s.classList.remove("is-panning");
-      if (g.type !== "card" || !g.id) return;
+      if (!g.id) return;
       g.el?.classList.remove("is-dragging");
       const p = at.get(g.id);
       at.delete(g.id);
@@ -586,7 +588,7 @@ export const DeskView: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
       <div className="dk-stage">
         <div className="dk-surface-wrap">
           <div
-            className="dk-surface"
+            className={arrange ? "dk-surface is-arranging" : "dk-surface"}
             ref={surface}
             data-level="far"
             onKeyDown={onKeyDown}
@@ -625,6 +627,9 @@ export const DeskView: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
             </button>
             <button type="button" className="dk-tool" onClick={() => fitAll(true)} title="Fit every card on the screen">
               Whole desk
+            </button>
+            <button type="button" className="dk-tool dk-tool-mode" aria-pressed={arrange} onClick={() => setArrange((on) => !on)} title={arrange ? "Stop rearranging: a drag moves the desk again" : "Rearrange: drag cards to move them. When off, a drag anywhere moves the desk."}>
+              {arrange ? "Done" : "Rearrange"}
             </button>
             {confirmTidy ? (
               <span className="dk-confirm" role="group" aria-label="Tidy up">
