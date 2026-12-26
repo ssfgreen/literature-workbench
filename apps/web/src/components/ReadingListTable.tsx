@@ -405,6 +405,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   // Focus mode over the list: the work it opens at ("" for the first not done), or null when closed.
   const [focusAt, setFocusAt] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
+  const noteOpened = useRef("");
   // Hide chapters whose PDF is not in Zotero yet (chapters still to get).
   const [hideChaptersOutsideZotero, setHideChaptersOutsideZotero] = useState(false);
   // Books can be folded away; remembered in this browser.
@@ -576,7 +577,8 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
   };
 
   const saveNote = (id: string) => {
-    list.setNote(id, noteDraft);
+    // Untouched: not saved back, since the note may have changed elsewhere meanwhile.
+    if (noteDraft !== noteOpened.current) list.setNote(id, noteDraft);
     setEditingNote(null);
   };
 
@@ -707,6 +709,7 @@ export const ReadingListTable: React.FC<Props> = ({ list, nodes, libLinks, onSel
                               openFocus(it.item_id);
                               return;
                             }
+                            noteOpened.current = it.note ?? "";
                             setNoteDraft(it.note ?? "");
                             setEditingNote(it.item_id);
                           }}

@@ -168,22 +168,22 @@ const kept = (id: string) =>
   (turso.db.prepare("SELECT side, data FROM zotero_overwritten WHERE item_id = ? ORDER BY id").all(id) as Array<{ side: string; data: string }>).map((r) => [r.side, JSON.parse(r.data)] as const);
 
 test("a comment or colour changed in Zotero comes into the viewer, and what it replaces is kept", async () => {
-  editInZotero("h-claim-0001", { annotationComment: "Said in Zotero", annotationColor: "#ff6666" }, "2027-01-02T10:00:00Z");
+  editInZotero("h-claim-0001", { annotationComment: "Said in Zotero", annotationColor: "#ff6666" }, "2026-12-12T10:00:00Z");
   calls.length = 0;
   assert.equal((await runPushHighlights({ dryRun: true })).pulled, 1);
   assert.notEqual(row("h-claim-0001")!.comment, "Said in Zotero", "a dry run changes nothing");
   const res = await runPushHighlights();
   assert.deepEqual([res.pulled, res.updated], [1, 0]);
   const r = row("h-claim-0001")!;
-  assert.deepEqual([r.comment, r.colour, r.updated_at, r.zotero_status, r.zotero_synced_at], ["Said in Zotero", "red", "2027-01-02T10:00:00.000Z", "synced", r.updated_at]);
-  assert.equal(kept("h-claim-0001")[0][0], "viewer");
+  assert.deepEqual([r.comment, r.colour, r.updated_at, r.zotero_status, r.zotero_synced_at], ["Said in Zotero", "red", "2026-12-12T10:00:00.000Z", "synced", r.updated_at]);
+  assert.deepEqual(kept("h-claim-0001").map(([side]) => side), ["zotero", "viewer"], "what came in is kept too");
   assert.equal((await runPushHighlights()).pulled, 0);
   assert.deepEqual(calls.filter((c) => !c.startsWith("GET")), []);
 });
 
 test("changed on both sides: different fields are both kept, and for one field the later edit wins", async () => {
-  editInZotero("h-claim-0001", { annotationColor: "#5fb236" }, "2027-01-03T10:00:00Z");
-  editHere("h-claim-0001", "comment = 'Said here'", "2027-01-03T09:00:00.000Z");
+  editInZotero("h-claim-0001", { annotationColor: "#5fb236" }, "2026-12-13T10:00:00Z");
+  editHere("h-claim-0001", "comment = 'Said here'", "2026-12-13T09:00:00.000Z");
   await runPushHighlights();
   const both = () => {
     const r = row("h-claim-0001")!;
@@ -192,25 +192,74 @@ test("changed on both sides: different fields are both kept, and for one field t
   };
   assert.deepEqual(both(), ["green", "Said here", "#5fb236", "Said here"]);
 
-  editInZotero("h-claim-0001", { annotationComment: "Earlier, in Zotero" }, "2027-01-04T10:00:00Z");
-  editHere("h-claim-0001", "comment = 'Later, here'", "2027-01-04T11:00:00.000Z");
+  editInZotero("h-claim-0001", { annotationComment: "Earlier, in Zotero" }, "2026-12-14T10:00:00Z");
+  editHere("h-claim-0001", "comment = 'Later, here'", "2026-12-14T11:00:00.000Z");
   await runPushHighlights();
   assert.deepEqual(both().slice(1), ["Later, here", "#5fb236", "Later, here"]);
   assert.equal(kept("h-claim-0001").at(-1)![1].annotationComment, "Earlier, in Zotero");
 
-  editHere("h-claim-0001", "comment = 'Earlier, here'", "2027-01-05T10:00:00.000Z");
-  editInZotero("h-claim-0001", { annotationComment: "Later, in Zotero" }, "2027-01-05T11:00:00Z");
+  editHere("h-claim-0001", "comment = 'Earlier, here'", "2026-12-15T10:00:00.000Z");
+  editInZotero("h-claim-0001", { annotationComment: "Later, in Zotero" }, "2026-12-15T11:00:00Z");
   await runPushHighlights();
   assert.deepEqual(both().slice(1), ["Later, in Zotero", "#5fb236", "Later, in Zotero"]);
   assert.equal(kept("h-claim-0001").at(-1)![1].comment, "Earlier, here");
 });
 
 test("a change in Zotero to something else (a tag) does not undo an edit made here before it", async () => {
-  editHere("h-claim-0001", "comment = 'Mine'", "2027-01-06T10:00:00.000Z");
-  editInZotero("h-claim-0001", { tags: [{ tag: "lit-abstract" }, { tag: "x" }] }, "2027-01-06T11:00:00Z");
+  editHere("h-claim-0001", "comment = 'Mine'", "2026-12-16T10:00:00.000Z");
+  editInZotero("h-claim-0001", { tags: [{ tag: "lit-abstract" }, { tag: "x" }] }, "2026-12-16T11:00:00Z");
   const res = await runPushHighlights();
   assert.deepEqual([res.pulled, res.updated], [0, 1]);
   assert.equal(items.get(row("h-claim-0001")!.zotero_key)!.data.annotationComment, "Mine");
+});
+
+test("copied before the common state was kept: a quiet run records it, and without it an empty comment in Zotero takes nothing away", async () => {
+  turso.db.exec("UPDATE abstract_highlights SET zotero_pushed = NULL");
+  await runPushHighlights();
+  assert.deepEqual(JSON.parse(row("h-claim-0001")!.zotero_pushed), { colour: "green", comment: "Mine" });
+
+  editHere("h-link-00001", "comment = 'Typed here', zotero_pushed = NULL", "2026-12-16T10:00:00.000Z");
+  editInZotero("h-link-00001", { annotationComment: "", annotationColor: "#5fb236" }, "2026-12-16T11:00:00Z");
+  await runPushHighlights();
+  assert.deepEqual([row("h-link-00001")!.comment, row("h-link-00001")!.colour], ["Typed here", "green"]);
+  assert.equal(items.get(row("h-link-00001")!.zotero_key)!.data.annotationComment, "Typed here");
+
+  // Left as changed_in_zotero by an earlier version, with the later edit here.
+  editHere("h-link-00001", "comment = 'Later here', zotero_pushed = NULL, zotero_status = 'changed_in_zotero', zotero_synced_at = '2026-12-17T11:00:00.000Z'", "2026-12-17T11:00:00.000Z");
+  editInZotero("h-link-00001", { annotationComment: "Earlier there" }, "2026-12-17T10:00:00Z");
+  await runPushHighlights();
+  assert.equal(row("h-link-00001")!.comment, "Later here");
+  assert.equal(items.get(row("h-link-00001")!.zotero_key)!.data.annotationComment, "Later here");
+});
+
+test("removed here after an edit in Zotero that never came in: removed, with that edit kept", async () => {
+  insert("h-lost-00001", "withpdf2024", "Removed later.", "yellow");
+  await runPushHighlights();
+  editInZotero("h-lost-00001", { annotationComment: "Never seen here" }, "2026-12-18T10:00:00Z");
+  editHere("h-lost-00001", "deleted_at = '2026-12-18T11:00:00.000Z'", "2026-12-18T11:00:00.000Z");
+  await runPushHighlights();
+  assert.equal(row("h-lost-00001"), undefined);
+  assert.equal(kept("h-lost-00001").at(-1)![1].annotationComment, "Never seen here");
+});
+
+test("an edit from a computer whose clock is ahead does not hide later edits made here", async () => {
+  editInZotero("h-link-00001", { annotationComment: "From the future" }, "2036-01-01T00:00:00Z");
+  await runPushHighlights();
+  assert.equal(row("h-link-00001")!.comment, "From the future");
+  assert.ok(Date.parse(row("h-link-00001")!.updated_at) <= Date.now());
+});
+
+test("an annotation gone from a PDF the paper no longer has is made again on the new one, not deleted here", async () => {
+  items.set("PDF00001", { version: 1, data: {} });
+  insert("h-move-00001", "withpdf2024", "Moved with the paper.", "yellow");
+  await runPushHighlights();
+  items.delete(row("h-move-00001")!.zotero_key);
+  writePapers(dir, [paper("withpdf2024", { zotero_item_key: "ITEM0001", zotero_pdf_key: "PDF00009" }), paper("nopdf2023")]);
+  await runPushHighlights();
+  assert.equal(items.get(row("h-move-00001")!.zotero_key)!.data.parentItem, "PDF00009");
+  writePapers(dir, [paper("withpdf2024", { zotero_item_key: "ITEM0001", zotero_pdf_key: "PDF00001" }), paper("nopdf2023")]);
+  await runPushHighlights();
+  turso.db.exec("DELETE FROM abstract_highlights WHERE id = 'h-move-00001'");
 });
 
 test("a highlight deleted in Zotero is deleted here, unless its PDF went too or it was edited here since", async () => {
@@ -228,7 +277,7 @@ test("a highlight deleted in Zotero is deleted here, unless its PDF went too or 
 
   items.set(row("h-gone-00001")!.zotero_key, saved);
   take();
-  editHere("h-gone-00001", "comment = 'A second thought'", "2027-01-07T10:00:00.000Z");
+  editHere("h-gone-00001", "comment = 'A second thought'", "2026-12-17T10:00:00.000Z");
   assert.equal((await runPushHighlights()).created, 1);
   assert.equal(items.get(row("h-gone-00001")!.zotero_key)!.data.annotationComment, "A second thought", "edited here: made again");
 
@@ -256,16 +305,16 @@ test("a great many gone from Zotero at once are not taken as deleted", async () 
 test("removed here, then edited in Zotero after that: it comes back with the edit", async () => {
   insert("h-back-00001", "withpdf2024", "Brought back.", "yellow");
   await runPushHighlights();
-  editHere("h-back-00001", "deleted_at = '2027-01-08T10:00:00.000Z'", "2027-01-08T10:00:00.000Z");
-  editInZotero("h-back-00001", { annotationComment: "Worth keeping" }, "2027-01-08T11:00:00Z");
+  editHere("h-back-00001", "deleted_at = '2026-12-18T10:00:00.000Z'", "2026-12-18T10:00:00.000Z");
+  editInZotero("h-back-00001", { annotationComment: "Worth keeping" }, "2026-12-18T11:00:00Z");
   await runPushHighlights();
   assert.deepEqual([row("h-back-00001")!.deleted_at, row("h-back-00001")!.comment], [null, "Worth keeping"]);
   turso.db.exec("DELETE FROM abstract_highlights WHERE id = 'h-back-00001'");
 });
 
 test("an annotation changed in Zotero between the reading and the write is left alone, and settled by the next run", async () => {
-  editHere("h-claim-0001", "comment = 'Here, first'", "2027-01-09T10:00:00.000Z");
-  beforePatch = () => editInZotero("h-claim-0001", { annotationComment: "In Zotero, second" }, "2027-01-09T11:00:00Z");
+  editHere("h-claim-0001", "comment = 'Here, first'", "2026-12-19T10:00:00.000Z");
+  beforePatch = () => editInZotero("h-claim-0001", { annotationComment: "In Zotero, second" }, "2026-12-19T11:00:00Z");
   assert.equal((await runPushHighlights()).skipped.changed_in_zotero, 1);
   assert.equal(row("h-claim-0001")!.zotero_status, "changed_in_zotero");
   await runPushHighlights();

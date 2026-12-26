@@ -597,6 +597,14 @@ export function HighlightEditor({
   // Refs, so the unmount commit below sees the latest of everything and runs only once.
   const latest = useRef({ comment, actions });
   latest.current = { comment, actions };
+  /** The saved comment that the box started from: what the owner has not touched is never saved back. */
+  const started = useRef((saved ?? "").trim());
+  useEffect(() => {
+    const next = (saved ?? "").trim();
+    // Changed elsewhere (an edit made in Zotero, another device) while nothing was typed here: show it.
+    if (latest.current.comment.trim() === started.current && next !== started.current) setComment(saved ?? "");
+    started.current = next;
+  }, [saved]);
   /** Set by Remove, so closing does not save the comment back onto a removed highlight. */
   const removed = useRef(false);
   const p = paletteOf(colour);
@@ -611,7 +619,7 @@ export function HighlightEditor({
     if (removed.current) return;
     const now = a.current();
     if (!now) return;
-    if ((now.comment ?? "") !== c.trim()) a.update({ comment: c.trim() || undefined });
+    if (c.trim() !== started.current && (now.comment ?? "") !== c.trim()) a.update({ comment: c.trim() || undefined });
   }, []);
   useEffect(() => commitComment, [commitComment]);
 
@@ -624,7 +632,7 @@ export function HighlightEditor({
   const recolour = useCallback((to: PaletteEntry) => {
     const { comment: c, actions: a } = latest.current;
     if (!a.current()) return;
-    a.update({ colour: to.cls, comment: c.trim() || undefined });
+    a.update({ colour: to.cls, ...(c.trim() !== started.current ? { comment: c.trim() || undefined } : {}) });
   }, []);
 
   useEffect(() => {

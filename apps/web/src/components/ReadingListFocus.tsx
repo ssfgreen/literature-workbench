@@ -61,6 +61,10 @@ export const ReadingListFocus: React.FC<Props> = ({ list, nodes, rows, startId, 
   useEffect(() => {
     if (!list.needPasscode && pending.current) flush();
   }, [list.needPasscode, flush]);
+  // Changed elsewhere, with nothing unsaved here: show that text, not the one typed before it.
+  useEffect(() => {
+    if (list.outside && !pending.current) setDraft(null);
+  }, [list.outside]);
   const started = useRef<string | null>(null);
 
   const change = (md: string) => {

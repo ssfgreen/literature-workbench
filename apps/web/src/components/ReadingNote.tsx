@@ -100,6 +100,10 @@ export const ReadingNote: React.FC<Props> = ({ list, paperId, title, zoteroItemK
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stored]);
 
+  useEffect(() => {
+    if (list.outside && !pending.current) setDraft(null);
+  }, [list.outside]);
+
   if (!row) return null;
   const value = draft?.id === paperId ? draft.text : stored;
   const locked = list.mode === "loading" || list.mode === "error";

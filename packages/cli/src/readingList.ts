@@ -342,8 +342,8 @@ export async function upsertReadingListItems(
       current.projects = merged;
     }
     if (shouldWriteNote) {
-      sets.push("note = ?");
-      args.push(note);
+      sets.push("note = ?", "note_updated_at = ?");
+      args.push(note, new Date().toISOString());
       current.note = note;
     }
     if (shouldWriteDepth) {

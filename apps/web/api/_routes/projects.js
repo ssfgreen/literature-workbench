@@ -38,6 +38,7 @@ export const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS project_entry_state (
   notes      TEXT,
   notes_rev  INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
+  notes_updated_at TEXT,
   PRIMARY KEY (project_id, entry_id)
 )`;
 
@@ -105,20 +106,20 @@ export function statementsFor(project, updates, now) {
         statements.push({
           entry_id: u.entry_id,
           notes: true,
-          sql: `INSERT INTO project_entry_state (project_id, entry_id, notes, notes_rev, updated_at)
-                VALUES (?, ?, ?, 1, ?)
+          sql: `INSERT INTO project_entry_state (project_id, entry_id, notes, notes_rev, updated_at, notes_updated_at)
+                VALUES (?, ?, ?, 1, ?, ?)
                 ON CONFLICT(project_id, entry_id) DO UPDATE SET
-                  notes = excluded.notes, notes_rev = project_entry_state.notes_rev + 1, updated_at = excluded.updated_at
+                  notes = excluded.notes, notes_rev = project_entry_state.notes_rev + 1, updated_at = excluded.updated_at, notes_updated_at = excluded.notes_updated_at
                 WHERE project_entry_state.notes_rev = 0`,
-          args: [project, u.entry_id, u.notes, now],
+          args: [project, u.entry_id, u.notes, now, now],
         });
       } else {
         statements.push({
           entry_id: u.entry_id,
           notes: true,
-          sql: `UPDATE project_entry_state SET notes = ?, notes_rev = notes_rev + 1, updated_at = ?
+          sql: `UPDATE project_entry_state SET notes = ?, notes_rev = notes_rev + 1, updated_at = ?, notes_updated_at = ?
                 WHERE project_id = ? AND entry_id = ? AND notes_rev = ?`,
-          args: [u.notes, now, project, u.entry_id, u.base_rev],
+          args: [u.notes, now, now, project, u.entry_id, u.base_rev],
         });
       }
     }
@@ -160,6 +161,14 @@ export function createProjectsHandler(deps = { dbConfigured, query, writeBatch }
   async function ensureTable() {
     if (tableReady) return;
     await deps.query(CREATE_TABLE);
+    const cols = await deps.query("PRAGMA table_info(project_entry_state)");
+    if (!cols.some((c) => String(c.name) === "notes_updated_at")) {
+      try {
+        await deps.query("ALTER TABLE project_entry_state ADD COLUMN notes_updated_at TEXT");
+      } catch (err) {
+        if (!/duplicate column name/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      }
+    }
     tableReady = true;
   }
 
