@@ -240,13 +240,16 @@ Commands:
                                           highlight annotations placed on each paper's PDF (tag lit-abstract).
                                           Where one overlaps your own Zotero highlight the most recent is kept
                                           (an older one in Zotero is removed; table zotero_replaced keeps a copy).
+                                          Brings in first what you changed or deleted in Zotero on the copies
+                                          (the most recent edit wins; table zotero_overwritten keeps the other).
                                           Needs a Zotero key with write access.
   zotero push-notes [--item <id>] [--force] [--dry-run] [--result-file F]
                                           Copy the owner's note on each Reading list paper into Zotero, as one
                                           with your notes on it from project pages
                                           (planning notes such as "[Thesis T4.1 · Skim] ..." are left out)
                                           child note on the paper's item (tag lit-reading-note). A note edited in
-                                          Zotero is left alone unless --force. The Learn view's notes go too, as
+                                          Zotero comes back into the viewer first (the most recent edit wins, part by
+                                          part; --force: overwrite it). The Learn view's notes go too, as
                                           one "Critical reading notes" note per lesson (tag lit-learning-note).
                                           Needs write access.
   zotero sync [--full [--screen-all | --screen-since YYYY-MM-DD]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F] [--db]

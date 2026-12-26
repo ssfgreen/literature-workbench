@@ -179,6 +179,8 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
   /** Set by a failure: nothing is sent on its own again until Retry, the passcode or a new change. */
   const heldRef = useRef(false);
   const needPasscodeRef = useRef(false);
+  /** When `update` last ran: showing the page fires both visibilitychange and focus. */
+  const updatedAtRef = useRef(0);
 
   /** Merge this tab's queue with the stored one, dropping `done`, and write it back. */
   const syncPending = useCallback((done: Set<string> = new Set()) => {
@@ -315,6 +317,24 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
     void load();
   }, [load]);
 
+  /** Take in what changed elsewhere (another device, an edit made in Zotero), without a loading state. */
+  const update = useCallback(async () => {
+    if (sendingRef.current || Date.now() - updatedAtRef.current < 5000) return;
+    updatedAtRef.current = Date.now();
+    const before = confirmedRef.current;
+    try {
+      const res = await fetch("/api/abstract-highlights", { signal: timeoutSignal(20000) });
+      const data = await readJson(res);
+      if (classifyGet(res.status, data) !== "ok") return;
+      // Something was saved meanwhile: its answer is newer than this one.
+      if (sendingRef.current || confirmedRef.current !== before || modeRef.current !== "database") return;
+      confirmedRef.current = cleanRows(data?.rows);
+      refresh();
+    } catch {
+      // What is shown stays; the next time the page is shown tries again.
+    }
+  }, [refresh]);
+
   const push = useCallback(
     (change: { upsert: AbstractHighlight } | { delete: string }) => {
       if (modeRef.current === "loading" || modeRef.current === "error") return;
@@ -369,7 +389,7 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
         if (pendingRef.current.length) {
           heldRef.current = false;
           void drain();
-        }
+        } else void update();
       }
     };
     const stored = (e: StorageEvent) => {
@@ -380,14 +400,16 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
       refresh();
     };
     window.addEventListener("online", again);
+    window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);
     window.addEventListener("storage", stored);
     return () => {
       window.removeEventListener("online", again);
+      window.removeEventListener("focus", again);
       document.removeEventListener("visibilitychange", again);
       window.removeEventListener("storage", stored);
     };
-  }, [drain, load, refresh, syncPending]);
+  }, [drain, load, refresh, syncPending, update]);
 
   const { byPaper, byId } = useMemo(() => {
     const m = new Map<string, AbstractHighlight[]>();

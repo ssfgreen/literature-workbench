@@ -86,14 +86,19 @@ export function textContent(n: HtmlNode): string {
 
 const escapeInline = (s: string): string => s.replace(/([\\`*_[\]])/g, "\\$1");
 
-function inline(nodes: HtmlNode[]): string {
+/** What the caller wants beyond the plain conversion: `underline` keeps <u>, which Markdown has no mark for. */
+export interface MarkdownOptions {
+  underline?: boolean;
+}
+
+function inline(nodes: HtmlNode[], o: MarkdownOptions): string {
   let out = "";
   for (const n of nodes) {
     if (n.tag === "#text") {
       out += escapeInline((n.text ?? "").replace(/\s+/g, " "));
       continue;
     }
-    const inner = () => inline(n.children);
+    const inner = () => inline(n.children, o);
     switch (n.tag) {
       case "br":
         out += "  \n";
@@ -135,6 +140,11 @@ function inline(nodes: HtmlNode[]): string {
       case "img":
         out += n.attrs.alt ? `[image: ${escapeInline(n.attrs.alt)}]` : "[image]";
         break;
+      case "u": {
+        const t = inner().trim();
+        out += o.underline && t ? `<u>${t}</u>` : inner();
+        break;
+      }
       default:
         // span (highlight, citation, underline), u, font, and anything unknown: keep the text.
         out += inner();
@@ -147,11 +157,11 @@ function hasBlockChild(n: HtmlNode): boolean {
   return n.children.some((c) => BLOCK.has(c.tag));
 }
 
-function blocks(nodes: HtmlNode[], listDepth = 0): string[] {
+function blocks(nodes: HtmlNode[], o: MarkdownOptions, listDepth = 0): string[] {
   const out: string[] = [];
   let pendingInline: HtmlNode[] = [];
   const flush = () => {
-    const t = inline(pendingInline).trim();
+    const t = inline(pendingInline, o).trim();
     if (t) out.push(t);
     pendingInline = [];
   };
@@ -168,20 +178,20 @@ function blocks(nodes: HtmlNode[], listDepth = 0): string[] {
       case "h4":
       case "h5":
       case "h6": {
-        const t = inline(n.children).replace(/\s*\n\s*/g, " ").trim();
+        const t = inline(n.children, o).replace(/\s*\n\s*/g, " ").trim();
         if (t) out.push(`${"#".repeat(Number(n.tag[1]))} ${t}`);
         break;
       }
       case "p":
       case "div":
-        if (hasBlockChild(n)) out.push(...blocks(n.children, listDepth));
+        if (hasBlockChild(n)) out.push(...blocks(n.children, o, listDepth));
         else {
-          const t = inline(n.children).trim();
+          const t = inline(n.children, o).trim();
           if (t) out.push(t);
         }
         break;
       case "blockquote": {
-        const inner = blocks(n.children, listDepth).join("\n\n");
+        const inner = blocks(n.children, o, listDepth).join("\n\n");
         if (inner) out.push(inner.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n"));
         break;
       }
@@ -200,22 +210,22 @@ function blocks(nodes: HtmlNode[], listDepth = 0): string[] {
           const bullet = n.tag === "ol" ? `${i++}.` : "-";
           const inlineKids = li.children.filter((c) => !(c.tag === "ul" || c.tag === "ol"));
           const nested = li.children.filter((c) => c.tag === "ul" || c.tag === "ol");
-          const body = blocks(inlineKids, listDepth + 1).join(" ").replace(/\n+/g, " ").trim();
+          const body = blocks(inlineKids, o, listDepth + 1).join(" ").replace(/\n+/g, " ").trim();
           lines.push(`${"  ".repeat(listDepth)}${bullet} ${body}`);
-          for (const sub of nested) lines.push(...blocks([sub], listDepth + 1));
+          for (const sub of nested) lines.push(...blocks([sub], o, listDepth + 1));
         }
         if (lines.length) out.push(lines.join("\n"));
         break;
       }
       case "li": {
-        const t = blocks(n.children, listDepth).join(" ").trim();
+        const t = blocks(n.children, o, listDepth).join(" ").trim();
         if (t) out.push(`- ${t}`);
         break;
       }
       case "table": {
         const rows: string[][] = [];
         const walk = (x: HtmlNode) => {
-          if (x.tag === "tr") rows.push(x.children.filter((c) => c.tag === "td" || c.tag === "th").map((c) => inline(c.children).replace(/\|/g, "\\|").trim()));
+          if (x.tag === "tr") rows.push(x.children.filter((c) => c.tag === "td" || c.tag === "th").map((c) => inline(c.children, o).replace(/\|/g, "\\|").trim()));
           else x.children.forEach(walk);
         };
         walk(n);
@@ -227,7 +237,7 @@ function blocks(nodes: HtmlNode[], listDepth = 0): string[] {
         break;
       }
       case "tr":
-        out.push(inline(n.children).trim());
+        out.push(inline(n.children, o).trim());
         break;
     }
   }
@@ -236,9 +246,9 @@ function blocks(nodes: HtmlNode[], listDepth = 0): string[] {
 }
 
 /** Convert a Zotero note's HTML to Markdown. */
-export function htmlToMarkdown(html: string): string {
+export function htmlToMarkdown(html: string, options: MarkdownOptions = {}): string {
   const tree = parseHtml(html ?? "");
-  return blocks(tree.children)
+  return blocks(tree.children, options)
     .join("\n\n")
     .replace(/[ \t]+$/gm, (m) => (m === "  " ? m : ""))
     .replace(/\n{3,}/g, "\n\n")

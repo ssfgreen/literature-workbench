@@ -5,6 +5,7 @@ import type { ReadingList, ReadingListItem } from "../utils/readingListStore";
 import { FocusFrame } from "./projects/FocusFrame";
 import { RichNotes } from "./projects/RichNotes";
 import { ReadingListNotice } from "./ReadingListTable";
+import { useDropStaleDraft } from "../utils/staleDraft";
 
 /** The server keeps up to this many characters of a reading list note. */
 export const MAX_LIST_NOTE = 2000;
@@ -61,6 +62,7 @@ export const ReadingListFocus: React.FC<Props> = ({ list, nodes, rows, startId, 
   useEffect(() => {
     if (!list.needPasscode && pending.current) flush();
   }, [list.needPasscode, flush]);
+  useDropStaleDraft(list, draft, () => setDraft(null), pending);
   const started = useRef<string | null>(null);
 
   const change = (md: string) => {

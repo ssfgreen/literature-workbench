@@ -16,7 +16,7 @@ const depthOf = (id: string) => (turso.db.prepare("SELECT depth FROM reading_lis
 test("a table made before depth existed gains the column, once", async () => {
   turso.db.exec(`CREATE TABLE reading_list (item_id TEXT PRIMARY KEY, added_at TEXT NOT NULL, position REAL NOT NULL,
     status TEXT NOT NULL DEFAULT 'to_read', note TEXT)`);
-  assert.deepEqual(await ensureReadingListColumns(db), ["projects", "depth", "work_id"]);
+  assert.deepEqual(await ensureReadingListColumns(db), ["projects", "depth", "work_id", "note_updated_at"]);
   assert.deepEqual(await ensureReadingListColumns(db), []);
   turso.db.exec("DROP TABLE reading_list");
   turso.db.exec(fs.readFileSync(new URL("../db/schema.sql", import.meta.url), "utf8"));

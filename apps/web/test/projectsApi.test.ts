@@ -68,7 +68,7 @@ test("the notes statement carries the notes_rev guard; status and priority do no
   assert.doesNotMatch(s[0].sql, /notes_rev/);
   assert.match(s[1].sql, /^UPDATE project_entry_state SET notes = \?, notes_rev = notes_rev \+ 1/);
   assert.match(s[1].sql, /AND notes_rev = \?/);
-  assert.deepEqual(s[1].args, ["n", "now", "example-project", "a", 3]);
+  assert.deepEqual(s[1].args, ["n", "now", "now", "example-project", "a", 3]);
   assert.equal(s[1].notes, true);
   assert.match(s[2].sql, /WHERE project_entry_state\.notes_rev = 0/);
   for (const st of s) assert.ok(!st.sql.includes("'"), "values go through args");

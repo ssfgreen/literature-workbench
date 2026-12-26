@@ -101,6 +101,8 @@ export const READING_LIST_ADDED_COLUMNS: ReadonlyArray<[string, string]> = [
   ["projects", "TEXT NOT NULL DEFAULT '[]'"],
   ["depth", "TEXT CHECK (depth IS NULL OR depth IN ('full_read','structured_skim','abstract'))"],
   ["work_id", "TEXT"],
+  // When the note was last changed, to tell which of two edits is the later (see zoteroPull.ts).
+  ["note_updated_at", "TEXT"],
 ];
 
 /** Add any column of READING_LIST_ADDED_COLUMNS the table lacks. Returns the names added. Safe to repeat. */
@@ -340,8 +342,8 @@ export async function upsertReadingListItems(
       current.projects = merged;
     }
     if (shouldWriteNote) {
-      sets.push("note = ?");
-      args.push(note);
+      sets.push("note = ?", "note_updated_at = ?");
+      args.push(note, new Date().toISOString());
       current.note = note;
     }
     if (shouldWriteDepth) {

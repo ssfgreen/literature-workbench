@@ -3,6 +3,7 @@ import type { ReadingList } from "../utils/readingListStore";
 import { RichNotes } from "./projects/RichNotes";
 import { MAX_LIST_NOTE } from "./ReadingListFocus";
 import "./projects/projects.css";
+import { useDropStaleDraft } from "../utils/staleDraft";
 
 const SAVE_AFTER_MS = 900;
 const WAITING_KEY = "lit_reading_note_waiting_v1";
@@ -89,16 +90,9 @@ export const ReadingNote: React.FC<Props> = ({ list, paperId, title, zoteroItemK
     for (const id of ids) if (listRef.current.byId.has(id)) listRef.current.setNote(id, w[id]);
     writeWaiting({});
   }, [list.needPasscode, list.mode, flush]);
-  // A newer note saved elsewhere (focus mode, another panel) replaces an idle draft here.
+  // A newer note saved elsewhere (focus mode, another panel, Zotero) replaces an idle draft here.
   const stored = row?.note ?? "";
-  useEffect(() => {
-    if (draft && draft.id === paperId && !pending.current && draft.text.trim() !== stored.trim()) {
-      const editing = document.activeElement?.closest(".reading-note");
-      if (!editing) setDraft(null);
-    }
-    // Only when the stored note changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stored]);
+  useDropStaleDraft(list, draft, () => setDraft(null), pending);
 
   if (!row) return null;
   const value = draft?.id === paperId ? draft.text : stored;
