@@ -22,6 +22,8 @@ const own = (key: string, text: string, color: string, comment = "") => ({
 let annotations = [own("OWNAAAA1", "We ran a study with 16 employees, and it went well", "#aaaaaa")];
 const writes: string[] = [];
 let failDeletes = false;
+/** Zotero does the delete, but the answer is lost. */
+let loseDeletes = false;
 const server = http.createServer((req, res) => {
   const send = (body: unknown) => {
     res.writeHead(200, { "Content-Type": "application/json", "Last-Modified-Version": "5" });
@@ -32,6 +34,10 @@ const server = http.createServer((req, res) => {
   if (url.startsWith("/keys/")) return send({ userID: 4242, access: { user: { write: true } } });
   if (url.includes("/children")) return send(annotations);
   if (url.endsWith("/file")) return res.end("%PDF-" + " ".repeat(2000));
+  if (req.method === "DELETE" && loseDeletes) {
+    annotations = annotations.filter((a) => !url.endsWith(a.key));
+    return res.destroy();
+  }
   if (req.method === "DELETE" && failDeletes) {
     res.writeHead(400);
     return res.end();
@@ -163,6 +169,62 @@ test("a replacement that could not be finished is finished by the next run", asy
   const second = await runPushHighlights();
   assert.deepEqual([second.created, second.updated, second.replaced, annotations.length], [0, 0, 1, 1]);
   assert.equal((await runPushHighlights()).checked, 0);
+});
+
+/** A run that made the newer highlight but could not remove the owner's older one. */
+async function halfReplaced(comment = "") {
+  const db = openDb();
+  await db.execute("DELETE FROM abstract_highlights");
+  await db.execute("DELETE FROM zotero_replaced");
+  annotations = [own("OWNDDDD1", "We ran a study with 16 employees", "#aaaaaa", comment)];
+  await db.execute(`INSERT INTO abstract_highlights (id, paper_id, start, "end", quote, colour, created_at, updated_at) VALUES ('new-one', 'a2024', 0, 9, 'study with 16 employees', 'green', '2026-03-01T00:00:00.000Z', '2026-03-01T00:00:00.000Z')`);
+  failDeletes = true;
+  await runPushHighlights();
+  failDeletes = false;
+  assert.equal(annotations.length, 2);
+  return { db, saved: async () => (await db.execute("SELECT key, pending FROM zotero_replaced")).rows.map((r) => [String(r[0]), Number(r[1])]) };
+}
+
+test("the copy of a removed highlight is kept when the answer to its removal was lost", async () => {
+  const { saved } = await halfReplaced();
+  loseDeletes = true;
+  await runPushHighlights();
+  loseDeletes = false;
+  assert.deepEqual([annotations.length, await saved()], [1, [["OWNDDDD1", 1]]]);
+  await runPushHighlights();
+  assert.deepEqual([annotations.length, await saved()], [1, [["OWNDDDD1", 0]]]);
+});
+
+test("the owner's highlight stays when the newer one was removed from Zotero, or lacks its comment there", async () => {
+  await halfReplaced();
+  annotations = annotations.filter((a) => a.key === "OWNDDDD1");
+  assert.equal((await runPushHighlights()).replaced, 0);
+  assert.equal(annotations.length, 1);
+
+  await halfReplaced("Old thought");
+  annotations[1].data.annotationComment = "Edited in Zotero";
+  assert.equal((await runPushHighlights()).replaced, 0);
+  assert.equal(annotations.length, 2);
+});
+
+test("the older record's copy is taken out by the next run when it could not be at first", async () => {
+  const db = openDb();
+  await db.execute("DELETE FROM abstract_highlights");
+  annotations = [];
+  const add = (id: string, paperId: string, at: string) =>
+    db.execute(`INSERT INTO abstract_highlights (id, paper_id, start, "end", quote, colour, created_at, updated_at) VALUES (?, ?, 0, 9, 'study with 16 employees', 'green', ?, ?)`, [id, paperId, at, at]);
+  await add("scr-old", "scr-a", "2026-03-01T00:00:00.000Z");
+  await runPushHighlights();
+  await add("paper-new", "a2024", "2026-03-02T00:00:00.000Z");
+  failDeletes = true;
+  await runPushHighlights();
+  failDeletes = false;
+  assert.equal(annotations.length, 2);
+  await runPushHighlights();
+  assert.equal(annotations.length, 1);
+  const before = writes.length;
+  await runPushHighlights();
+  assert.equal(writes.length, before);
 });
 
 test("highlights that only touch do not overlap", () => {

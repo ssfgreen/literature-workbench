@@ -390,7 +390,9 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
   await db.execute(CREATE_TABLE);
   await db.execute(CREATE_REPLACED_TABLE);
   if (!(await db.execute("PRAGMA table_info(zotero_replaced)")).rows.some((r) => String(r[1]) === "pending"))
-    await db.execute("ALTER TABLE zotero_replaced ADD COLUMN pending INTEGER NOT NULL DEFAULT 0");
+    await db.execute("ALTER TABLE zotero_replaced ADD COLUMN pending INTEGER NOT NULL DEFAULT 0").catch((err) => {
+      if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    });
   const unfinished = new Set<string>();
   for (const r of (await db.execute("SELECT replaced_by FROM zotero_replaced WHERE pending = 1")).rows) for (const id of JSON.parse(String(r[0])) as string[]) unfinished.add(id);
   const cols = new Set((await db.execute("PRAGMA table_info(abstract_highlights)")).rows.map((r) => String(r[1])));
@@ -410,6 +412,8 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
        FROM abstract_highlights ORDER BY paper_id, start`
   );
   const rows: HighlightRow[] = res.rows.map((v) => Object.fromEntries(res.columns.map((c, i) => [c, v[i]])) as unknown as HighlightRow);
+  // One that Zotero refused waits for an edit, as any other does.
+  for (const r of rows) if (!r.zotero_key && r.zotero_status === "failed" && !needsPush(r)) unfinished.delete(r.id);
   const papers = readJsonl<Paper>(PATHS.papersJsonl);
   const screening = readJsonl<ScreeningDecision>(PATHS.screeningLogJsonl);
   const keys = pdfKeys(papers, screening);
@@ -553,9 +557,12 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
     // A highlight's range never changes once made (only its colour and comment can), so one already in
     // Zotero on this PDF is only patched, and the PDF is read just for the others.
     const inZotero = (r: HighlightRow) => Boolean(r.zotero_key && r.zotero_position && r.zotero_pdf_key === k.key);
-    const annotations = list.every((r) => inZotero(r) && !unfinished.has(r.id)) ? [] : await annotationsOn(k.key);
+    const readPdfList = !list.every((r) => inZotero(r) && !unfinished.has(r.id));
+    const annotations = readPdfList ? await annotationsOn(k.key) : [];
+    /** Written to Zotero, comment and all, by this run. */
+    const written = new Set<string>();
     // Nothing new, and what stood for these highlights still does: no need to read the PDF.
-    if (list.every((r) => r.zotero_status === "covered" && !needsPush(r) && coveredBy(r, annotations))) {
+    if (list.every((r) => r.zotero_status === "covered" && !r.zotero_key && !needsPush(r) && coveredBy(r, annotations))) {
       for (const r of list) skip(r, "covered");
       return;
     }
@@ -610,8 +617,14 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
     }
     const { covered, replaced } = settleOverlaps(placed.filter((p) => !superseded.has(p.row.id)), annotations);
     for (const id of superseded.keys()) covered.add(id);
-    if (!opts.dryRun) {
-      for (const id of ids) await db.execute("DELETE FROM zotero_replaced WHERE pending = 1 AND paper_id = ?", [id]);
+    if (!opts.dryRun && readPdfList) {
+      const there = new Set(annotations.map((a) => a.key));
+      for (const id of ids)
+        for (const [key] of (await db.execute("SELECT key FROM zotero_replaced WHERE pending = 1 AND paper_id = ?", [id])).rows) {
+          // Gone from Zotero: the last run did remove it, and this is the only copy. Still there: decided again now.
+          if (there.has(String(key))) await db.execute("DELETE FROM zotero_replaced WHERE key = ? AND pending = 1", [key]);
+          else await db.execute("UPDATE zotero_replaced SET pending = 0 WHERE key = ?", [key]);
+        }
       for (const { annotation, by } of replaced)
         await db.execute("INSERT OR REPLACE INTO zotero_replaced (key, paper_id, data, replaced_by, replaced_at, pending) VALUES (?, ?, ?, ?, ?, 1)", [
           annotation.key,
@@ -646,6 +659,7 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
         }
         const out = await zoteroWrite("PATCH", `${base}/items/${r.zotero_key}`, patch, version);
         if (out.status === 204) {
+          written.add(r.id);
           result.updated++;
           result.details.push({ id: r.id, paper_id: r.paper_id, outcome: "updated" });
           if (await record(r, { zotero_version: out.version ?? version }, "synced")) r.zotero_synced_at = r.updated_at;
@@ -712,6 +726,7 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
         }
         claimed.add(key);
       }
+      written.add(r.id);
       result.created++;
       result.details.push({ id: r.id, paper_id: r.paper_id, outcome: prior && key === prior.key ? "found_again" : "created", page });
       const kept = await record(r, { zotero_key: key, zotero_version: version, zotero_position: positionOf(loc), zotero_pdf_key: k.key }, "synced");
@@ -729,6 +744,8 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
     for (const { row } of placed) {
       const heir = superseded.get(row.id);
       if (!heir?.zotero_key || needsPush(heir) || !row.zotero_key || opts.dryRun) continue;
+      // Marked first: `covered` rows are looked at on every run, so a removal that fails is tried again.
+      await record(row, {}, "covered");
       const out = await zoteroWrite("DELETE", `${base}/items/${row.zotero_key}`, undefined, row.zotero_version);
       if (out.status !== 204 && out.status !== 404) continue;
       await record(row, { zotero_key: null, zotero_version: null, zotero_position: null, zotero_pdf_key: null }, "covered");
@@ -744,6 +761,18 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
       }
       const comment = squash(annotation.data.annotationComment);
       if (!by.every((r) => r.zotero_key && !needsPush(r)) || !squash(by[0].comment).includes(comment)) continue;
+      // What the table says is not enough to remove the owner's highlight on: what takes its place must have
+      // been written just now, or be in Zotero as listed, with the comment.
+      const inPlace = by.every((r, i) => {
+        if (written.has(r.id)) return true;
+        const live = annotations.find((a) => a.key === r.zotero_key);
+        return Boolean(live) && (i > 0 || squash(live!.data.annotationComment).includes(comment));
+      });
+      if (!inPlace) {
+        await db.execute("DELETE FROM zotero_replaced WHERE key = ? AND pending = 1", [annotation.key]);
+        result.details.push({ ...outcome, outcome: "not replaced: the newer highlight was changed or removed in Zotero" });
+        continue;
+      }
       let out: Awaited<ReturnType<typeof zoteroWrite>>;
       try {
         out = await zoteroWrite("DELETE", `${base}/items/${annotation.key}`, undefined, annotation.version);
