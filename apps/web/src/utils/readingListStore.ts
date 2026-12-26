@@ -85,8 +85,6 @@ export interface ReadingList {
   allProjects: string[];
   /** "database": saved for every device. "browser": kept in this browser only. */
   mode: "loading" | "database" | "browser" | "error";
-  /** Goes up when notes changed elsewhere (an edit made in Zotero, another device) come in: an editor with nothing unsaved shows them. */
-  outside: number;
   /** True while a change is on its way to the database. */
   saving: boolean;
   error?: string;
@@ -393,7 +391,6 @@ export function useReadingList(): ReadingList {
 
   // Shown again, or back from another window (Zotero, say): take in what changed elsewhere, so that a note
   // is not typed on from an older text.
-  const [outside, setOutside] = useState(0);
   const refreshedAtRef = useRef(0);
   useEffect(() => {
     const again = () => {
@@ -404,10 +401,8 @@ export function useReadingList(): ReadingList {
       void loadReadingList().then((remote) => {
         // Something was saved meanwhile: its answer is newer than this one.
         if (!remote.available || confirmedRef.current !== before || sendingRef.current || queueRef.current.length || refusedRef.current) return;
-        const notes = new Map(before.map((it) => [it.item_id, it.note ?? ""]));
         confirmedRef.current = remote.items;
         show(remote.items);
-        if (remote.items.some((it) => notes.has(it.item_id) && notes.get(it.item_id) !== (it.note ?? ""))) setOutside((n) => n + 1);
       });
     };
     document.addEventListener("visibilitychange", again);
@@ -476,7 +471,6 @@ export function useReadingList(): ReadingList {
     tagsById,
     allProjects,
     mode,
-    outside,
     saving: pendingCount > 0,
     error,
     loadError,

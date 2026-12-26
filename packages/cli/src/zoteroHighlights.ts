@@ -625,6 +625,8 @@ export async function runPushHighlights(opts: PushOptions = {}): Promise<PushRes
         m.tookZotero = true;
       }
       if (m.comment.length > MAX_COMMENT) {
+        // Removed here, so the annotation is about to go.
+        if (r.deleted_at && !opts.dryRun) await keepOverwritten(db, "highlight", r.id, "zotero", item.data);
         result.details.push({ id: r.id, paper_id: r.paper_id, outcome: `comment in Zotero is over ${MAX_COMMENT} characters: not brought in` });
         continue;
       }

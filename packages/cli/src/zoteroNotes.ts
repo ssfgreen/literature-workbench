@@ -342,14 +342,14 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
         if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
       });
     const paperOf = entryPapers(projectEntries(), [...screening, ...papers]);
-    for (const r of (await db.execute("SELECT entry_id, project_id, notes, notes_rev, COALESCE(notes_updated_at, updated_at) FROM project_entry_state WHERE notes IS NOT NULL ORDER BY entry_id, project_id")).rows) {
+    for (const r of (await db.execute("SELECT entry_id, project_id, notes, notes_rev, COALESCE(notes_updated_at, updated_at) FROM project_entry_state ORDER BY entry_id, project_id")).rows) {
       const id = paperOf.get(String(r[0])) ?? String(r[0]);
       partsOf.set(id, [
         ...(partsOf.get(id) ?? []),
         {
           id: `${r[1]}:${r[0]}`,
           heading: String(r[1]).toUpperCase(),
-          note: String(r[2]).trim(),
+          note: String(r[2] ?? "").trim(),
           updated_at: r[4] as string | null,
           max: MAX_PROJECT_NOTE,
           // As the viewer writes it: a page open on it sees the new revision, and asks before writing over it.
@@ -529,14 +529,23 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
       const there = noteBody(html, title);
       const base = same(row.pushed_note ?? "");
       // Zotero changed the note's HTML or its other fields, not what it says; or the owner emptied it, which is a deletion.
-      if (there === base || !there) continue;
+      if (there === base && !cannotHold(html)) {
+        // Taken as seen, or the next copy would be refused for the HTML's sake.
+        const seen = { zotero_version: item.version, zotero_status: "synced", refused_note: null };
+        if (!opts.dryRun) await db.execute("UPDATE zotero_note_sync SET zotero_version = ?, zotero_status = ?, refused_note = ? WHERE item_id = ?", [seen.zotero_version, seen.zotero_status, seen.refused_note, id]);
+        prior.set(id, { ...row, ...seen });
+        continue;
+      }
+      if (!there) continue;
       if (cannotHold(html)) {
         leave("it holds an image, a table or a citation, which the viewer cannot");
         continue;
       }
 
       // The parts it had when it was last the same on both sides: several, each under its heading, or one.
-      const were: PushedPart[] = row.parts ? JSON.parse(row.parts) : joinParts(parts) === row.pushed_note ? JSON.parse(partList(parts)) : [];
+      let were: PushedPart[] = JSON.parse(row.parts ?? partList(parts));
+      // Copied before `parts` was kept: today's parts, if what was copied is made of just those.
+      if (!row.parts && (were.length > 1 ? !splitParts(base, were.map((p) => p.heading)) : parts.some((p) => splitParts(base.split(/\n(?=## )/)[0], [p.heading])))) were = [];
       const headings = were.map((p) => p.heading);
       const split = (body: string) => (were.length > 1 ? splitParts(body, headings) : were.length ? [body] : null);
       const thereParts = split(there);

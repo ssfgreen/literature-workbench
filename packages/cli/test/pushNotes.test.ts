@@ -269,6 +269,24 @@ test("a note edited here while its paper had no Zotero item does not go back to 
   assert.match(inZotero("inzotero2024"), /Newer/);
 });
 
+test("copied before its parts were kept, then edited on both sides: the later edit wins", async () => {
+  turso.db.exec("UPDATE zotero_note_sync SET parts = NULL, zotero_status = 'changed_in_zotero', refused_note = 'Typed here' WHERE item_id = 'inzotero2024'");
+  setNote("inzotero2024", "Typed here");
+  turso.db.exec("UPDATE reading_list SET note_updated_at = '2026-12-19T15:00:00.000Z'");
+  editInZotero("inzotero2024", (h) => h.replace("Newer", "Typed later there"), "2026-12-19T16:00:00Z");
+  assert.equal((await runPushNotes()).pulled, 1);
+  assert.equal(listNote("inzotero2024"), "Typed later there");
+});
+
+test("a change in Zotero that leaves the words alone does not hold up later copies", async () => {
+  editInZotero("inzotero2024", (h) => h.replace("Typed later there", "- a dash line, typed</p><p>1. and a number"), "2026-12-19T17:00:00Z");
+  await runPushNotes();
+  editInZotero("inzotero2024", (h) => h, "2026-12-19T18:00:00Z");
+  setNote("inzotero2024", "Written after that");
+  assert.equal((await runPushNotes()).updated, 1);
+  assert.match(inZotero("inzotero2024"), /Written after that/);
+});
+
 test("a note that cannot be brought back is left alone, not retried, and --force overwrites it", async () => {
   editInZotero("inzotero2024", () => `<h1>Reading note</h1><p>${"Too long. ".repeat(300)}</p>`, "2026-12-21T10:00:00Z");
   setNote("inzotero2024", "Changed in the viewer.");
