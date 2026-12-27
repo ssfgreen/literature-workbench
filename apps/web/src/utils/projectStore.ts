@@ -23,7 +23,7 @@ import { syncPasscodeHeaders } from "./syncAuth.ts";
 
 export type ProjectStatus = "to_read" | "reading" | "done";
 /** As in projectTypes.ts; declared here so the store does not depend on the seed's types. */
-export type ProjectPriority = "full" | "skim" | "cite" | "aside";
+export type ProjectPriority = "key" | "full" | "skim" | "cite" | "aside";
 
 export interface ProjectEntryState {
   entry_id: string;
@@ -133,7 +133,7 @@ const DRAFT_PREFIX = "lit_project_draft_v1:";
 const DISCARDED_PREFIX = "lit_project_discarded_v1:";
 const ENDPOINT = "/api/projects";
 const STATUSES = new Set<string>(["to_read", "reading", "done"]);
-const PRIORITIES = new Set<string>(["full", "skim", "cite", "aside"]);
+const PRIORITIES = new Set<string>(["key", "full", "skim", "cite", "aside"]);
 
 // ---------------------------------------------------------------------------------------------
 // Pure parts (unit tested)

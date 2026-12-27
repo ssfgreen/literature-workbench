@@ -4,7 +4,8 @@ import { loadProjectIndex, loadProjectSeed } from "../../utils/projectLoad";
 import { resolveEntries } from "../../utils/projectMatch";
 import type { ListStatuses, Status } from "../../utils/projectModel";
 import { activeFilterCount, setProjectNav, useProjectNav } from "../../utils/projectNav";
-import { useProjectState } from "../../utils/projectStore";
+import { useProjectState, type ProjectState } from "../../utils/projectStore";
+import { stateForList, stateIdOf } from "../../utils/sharedState";
 import type { ProjectIndexItem, ProjectSeed } from "../../utils/projectTypes";
 import type { ReadingList } from "../../utils/readingListStore";
 import type { TabKey } from "../../utils/urlRouter";
@@ -100,9 +101,9 @@ export const SideOpener: React.FC = () => {
  * Holds one project's data for the sidebar and the project view: loads the seed, owns the owner's saved
  * state and the catalogue links, and publishes them (see bridge.ts). Renders nothing.
  */
-const ProjectHost: React.FC<{ item: ProjectIndexItem; nodes: Map<string, PaperNode>; list: ReadingList }> = ({ item, nodes, list }) => {
+const ProjectHost: React.FC<{ item: ProjectIndexItem; shared: ProjectState; nodes: Map<string, PaperNode>; list: ReadingList }> = ({ item, shared, nodes, list }) => {
   const [seed, setSeed] = useState<ProjectSeed | null>(null);
-  const store = useProjectState(item.id);
+  const store = useMemo(() => stateForList(shared, item), [shared, item]);
   const attempt = useLoadAttempt();
   useEffect(() => {
     let live = true;
@@ -122,6 +123,18 @@ const ProjectHost: React.FC<{ item: ProjectIndexItem; nodes: Map<string, PaperNo
   }, [item.id, seed, store, links, listStatuses]);
   useEffect(() => () => withdrawModel(item.id), [item.id]);
   return null;
+};
+
+/** Owns one saved state and hands it to every list that uses it, so an edit in one shows in the others. */
+const StateHost: React.FC<{ stateId: string; items: ProjectIndexItem[]; nodes: Map<string, PaperNode>; list: ReadingList }> = ({ stateId, items, nodes, list }) => {
+  const shared = useProjectState(stateId);
+  return (
+    <>
+      {items.map((p) => (
+        <ProjectHost key={p.id} item={p} shared={shared} nodes={nodes} list={list} />
+      ))}
+    </>
+  );
 };
 
 const usePhone = (): boolean => {
@@ -192,7 +205,9 @@ export const ProjectScopeBar: React.FC<{ listCount: number; nodes: Map<string, P
 
   // The hosts sit beside the sidebar element, never inside it, so crossing the phone breakpoint (which
   // swaps <aside> for <div>) does not remount them and lose their state.
-  const hosts = index.map((p) => <ProjectHost key={p.id} item={p} nodes={nodes} list={list} />);
+  const hosts = [...new Set(index.map(stateIdOf))].map((id) => (
+    <StateHost key={id} stateId={id} items={index.filter((p) => stateIdOf(p) === id)} nodes={nodes} list={list} />
+  ));
   // Back to the button that opened the sheet: the project header's, when it has one, or this row's.
   const close = () => {
     setSheet(false);

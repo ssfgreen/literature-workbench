@@ -22,7 +22,7 @@ export function enterFocusMode(entry: string | null, from: "table" | "read" | "d
 
 /**
  * Focus mode for a project: one abstract and the owner's notes on it. "Next" goes to the next work not yet
- * done in priority order (every Read in full, then Skim, then Cite only, then Set aside), under the
+ * done in priority order (every Key, then Read in full, then Skim, then Cite only, then Set aside), under the
  * filters and section already chosen.
  */
 export const FocusReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {

@@ -335,6 +335,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
       ]);
     }
   }
+  // Rows named list:<list>:<entry> hold only a list's own priority (see sharedState.ts in the viewer).
   // The notes on projects' pages, which are all the owner's (the page's planning text is in its seed).
   if (tables.has("project_entry_state")) {
     if (!(await db.execute("PRAGMA table_info(project_entry_state)")).rows.some((r) => String(r[1]) === "notes_updated_at"))
@@ -342,7 +343,7 @@ export async function runPushNotes(opts: { dryRun?: boolean; item?: string; forc
         if (!/duplicate column/i.test(err instanceof Error ? err.message : String(err))) throw err;
       });
     const paperOf = entryPapers(projectEntries(), [...screening, ...papers]);
-    for (const r of (await db.execute("SELECT entry_id, project_id, notes, notes_rev, COALESCE(notes_updated_at, updated_at) FROM project_entry_state ORDER BY entry_id, project_id")).rows) {
+    for (const r of (await db.execute("SELECT entry_id, project_id, notes, notes_rev, COALESCE(notes_updated_at, updated_at) FROM project_entry_state WHERE entry_id NOT LIKE 'list:%' ORDER BY entry_id, project_id")).rows) {
       const id = paperOf.get(String(r[0])) ?? String(r[0]);
       partsOf.set(id, [
         ...(partsOf.get(id) ?? []),

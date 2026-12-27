@@ -269,6 +269,7 @@
   white-space: nowrap;
 }
 .proj-chip:disabled { cursor: default; opacity: 0.7; }
+.proj-chip-key { background: var(--amber); color: #fff; }
 .proj-chip-full { background: var(--ink); color: #fff; }
 .proj-chip-skim { background: var(--panel); }
 .proj-chip-cite { border-color: #a8a29e; color: var(--ink-muted); font-weight: 500; }
@@ -1053,11 +1054,14 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 
 /* Priority: the chip, as a quiet text menu ("Read in full ▾"). The menu itself is unchanged. */
 .proj-table .proj-chip,
+.proj-table .proj-chip-key,
 .proj-table .proj-chip-full,
 .proj-table .proj-chip-skim,
 .proj-table .proj-chip-cite,
 .proj-table .proj-chip-aside { border: none; background: none; color: var(--ink-faint); font-size: 12px; font-weight: 400; padding: 0; border-radius: 2px; gap: 4px; }
+.proj-table .proj-chip-key { color: var(--ink); font-weight: 600; }
 .proj-table .proj-chip-aside { font-style: italic; }
+.proj-relation { margin-top: 2px; font-size: 12px; color: var(--ink-muted); }
 .proj-table .proj-chip:hover:not(:disabled) { color: var(--ink); }
 .proj-table .proj-chip-full .proj-chip-dot { background: var(--amber); }
 

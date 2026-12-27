@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useMemo, useState } from "react";
 import { FindItButtons, ZoteroOrFindIt } from "../FindItLinks";
 import { notesPlain } from "../../utils/notesText";
-import { PRIORITIES, PRIORITY_LABELS, themeProgress, type QueueItem } from "../../utils/projectModel";
+import { isFullRead, PRIORITIES, PRIORITY_LABELS, RELATION_LABELS, themeProgress, type QueueItem } from "../../utils/projectModel";
 import { setProjectNav } from "../../utils/projectNav";
 import { copyText, AvailChip, ListNotes, StatusSelect, shortLabel, sourceLink, workOf } from "./parts";
 import { PriorityChip } from "./PriorityChip";
@@ -29,14 +29,14 @@ const ThemeBar: React.FC<{ ctx: ProjectCtx; themeId: string }> = ({ ctx, themeId
   return (
     <div className="proj-bar-wrap">
       <div className="proj-bar" aria-hidden="true">
-        {(["full", "skim", "cite"] as const).map((k) => (
+        {(["key", "full", "skim", "cite"] as const).map((k) => (
           <span key={k} className={`proj-seg proj-seg-${k}`} style={{ flexGrow: p.byPriority[k].total || 0 }}>
             <i style={{ width: `${p.byPriority[k].total ? (100 * p.byPriority[k].done) / p.byPriority[k].total : 0}%` }} />
           </span>
         ))}
       </div>
       <span className="proj-faint">
-        {p.byPriority.full.done} of {p.byPriority.full.total} read in full done
+        {p.byPriority.key.done + p.byPriority.full.done} of {p.byPriority.key.total + p.byPriority.full.total} read in full done
       </span>
     </div>
   );
@@ -115,6 +115,7 @@ const Row: React.FC<{ ctx: ProjectCtx; item: QueueItem; showTheme: boolean; rank
       </td>
       <td className="proj-c-prio" data-label="Priority">
         <PriorityChip priority={item.priority} listPriority={e.priority} disabled={ctx.locked} onChange={(p) => store.setPriority(e.id, p)} />
+        {e.relation && <div className="proj-relation">{RELATION_LABELS[e.relation]}</div>}
       </td>
       <td className="proj-c-list" data-label="The list's notes">
         {/* Closed: the first of the list's notes (its WHY), clamped. Open: all of them, then the rest. */}
@@ -297,7 +298,8 @@ const BookStandIns: React.FC<{ ctx: ProjectCtx; item: QueueItem; book: PaperNode
 
 const OrphanNotes: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const orphans = [...ctx.store.rows.values()].filter((r) => !ctx.entries.has(r.entry_id) && r.notes);
-  if (orphans.length === 0) return null;
+  // Notes shared with another list belong to works that list holds.
+  if (orphans.length === 0 || ctx.seed.notes_from) return null;
   const text = orphans.map((r) => `${r.entry_id}\n${r.notes}`).join("\n\n");
   return (
     <details className="proj-foot">
@@ -431,7 +433,7 @@ export const ProjectTable: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
                         )
                       );
                     }
-                    const group = it.entry.group && it.priority === "full" ? it.entry.group : undefined;
+                    const group = it.entry.group && isFullRead(it.priority) ? it.entry.group : undefined;
                     if (nav.order === "list" && s.theme?.groups && group && group !== lastGroup) {
                       lastGroup = group;
                       subs.push(

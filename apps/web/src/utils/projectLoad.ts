@@ -43,7 +43,7 @@ export function loadProjectIndex(): Promise<ProjectIndexItem[] | null> {
 
 const seeds = new Map<string, Promise<ProjectSeed>>();
 
-const SEED_PRIORITIES = new Set(["full", "skim", "cite", "aside"]);
+const SEED_PRIORITIES = new Set(["key", "full", "skim", "cite", "aside"]);
 
 /**
  * A seed is written by hand or by an agent, and the views index by priority: a spelling they do not know
