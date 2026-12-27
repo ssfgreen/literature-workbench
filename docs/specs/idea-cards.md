@@ -119,6 +119,9 @@ CREATE TABLE IF NOT EXISTS idea_card_state (
   ring       TEXT CHECK (ring IN ('key', 'none')),
   hidden     INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
+  liked      INTEGER NOT NULL DEFAULT 0,
+  saved      INTEGER NOT NULL DEFAULT 0,
+  comment    TEXT,
   PRIMARY KEY (project_id, card_id)
 );
 ```
@@ -164,7 +167,7 @@ GET ?project=<id>
   -> { ok, configured, migrated,
        set: { provenance: "agent_draft", model, created_at, vocabulary: [{ id, label }] } | null,
        cards: [{ id, paper_id, entry_id, seq, source, page, quote, idea, keywords, weight, stale }],
-       state: { "<card_id>": { x, y, ring, hidden } } }
+       state: { "<card_id>": { x, y, ring, hidden, liked, saved, comment } } }
      `stale` is true when a text card's text_sha256 differs from paper_fulltext.sha256 (or the row is gone).
      start/end are not sent in the list.
 
@@ -174,9 +177,11 @@ GET ?project=<id>&card=<card_id>
      For a text card that is not stale: `quote` is body.slice(start, end), `before` and `after` are up to
      900 characters each side, cut at a paragraph break or sentence end. null for abstract or stale cards.
 
-POST { project, save?: [{ card_id, x?, y?, ring?, hidden? }], clear?: true }
+POST { project, save?: [{ card_id, x?, y?, ring?, hidden?, liked?, saved?, comment? }], clear?: true }
   -> upserts the owner's state (ring: "key" | "none" | null). `clear: true` deletes the project's positions
      (x, y set to null) but keeps rings and hidden. Answers { ok, state } as GET gives it.
+     liked, saved (true or false) and comment (text of at most 4,000 characters, or null) are the Feed
+     view's (migration 0008). A table made before them gets the columns on the first write.
      At most 2,000 rows per request. Creates idea_card_state on demand (CREATE TABLE IF NOT EXISTS), like paper_marks.
 ```
 
@@ -207,3 +212,11 @@ Register in `api/router.js`. Tests in `apps/web/test/ideaCardsApi.test.ts` again
 - The stored quote is the exact slice of the paper's text. The Desk shows it through `readableQuote`,
   which leaves out Markdown marks, tags, page comments and citation numbers.
 - Card ids survive `lit cards put --replace`, so the owner's rings and positions stay with their idea.
+
+## Addendum: the Feed view
+
+The Feed (`apps/web/src/components/projects/FeedView.tsx`, pure parts in `src/utils/feedModel.ts`) is a second view of the same cards: one column to scroll, for getting to grips with a list quickly. It writes nothing but the owner's `liked`, `saved` and `comment` in `idea_card_state`, and it shows nothing that is not on a card.
+
+- Shape comes from the quotation alone: at most 120 characters stands alone, a percentage leads with the figure, 380 characters or more is folded, the rest lead with the idea line. Pairs (two papers on a keyword, ten or more years apart) and threads (three or four papers on a keyword, by year) are made from cards that share a keyword, one in about five items.
+- The provenance rule holds on screen: the quotation, the idea line and the owner's comment each carry their own icon, and the idea line is named an agent draft.
+- Not built: kinds that need an agent's judgement on the card itself (a method, a definition, a limitation, two cards that disagree, a question to the owner), a figure from the PDF, and the owner's own Zotero highlights in the run. Each needs a field or a table the cards do not have yet.

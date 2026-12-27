@@ -14,7 +14,15 @@ export interface DeskCardState {
   y: number | null;
   ring: OwnerRing;
   hidden: boolean;
+  /** The Feed view's: the owner liked it, saved it, or wrote a comment on it (null: none). */
+  liked: boolean;
+  saved: boolean;
+  comment: string | null;
 }
+/** A card the owner has said nothing about. */
+export const BLANK_CARD_STATE: DeskCardState = { x: null, y: null, ring: null, hidden: false, liked: false, saved: false, comment: null };
+/** The longest comment the API takes. */
+export const MAX_COMMENT = 4000;
 export type DeskStateMap = Readonly<Record<string, DeskCardState>>;
 
 export interface IdeaCardSet {
@@ -52,10 +60,12 @@ const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 /** One saved row, tolerating anything stored or sent. */
 export function asCardState(raw: unknown): DeskCardState {
   const r = (raw ?? {}) as Record<string, unknown>;
-  return { x: num(r.x), y: num(r.y), ring: r.ring === "key" || r.ring === "none" ? r.ring : null, hidden: r.hidden === true || r.hidden === 1 };
+  const flag = (v: unknown): boolean => v === true || v === 1;
+  const comment = typeof r.comment === "string" ? r.comment.trim().slice(0, MAX_COMMENT) : "";
+  return { x: num(r.x), y: num(r.y), ring: r.ring === "key" || r.ring === "none" ? r.ring : null, hidden: flag(r.hidden), liked: flag(r.liked), saved: flag(r.saved), comment: comment || null };
 }
 
-const isBlank = (s: DeskCardState): boolean => s.x === null && s.y === null && s.ring === null && !s.hidden;
+const isBlank = (s: DeskCardState): boolean => s.x === null && s.y === null && s.ring === null && !s.hidden && !s.liked && !s.saved && s.comment === null;
 
 export function asStateMap(raw: unknown): Record<string, DeskCardState> {
   const out: Record<string, DeskCardState> = {};
@@ -156,6 +166,10 @@ export interface Desk {
   saved: DeskSaved;
   move: (cardId: string, x: number, y: number) => void;
   setRing: (cardId: string, ring: OwnerRing) => void;
+  /** The Feed view's like, save and comment (an empty comment takes it away). */
+  setLiked: (cardId: string, liked: boolean) => void;
+  setSaved: (cardId: string, saved: boolean) => void;
+  setComment: (cardId: string, comment: string) => void;
   /** Tidy up: every card back to its home position. Rings are kept. */
   clearPositions: () => void;
   retry: () => void;
@@ -272,7 +286,7 @@ export function useDesk(project: string): Desk {
   const change = useCallback(
     (cardId: string, patch: Partial<DeskCardState>) => {
       const now = ref.current;
-      const row = { ...(now.state[cardId] ?? { x: null, y: null, ring: null, hidden: false }), ...patch };
+      const row = { ...(now.state[cardId] ?? BLANK_CARD_STATE), ...patch };
       put({ ...now, state: { ...now.state, [cardId]: row }, dirty: now.dirty.includes(cardId) ? now.dirty : [...now.dirty, cardId] });
       schedule();
     },
@@ -280,6 +294,9 @@ export function useDesk(project: string): Desk {
   );
   const move = useCallback((cardId: string, x: number, y: number) => change(cardId, { x: Math.round(x), y: Math.round(y) }), [change]);
   const setRing = useCallback((cardId: string, ring: OwnerRing) => change(cardId, { ring }), [change]);
+  const setLiked = useCallback((cardId: string, liked: boolean) => change(cardId, { liked }), [change]);
+  const setCardSaved = useCallback((cardId: string, saved: boolean) => change(cardId, { saved }), [change]);
+  const setComment = useCallback((cardId: string, comment: string) => change(cardId, { comment: comment.trim().slice(0, MAX_COMMENT) || null }), [change]);
   const clearPositions = useCallback(() => {
     const now = ref.current;
     const state: Record<string, DeskCardState> = {};
@@ -295,7 +312,7 @@ export function useDesk(project: string): Desk {
   const retry = useCallback(() => setAttempt((a) => a + 1), []);
   const submitPasscode = useCallback((passcode: string) => void send(passcode), [send]);
 
-  return { ...loaded, state: local.state, saved, move, setRing, clearPositions, retry, submitPasscode };
+  return { ...loaded, state: local.state, saved, move, setRing, setLiked, setSaved: setCardSaved, setComment, clearPositions, retry, submitPasscode };
 }
 
 // ---------------------------------------------------------------------------------------------

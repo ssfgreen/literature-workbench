@@ -4,10 +4,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DESK_SAVE_LIMIT, DESK_STATE_KEY, asCardSet, asCardState, asIdeaCard, mergeDeskState, nextDeskWrite, parseStoredDesk, type DeskCardState, type StoredDesk } from "../src/utils/deskStore.ts";
 
-const row = (o: Partial<DeskCardState> = {}): DeskCardState => ({ x: null, y: null, ring: null, hidden: false, ...o });
+const row = (o: Partial<DeskCardState> = {}): DeskCardState => ({ x: null, y: null, ring: null, hidden: false, liked: false, saved: false, comment: null, ...o });
 
 test("asCardState and asIdeaCard tolerate anything", () => {
-  assert.deepEqual(asCardState({ x: 4, y: "5", ring: "key", hidden: 1 }), { x: 4, y: null, ring: "key", hidden: true });
+  assert.deepEqual(asCardState({ x: 4, y: "5", ring: "key", hidden: 1 }), { x: 4, y: null, ring: "key", hidden: true, liked: false, saved: false, comment: null });
   assert.deepEqual(asCardState(null), row());
   assert.deepEqual(asCardState({ ring: "maybe" }), row());
   assert.equal(asIdeaCard({ id: "a.1" }), null);
@@ -46,7 +46,7 @@ test("nextDeskWrite: a Tidy up goes first and alone, then the changed rows, at m
   const local: StoredDesk = { state: { "a.1": row({ x: 1, y: 2, ring: "key" }) }, dirty: ["a.1"], clear: true };
   assert.deepEqual(nextDeskWrite("p", local), { body: { project: "p", clear: true }, ids: [], clear: true });
   assert.deepEqual(nextDeskWrite("p", { ...local, clear: false }), {
-    body: { project: "p", save: [{ card_id: "a.1", x: 1, y: 2, ring: "key", hidden: false }] },
+    body: { project: "p", save: [{ card_id: "a.1", x: 1, y: 2, ring: "key", hidden: false, liked: false, saved: false, comment: null }] },
     ids: ["a.1"],
     clear: false,
   });
