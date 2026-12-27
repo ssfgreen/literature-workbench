@@ -5,18 +5,19 @@
 //
 // Three outcomes, most trusted first:
 //   "pdf"          a labelled abstract ("Abstract", "Summary", a structured abstract), or the first
-//                  substantial paragraph that sits between the title block and the Introduction heading
+//                  substantial paragraph that sits between the title block and the Introduction heading,
+//                  or the executive summary of a report, which can start several pages in
 //   "pdf_excerpt"  nothing could be picked out with confidence: the opening of the body text instead,
 //                  clearly marked as an excerpt so that nobody mistakes it for the authors' abstract
 //   null           the conversion holds too little prose to judge anything on (a scan with no text)
 //
-// The extractor only ever reads the opening pages, and prefers saying "excerpt" to guessing.
+// Apart from a report's executive summary, the extractor only reads the opening pages, and prefers saying "excerpt" to guessing.
 
 export interface ExtractedAbstract {
   text: string;
   source: "pdf" | "pdf_excerpt";
   /** How the text was found, for the job report and for debugging. */
-  method: "abstract_heading" | "abstract_inline" | "structured_abstract" | "before_introduction" | "excerpt";
+  method: "abstract_heading" | "abstract_inline" | "structured_abstract" | "before_introduction" | "executive_summary" | "excerpt";
 }
 
 /** Bounds for a confident abstract, in characters of cleaned text. */
@@ -28,6 +29,11 @@ const EXCERPT_MIN_CHARS = 200;
 /** Only the opening of the paper is searched: an abstract is never deep inside it. */
 const HEAD_BLOCKS = 140;
 const HEAD_PAGES = 3;
+/** A report puts its cover, publisher page and contents before the executive summary. */
+const REPORT_HEAD_PAGES = 15;
+/** An executive summary runs longer than an abstract: enough for the study and its key conclusions. */
+const EXECUTIVE_SUMMARY_MAX_CHARS = 5000;
+const EXECUTIVE_SUMMARY_RE = /^(?:(?:\d+|[ivx]+)[.)]?\s+)?executive summary\s*[:.]?$/i;
 
 interface Block {
   /** Cleaned text: no Markdown markers, single spaces. */
@@ -243,6 +249,23 @@ function collect(blocks: Block[], start: number, opts: { firstText?: string; mul
   return tidy(parts.join(" "));
 }
 
+/**
+ * The executive summary under the heading at `start`: whole paragraphs, across its sub-headings
+ * ("The project", "Key conclusions"), until the next section or the length limit.
+ */
+function collectExecutiveSummary(blocks: Block[], start: number): string {
+  const parts: string[] = [];
+  let total = 0;
+  for (const b of blocks.slice(start + 1)) {
+    if (STOP_RE.test(b.text)) break;
+    if (b.heading || b.text.length < 80 || BOILERPLATE_RE.test(b.text) || !looksLikeText(b.text)) continue;
+    if (total + b.text.length > EXECUTIVE_SUMMARY_MAX_CHARS) break;
+    parts.push(b.text);
+    total += b.text.length;
+  }
+  return tidy(parts.join(" "));
+}
+
 const confident = (t: string): boolean => t.length >= ABSTRACT_MIN_CHARS && t.split(/\s+/).length >= 40 && sentenceCount(t) >= 2;
 
 export function extractAbstractFromMarkdown(md: string): ExtractedAbstract | null {
@@ -308,7 +331,15 @@ export function extractAbstractFromMarkdown(md: string): ExtractedAbstract | nul
     }
   }
 
-  // 5. Not confident: the opening of the body text, marked as an excerpt.
+  // 5. A report: the executive summary, past the pages an abstract is looked for on.
+  const reportHead = all.filter((b) => b.page <= REPORT_HEAD_PAGES);
+  for (let i = 0; i < reportHead.length; i++) {
+    if (!reportHead[i].heading || !EXECUTIVE_SUMMARY_RE.test(reportHead[i].text)) continue;
+    const text = collectExecutiveSummary(reportHead, i);
+    if (confident(text)) return { text, source: "pdf", method: "executive_summary" };
+  }
+
+  // 6. Not confident: the opening of the body text, marked as an excerpt.
   const parts: string[] = [];
   let total = 0;
   let started = false;
