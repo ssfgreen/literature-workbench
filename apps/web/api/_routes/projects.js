@@ -6,7 +6,7 @@
 // does not know it and does not check that an entry exists.
 //
 //   GET ?index=1
-//       -> { ok, configured, projects: [{ id, title, file, reading_list_tag, works }] }
+//       -> { ok, configured, projects: [{ id, title, file, reading_list_tag, works, notes_from?, archived? }] }, archived last
 //   GET ?seed=example-project
 //       -> ProjectSeed JSON (or 404 / 503)
 //   GET ?project=example-project
@@ -25,7 +25,7 @@ import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } fr
 export const PROJECT_PATTERN = /^[a-z0-9-]{1,40}$/;
 export const PROJECT_SEED_PREFIX = "project_seed:";
 export const STATUSES = new Set(["to_read", "reading", "done"]);
-export const PRIORITIES = new Set(["full", "skim", "cite", "aside"]);
+export const PRIORITIES = new Set(["key", "full", "skim", "cite", "aside"]);
 export const MAX_NOTES = 20000;
 export const MAX_ROWS = 500;
 export const MAX_UPDATES = 100;
@@ -223,8 +223,11 @@ export function createProjectsHandler(deps = { dbConfigured, query, writeBatch }
               file: `${id}.json`,
               reading_list_tag,
               works,
+              ...(typeof parsed.notes_from === "string" && PROJECT_PATTERN.test(parsed.notes_from) ? { notes_from: parsed.notes_from } : {}),
+              ...(parsed.archived === true ? { archived: true } : {}),
             });
           }
+          projects.sort((a, b) => Number(a.archived ?? false) - Number(b.archived ?? false));
           return res.status(200).json({ ok: true, configured: true, projects });
         }
 
@@ -286,7 +289,7 @@ export function createProjectsHandler(deps = { dbConfigured, query, writeBatch }
       if (!updates) {
         return res.status(400).json({
           ok: false,
-          error: `Invalid request: send 1 to ${MAX_UPDATES} updates; entry ids must match ${ID_PATTERN}; status must be to_read, reading, done or null; priority must be full, skim, cite, aside or null; notes must be text of at most ${MAX_NOTES} characters sent with base_rev, a whole number from 0.`,
+          error: `Invalid request: send 1 to ${MAX_UPDATES} updates; entry ids must match ${ID_PATTERN}; status must be to_read, reading, done or null; priority must be key, full, skim, cite, aside or null; notes must be text of at most ${MAX_NOTES} characters sent with base_rev, a whole number from 0.`,
         });
       }
 

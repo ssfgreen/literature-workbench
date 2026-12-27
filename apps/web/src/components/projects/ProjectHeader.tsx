@@ -81,7 +81,8 @@ export const SaveNotices: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
 /** "107 works · Read in full 0 of 30 done · Skim 0 of 38 · Cite only 0 of 32": the whole project's progress. */
 export function projectStats(ctx: ProjectCtx): string {
   const progress = themeProgress(ctx.seed, ctx.state, ctx.links, undefined, ctx.listStatuses);
-  const parts = PRIORITIES.filter((p) => p !== "aside").map((p) => `${PRIORITY_LABELS[p]} ${progress.byPriority[p].done} of ${progress.byPriority[p].total}${p === "full" ? " done" : ""}`);
+  // A list that marks no key works does not mention them.
+  const parts = PRIORITIES.filter((p) => p !== "aside" && (p !== "key" || progress.byPriority.key.total > 0)).map((p) => `${PRIORITY_LABELS[p]} ${progress.byPriority[p].done} of ${progress.byPriority[p].total}${p === "full" ? " done" : ""}`);
   return [`${ctx.seed.entries.length} works`, ...parts].join(" · ");
 }
 

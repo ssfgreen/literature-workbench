@@ -2,7 +2,7 @@
 // Pure: no network, no storage. Both views read the queue from here.
 import type { PaperNode } from "../types.ts";
 import { availabilityOf, firstSurname, type Availability, type CatalogueLink } from "./projectMatch.ts";
-import type { Priority, ProjectEntry, ProjectSeed } from "./projectTypes.ts";
+import type { Priority, ProjectEntry, ProjectSeed, Relation } from "./projectTypes.ts";
 
 export type Status = "to_read" | "reading" | "done";
 export type OrderMode = "list" | "deepest" | "ranked";
@@ -17,13 +17,19 @@ export type StateMap = ReadonlyMap<string, EntryState>;
 /** Reading list statuses by catalogue node id. */
 export type ListStatuses = ReadonlyMap<string, Status>;
 
-export const PRIORITIES: readonly Priority[] = ["full", "skim", "cite", "aside"];
+export const PRIORITIES: readonly Priority[] = ["key", "full", "skim", "cite", "aside"];
 export const PRIORITY_LABELS: Record<Priority, string> = {
+  key: "Key: read in full",
   full: "Read in full",
   skim: "Skim",
   cite: "Cite only",
   aside: "Set aside",
 };
+/** One letter per priority, where there is no room for words. */
+export const PRIORITY_LETTERS: Record<Priority, string> = { key: "K", full: "F", skim: "S", cite: "C", aside: "A" };
+export const RELATION_LABELS: Record<Relation, string> = { extends: "Extends", against: "Pushes against", needs: "Needs" };
+/** Both kinds of full read. */
+export const isFullRead = (p: Priority): boolean => p === "key" || p === "full";
 export const STATUSES: readonly Status[] = ["to_read", "reading", "done"];
 export const STATUS_LABELS: Record<Status, string> = { to_read: "To read", reading: "Reading", done: "Done" };
 
@@ -68,7 +74,7 @@ export function effectiveStatus(
  * Infinity for anything else, so the work sorts by its number.
  */
 function readFirstRank(seed: ProjectSeed, e: ProjectEntry, priority: Priority): number {
-  if (!e.read_first || priority !== "full") return Infinity;
+  if (!e.read_first || !isFullRead(priority)) return Infinity;
   const at = seed.reading_order.indexOf(firstSurname(e.authors));
   return at < 0 ? Number.MAX_SAFE_INTEGER : at;
 }
@@ -173,7 +179,7 @@ export interface Progress {
 
 function emptyProgress(): Progress {
   const z = () => ({ total: 0, done: 0 });
-  return { total: 0, done: 0, byPriority: { full: z(), skim: z(), cite: z(), aside: z() } };
+  return { total: 0, done: 0, byPriority: { key: z(), full: z(), skim: z(), cite: z(), aside: z() } };
 }
 
 /**

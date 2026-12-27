@@ -154,3 +154,10 @@ test("focusStep: priority order, passing over works marked done going forward, p
   const doneOnly = projectQueue(seed, late, new Map(), { ...NO_FILTERS, statuses: ["done"] }, "deepest");
   assert.equal(focusStep(allLate, doneOnly, "c2", 1)?.entry.id, "a1");
 });
+
+test("key works come before the other full reads, and count apart from them", () => {
+  const s = state({ s1: { priority: "key", status: "done" } });
+  assert.deepEqual(ids(queue(s, {}, "deepest")).slice(0, 2), ["s1", "f3"]);
+  assert.deepEqual(themeProgress(seed, s, new Map(), "t1").byPriority.key, { total: 1, done: 1 });
+  assert.deepEqual(themeProgress(seed, s, new Map(), "t1").byPriority.full, { total: 3, done: 0 });
+});

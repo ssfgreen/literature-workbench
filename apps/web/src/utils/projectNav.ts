@@ -86,7 +86,7 @@ export function parseNav(raw: string | null): ProjectNav {
       project: typeof o.project === "string" ? o.project : null,
       view: o.view === "read" ? "read" : o.view === "desk" ? "desk" : "table",
       entry: typeof o.entry === "string" ? o.entry : null,
-      priorities: pick(o.priorities, ["full", "skim", "cite", "aside"] as const),
+      priorities: pick(o.priorities, ["key", "full", "skim", "cite", "aside"] as const),
       statuses: pick(o.statuses, ["to_read", "reading", "done"] as const),
       availability: pick(o.availability, ["library", "candidate", "none"] as const),
       order: o.order === "deepest" || o.order === "ranked" ? o.order : "list",

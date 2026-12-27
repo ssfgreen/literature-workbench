@@ -38,6 +38,11 @@ function localHandler(configured = true) {
 
 const withoutTime = (rows: ProjectEntryState[]) => rows.map(({ updated_at: _t, ...rest }) => rest);
 
+test("cleanUpdates takes the key priority on a list's own row", () => {
+  const own = [{ entry_id: "list:dis2027-p1:a", priority: "key" }];
+  assert.deepEqual(cleanUpdates(own), own);
+});
+
 test("cleanUpdates refuses bad ids, statuses, priorities, over long notes and a missing base_rev", () => {
   assert.deepEqual(cleanUpdates([{ entry_id: "biesta2015what", status: "done" }]), [{ entry_id: "biesta2015what", status: "done" }]);
   assert.deepEqual(cleanUpdates([{ entry_id: "a", status: null, priority: null }]), [{ entry_id: "a", status: null, priority: null }]);
@@ -238,6 +243,7 @@ test("GET /api/projects?index=1 and ?seed=<id> serve synced project seeds from T
       id: "alpha-proj",
       title: "Alpha Project",
       reading_list_tag: "alpha",
+      archived: true,
       entries: [{ id: "w1" }, { id: "w2" }],
     };
     const seedB = {
@@ -245,6 +251,7 @@ test("GET /api/projects?index=1 and ?seed=<id> serve synced project seeds from T
       id: "beta-proj",
       title: "Beta Project",
       reading_list_tag: "beta",
+      notes_from: "alpha-proj",
       entries: [{ id: "w3" }],
     };
     await client.execute({
@@ -262,8 +269,8 @@ test("GET /api/projects?index=1 and ?seed=<id> serve synced project seeds from T
       ok: true,
       configured: true,
       projects: [
-        { id: "alpha-proj", title: "Alpha Project", file: "alpha-proj.json", reading_list_tag: "alpha", works: 2 },
-        { id: "beta-proj", title: "Beta Project", file: "beta-proj.json", reading_list_tag: "beta", works: 1 },
+        { id: "beta-proj", title: "Beta Project", file: "beta-proj.json", reading_list_tag: "beta", works: 1, notes_from: "alpha-proj" },
+        { id: "alpha-proj", title: "Alpha Project", file: "alpha-proj.json", reading_list_tag: "alpha", works: 2, archived: true },
       ],
     });
 

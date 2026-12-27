@@ -1,11 +1,10 @@
 import React, { useEffect, useRef } from "react";
-import { PRIORITY_LABELS, type QueueItem } from "../../utils/projectModel";
+import { PRIORITY_LABELS, PRIORITY_LETTERS, type QueueItem } from "../../utils/projectModel";
 import type { ProjectCtx } from "./ctx";
 import { shortLabel } from "./parts";
 
 const MARK = { to_read: "○", reading: "◐", done: "●" } as const;
 const STATUS_WORD = { to_read: "to read", reading: "reading", done: "done" } as const;
-const LETTER = { full: "F", skim: "S", cite: "C", aside: "A" } as const;
 
 /** The queue under the current filters, grouped by theme (or by priority), with done counts. */
 export const ReaderRail: React.FC<{ ctx: ProjectCtx; currentId: string; onPick: (id: string) => void; className?: string }> = ({ ctx, currentId, onPick, className }) => {
@@ -61,7 +60,7 @@ export const ReaderRail: React.FC<{ ctx: ProjectCtx; currentId: string; onPick: 
                   </span>
                 )}
                 <span className={`proj-letter ${it.changed ? "changed" : ""}`} title={PRIORITY_LABELS[it.priority]}>
-                  {LETTER[it.priority]}
+                  {PRIORITY_LETTERS[it.priority]}
                 </span>
               </button>
             );

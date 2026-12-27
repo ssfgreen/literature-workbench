@@ -1,7 +1,10 @@
 // The shape of a project seed (public/projects/<id>.json). The JSON schema is the contract, not the parser.
-export type Priority = "full" | "skim" | "cite" | "aside";
+/** "key": a full read the paper is built on or argues with (see `relation`), ahead of the other full reads. */
+export type Priority = "key" | "full" | "skim" | "cite" | "aside";
 export type SourceTag = "not_in_store" | "parked" | "in_library" | "in_store";
-export type NoteLabel = "Why" | "Use" | "What it does" | "Supports" | "Why set aside" | "Comes back if";
+/** How the paper being written stands to a work: it builds on it, argues with it, or depends on it. */
+export type Relation = "extends" | "against" | "needs";
+export type NoteLabel = "For this paper" | "Why" | "Use" | "What it does" | "Supports" | "Why set aside" | "Comes back if";
 
 export interface ProjectIndexItem {
   id: string;
@@ -9,6 +12,10 @@ export interface ProjectIndexItem {
   file: string;
   reading_list_tag: string;
   works: number;
+  /** See ProjectSeed.notes_from. */
+  notes_from?: string;
+  /** See ProjectSeed.archived. */
+  archived?: boolean;
 }
 
 export interface ProjectSeed {
@@ -16,6 +23,13 @@ export interface ProjectSeed {
   id: string;
   title: string;
   reading_list_tag: string;
+  /**
+   * The project whose notes, statuses and idea cards this list shares: two lists split from one keep one set
+   * of notes. Priorities stay each list's own, since a work can matter more to one paper than the other.
+   */
+  notes_from?: string;
+  /** A list kept for reference: shown after the others. */
+  archived?: boolean;
   /** `title` is the pasted document's own title; `pasted` is the date it was pasted (YYYY-MM-DD). */
   source: { title: string; pasted: string };
   brief: string;
@@ -63,6 +77,7 @@ export interface ProjectEntry {
   number?: number;
   group?: string;
   read_first?: boolean;
+  relation?: Relation;
   source_tag: SourceTag;
   /** Verbatim, without the number and the status tag. */
   citation: string;

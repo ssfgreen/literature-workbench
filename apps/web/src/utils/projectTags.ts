@@ -67,7 +67,8 @@ export function buildProjectTagTree(items: ReadonlyArray<{ projects: readonly st
   const size = (k: string) => works.get(k)?.size ?? 0;
 
   const projects = new Set<string>();
-  for (const name of namedProjects) if (key(name)) projects.add(key(name));
+  // A seed's tag can itself be a tag inside a project ("DIS2027: Paper 1").
+  for (const name of namedProjects) if (key(name) && !prefixProject(name)) projects.add(key(name));
   for (const k of works.keys()) {
     const head = prefixProject(spelling.get(k)!);
     if (head) {

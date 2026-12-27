@@ -213,7 +213,7 @@ type Gesture =
 
 export const DeskView: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const { seed, links } = ctx;
-  const desk = useDesk(seed.id);
+  const desk = useDesk(seed.notes_from ?? seed.id);
   const surface = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const view = useRef<View>({ x: 0, y: 0, k: 1 });
@@ -748,7 +748,7 @@ const DeskDrawer = React.forwardRef<HTMLElement, DrawerProps>(function DeskDrawe
   const [detail, setDetail] = useState<{ state: "loading" | "failed" } | { state: "ok"; data: IdeaCardDetail }>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const mark = useRef<HTMLElement>(null);
-  const project = ctx.seed.id;
+  const project = ctx.seed.notes_from ?? ctx.seed.id;
   const cardId = idea?.id ?? null;
   useEffect(() => {
     if (!cardId) return;

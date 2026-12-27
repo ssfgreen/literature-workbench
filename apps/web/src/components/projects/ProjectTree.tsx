@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { orderedItems, PRIORITY_LABELS, projectQueue, themeProgress, type QueueItem } from "../../utils/projectModel";
+import { orderedItems, PRIORITY_LABELS, PRIORITY_LETTERS, projectQueue, themeProgress, type QueueItem } from "../../utils/projectModel";
 import { setProjectNav, useProjectNav, resolveSection } from "../../utils/projectNav";
 import { currentItem, isTypingTarget, scopeToSection, treeMove, type TreeRow } from "../../utils/projectTree";
 import type { ProjectIndexItem } from "../../utils/projectTypes";
@@ -8,7 +8,6 @@ import { shortLabel } from "./parts";
 
 const MARK = { to_read: "○", reading: "◐", done: "●" } as const;
 const STATUS_WORD = { to_read: "to read", reading: "reading", done: "done" } as const;
-const LETTER = { full: "F", skim: "S", cite: "C", aside: "A" } as const;
 
 interface NodeProps {
   id: string;
@@ -141,7 +140,7 @@ const ProjectBranch: React.FC<{ item: ProjectIndexItem; model: ProjectModel | un
                       !
                     </span>
                   )}
-                  <span className={`proj-letter ${w.changed ? "changed" : ""}`} role="img" aria-label={PRIORITY_LABELS[w.priority]}>{LETTER[w.priority]}</span>
+                  <span className={`proj-letter ${w.changed ? "changed" : ""}`} role="img" aria-label={PRIORITY_LABELS[w.priority]}>{PRIORITY_LETTERS[w.priority]}</span>
                 </Node>
               ))}
             </>

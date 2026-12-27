@@ -61,3 +61,9 @@ test("a 'P: x' tag alone still puts its work in project P", () => {
   assert.equal(tree.projects[0].count, 2);
   assert.ok(inProject(its[0].projects, tree, "METR"));
 });
+
+test("a seed tag named inside a project sits under it, not beside it", () => {
+  const items = [{ projects: ["DIS2027", "DIS2027: Paper 1"] }, { projects: ["DIS2027: Paper 2"] }];
+  const tree = buildProjectTagTree(items, ["DIS2027", "DIS2027: Paper 1", "DIS2027: Paper 2"]);
+  assert.deepEqual(tree.projects.map((p) => [p.tag, p.count, p.children.map((c) => c.tag)]), [["DIS2027", 2, ["DIS2027: Paper 1", "DIS2027: Paper 2"]]]);
+});

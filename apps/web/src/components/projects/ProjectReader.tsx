@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { WorkBadges } from "../WorkBadges";
 import { OpenInZoteroLink, FindItButtons } from "../FindItLinks";
 import { AVAILABILITY_LABELS, resolveCompanion } from "../../utils/projectMatch";
-import { PRIORITY_LABELS, stepTarget } from "../../utils/projectModel";
+import { PRIORITY_LABELS, RELATION_LABELS, stepTarget } from "../../utils/projectModel";
 import { setProjectNav } from "../../utils/projectNav";
 import { currentItem } from "../../utils/projectTree";
 import type { ProjectCtx } from "./ctx";
@@ -180,6 +180,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
         <div className="proj-paper" ref={pane} tabIndex={-1} aria-label="The work">
           <div className="proj-meta">
             <PriorityChip variant="text" priority={current.priority} listPriority={e.priority} disabled={ctx.locked} onChange={(p) => store.setPriority(e.id, p)} />
+            {e.relation && <span>· {lower(RELATION_LABELS[e.relation])}</span>}
             {e.read_first && <span>· read first</span>}
             <span title={AVAILABILITY_LABELS[current.availability]}>· {lower(AVAILABILITY_LABELS[current.availability])}</span>
             {!agrees && <span title="What the reading list said about where this work is">· the list said {LIST_SAID[e.source_tag]}</span>}
