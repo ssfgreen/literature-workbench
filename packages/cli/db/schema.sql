@@ -301,5 +301,8 @@ CREATE TABLE IF NOT EXISTS idea_card_state (
   ring       TEXT CHECK (ring IN ('key', 'none')),
   hidden     INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
+  liked      INTEGER NOT NULL DEFAULT 0,
+  saved      INTEGER NOT NULL DEFAULT 0,
+  comment    TEXT,
   PRIMARY KEY (project_id, card_id)
 );

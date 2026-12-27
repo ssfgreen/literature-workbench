@@ -9,16 +9,17 @@
 //     -> { ok, configured, migrated,
 //          set: { provenance: "agent_draft", model, created_at, vocabulary: [{ id, label }] } | null,
 //          cards: [{ id, paper_id, entry_id, seq, source, page, quote, idea, keywords, weight, stale }],
-//          state: { "<card_id>": { x, y, ring, hidden } } }
+//          state: { "<card_id>": { x, y, ring, hidden, liked, saved, comment } } }
 //   GET ?project=<id>&card=<card_id>
 //     -> { ok, card: { ...as above, start, end }, context: { before, quote, after, page } | null }
-//   POST { project, save?: [{ card_id, x?, y?, ring?, hidden? }], clear?: true }
+//   POST { project, save?: [{ card_id, x?, y?, ring?, hidden?, liked?, saved?, comment? }], clear?: true }
 //     -> { ok, configured, state }
 //
 // Reads are open and never create tables: a missing table is answered as an empty result, with
 // migrated: false when it is the cards that are missing. Both GET answers carry an ETag and answer
 // 304 to a matching If-None-Match. Writes are gated by the optional SYNC_PASSCODE, like the reading
-// list, and create idea_card_state on demand.
+// list, and create idea_card_state on demand. liked, saved and comment are the Feed view's (migration
+// 0008): a table made before them is given the columns on the first write, and read without them until then.
 
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { computeEtag, matchesIfNoneMatch, parseJsonSafe } from "../_http.js";
@@ -31,6 +32,7 @@ const RINGS = new Set(["key", "none"]);
 export const MAX_ROWS = 2000;
 export const MAX_COORD = 1_000_000;
 export const CONTEXT_CHARS = 900;
+export const MAX_COMMENT = 4000;
 
 const CREATE_STATE = `CREATE TABLE IF NOT EXISTS idea_card_state (
   project_id TEXT NOT NULL,
@@ -40,10 +42,17 @@ const CREATE_STATE = `CREATE TABLE IF NOT EXISTS idea_card_state (
   ring       TEXT CHECK (ring IN ('key', 'none')),
   hidden     INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
+  liked      INTEGER NOT NULL DEFAULT 0,
+  saved      INTEGER NOT NULL DEFAULT 0,
+  comment    TEXT,
   PRIMARY KEY (project_id, card_id)
 )`;
 
 const isMissingTable = (err) => /no such table/i.test(err instanceof Error ? err.message : String(err));
+const isMissingColumn = (err) => /no such column|has no column named/i.test(err instanceof Error ? err.message : String(err));
+const isDuplicateColumn = (err) => /duplicate column/i.test(err instanceof Error ? err.message : String(err));
+/** The Feed view's columns, for a table made before migration 0008. */
+const FEED_COLUMNS = ["liked INTEGER NOT NULL DEFAULT 0", "saved INTEGER NOT NULL DEFAULT 0", "comment TEXT"];
 
 const strOrNull = (v) => (v === null || v === undefined ? null : String(v));
 const intOrNull = (v) => (v === null || v === undefined || !Number.isInteger(Number(v)) ? null : Number(v));
@@ -166,9 +175,16 @@ function stateRow(raw) {
     if (raw.ring !== null && !RINGS.has(raw.ring)) return 'ring must be "key", "none" or null.';
     set.ring = raw.ring;
   }
-  if (raw.hidden !== undefined) {
-    if (typeof raw.hidden !== "boolean") return "hidden must be true or false.";
-    set.hidden = raw.hidden ? 1 : 0;
+  for (const flag of ["hidden", "liked", "saved"]) {
+    if (raw[flag] === undefined) continue;
+    if (typeof raw[flag] !== "boolean") return `${flag} must be true or false.`;
+    set[flag] = raw[flag] ? 1 : 0;
+  }
+  if (raw.comment !== undefined) {
+    if (raw.comment !== null && typeof raw.comment !== "string") return "comment must be text or null.";
+    const text = typeof raw.comment === "string" ? raw.comment.trim() : "";
+    if (text.length > MAX_COMMENT) return `comment must be at most ${MAX_COMMENT} characters.`;
+    set.comment = text || null;
   }
   if (!Object.keys(set).length) return "Bad card state: nothing to save for a card.";
   return { card_id: raw.card_id, set };
@@ -183,6 +199,13 @@ export function createIdeaCardsHandler(deps = { dbConfigured, query, writeBatch 
   async function ensureStateTable() {
     if (ready) return;
     await deps.query(CREATE_STATE);
+    for (const column of FEED_COLUMNS) {
+      try {
+        await deps.query(`ALTER TABLE idea_card_state ADD COLUMN ${column}`);
+      } catch (err) {
+        if (!isDuplicateColumn(err)) throw err;
+      }
+    }
     ready = true;
   }
 
@@ -190,10 +213,12 @@ export function createIdeaCardsHandler(deps = { dbConfigured, query, writeBatch 
   async function stateOf(project) {
     let rows;
     try {
-      rows = await deps.query("SELECT card_id, x, y, ring, hidden FROM idea_card_state WHERE project_id = ? ORDER BY card_id", [project]);
+      rows = await deps.query("SELECT card_id, x, y, ring, hidden, liked, saved, comment FROM idea_card_state WHERE project_id = ? ORDER BY card_id", [project]);
     } catch (err) {
       if (isMissingTable(err)) return {};
-      throw err;
+      if (!isMissingColumn(err)) throw err;
+      // A table from before the Feed view: nothing is liked, saved or commented on yet.
+      rows = await deps.query("SELECT card_id, x, y, ring, hidden FROM idea_card_state WHERE project_id = ? ORDER BY card_id", [project]);
     }
     const state = {};
     for (const r of rows) {
@@ -202,6 +227,9 @@ export function createIdeaCardsHandler(deps = { dbConfigured, query, writeBatch 
         y: finiteOrNull(r.y),
         ring: RINGS.has(r.ring) ? r.ring : null,
         hidden: Number(r.hidden) === 1,
+        liked: Number(r.liked) === 1,
+        saved: Number(r.saved) === 1,
+        comment: typeof r.comment === "string" && r.comment ? r.comment : null,
       };
     }
     return state;
@@ -327,9 +355,9 @@ export function createIdeaCardsHandler(deps = { dbConfigured, query, writeBatch 
         args: [project, row.card_id, ...columns.map((c) => row.set[c]), now],
       });
     }
-    // A row that says nothing any more (no place, no ring, not hidden) is not kept.
+    // A row that says nothing any more (no place, no ring, not hidden, liked, saved or commented on) is not kept.
     statements.push({
-      sql: "DELETE FROM idea_card_state WHERE project_id = ? AND x IS NULL AND y IS NULL AND ring IS NULL AND hidden = 0",
+      sql: "DELETE FROM idea_card_state WHERE project_id = ? AND x IS NULL AND y IS NULL AND ring IS NULL AND hidden = 0 AND liked = 0 AND saved = 0 AND comment IS NULL",
       args: [project],
     });
     await ensureStateTable();

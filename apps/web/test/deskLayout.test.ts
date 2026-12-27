@@ -186,6 +186,7 @@ test("fitView centres a box on the surface; zoomAbout keeps the point under the 
 
 test("parseNav keeps the Desk view, and anything else is the Table", () => {
   assert.equal(parseNav(JSON.stringify({ view: "desk" })).view, "desk");
+  assert.equal(parseNav(JSON.stringify({ view: "feed" })).view, "feed");
   assert.equal(parseNav(JSON.stringify({ view: "read" })).view, "read");
   assert.equal(parseNav(JSON.stringify({ view: "shelf" })).view, "table");
 });

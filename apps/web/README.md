@@ -46,6 +46,16 @@ Read, then a project, then Desk, lays the project out as a desk of index cards t
 - Clicking a card (or Enter on it) opens a drawer with the passage in context, the list's notes, Open in full text and Open in Read view. Open in full text opens the paper's stored text at the passage: `?tab=paper&paper=<work id>&reader=1&at=<character offset>`.
 - Where the cards lie and the rings are the owner's own state, kept in table `idea_card_state` through `/api/idea-cards` (writes need the sync passcode when one is set) and, with no database, in this browser only. The static export carries no idea cards, so there the desk shows the plain cards.
 
+## Feed view
+
+Read, then a project, then Feed, shows the same idea cards as one column to scroll: a quick way to get to grips with a list, on a desk or a phone. It reads `/api/idea-cards` like the Desk and adds nothing to a card.
+
+- A card takes its shape from its own quotation: a short one stands alone in large type, one that gives a percentage leads with the figure, a long passage is folded with "Read the whole passage", and the rest lead with the idea line. Where a keyword runs through several papers, some of its cards are brought together: a thread of three or four quotations in order of year, or two takes from papers ten or more years apart.
+- Whose words are which is marked on every block of text with a small icon: the authors' words (the verbatim quotation, always in the serif face), the AI summary (the card's idea line, an agent draft) and your own comment.
+- The row of buttons under a card: (i) shows where it was published (title, venue, year, page, DOI), + shows the quotation among the sentences around it, then comment, like, save and Open this passage in the paper. What a button opens appears below the row, so the button stays under the pointer. A keyword on a card limits the feed to that keyword.
+- The order changes each day and is steady within it. It leans towards cards marked key and towards the keywords of what you liked, saved or ringed, keeps two cards of one paper apart, and leaves out the cards hidden on the Desk. The Saved and Liked tabs show what you kept. A card from a paper in the library that has not been opened says so, with Start reading.
+- Likes, saves and comments are the owner's own state, kept beside the Desk's in table `idea_card_state` (columns `liked`, `saved`, `comment`, migration 0008) through `/api/idea-cards`, and in this browser only when there is no database. A comment stays with its card: it is not pushed to Zotero.
+
 ## Learn view
 
 Read, then Learn, is a short course in reading a paper critically: seven moves (orient, gap and question, what it builds on, method, evidence, claims and limits, use), each with the passages to read marked on the paper's own PDF, a note to write, and a review of that note by a model. The first two lessons are walked through, with worked example notes that thin out; the third is solo, with the passages hidden unless asked for and the review held until the end.

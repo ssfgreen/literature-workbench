@@ -16,6 +16,7 @@ import { FocusReader } from "./FocusReader";
 import { ProjectReader, ReadHeaderSlot } from "./ProjectReader";
 import { ProjectTable, TableHeaderSlot } from "./ProjectTable";
 import { DeskHeaderSlot, DeskView } from "./DeskView";
+import { FeedHeaderSlot, FeedView } from "./FeedView";
 import "./projects.css";
 
 interface Props {
@@ -27,7 +28,7 @@ interface Props {
   onOpenReader?: (id: string, at?: number | null) => void;
 }
 
-/** One project of the Reading List tab: its header row, and the Table, Read or Desk view (the filters are in the sidebar). */
+/** One project of the Reading List tab: its header row, and the Table, Read, Desk or Feed view (the filters are in the sidebar). */
 export const ProjectView: React.FC<Props> = ({ list, nodes, onOpenPage, onSelectPaper, onOpenReader }) => {
   const nav = useProjectNav();
   const [item, setItem] = useState<ProjectIndexItem | null>(null);
@@ -127,8 +128,8 @@ const Shown: React.FC<Props & { seed: ProjectSeed; model: ProjectModel }> = ({ s
 
   return (
     <div className={`proj-root ${nav.view === "read" ? "is-read" : nav.view === "desk" ? "is-desk" : ""}`}>
-      <ProjectHeader ctx={ctx} onAbout={() => setAbout(true)} Slot={nav.view === "read" ? ReadHeaderSlot : nav.view === "desk" ? DeskHeaderSlot : TableHeaderSlot} ownsTitle={nav.view === "table"} />
-      {nav.view === "read" && nav.focusMode ? <FocusReader ctx={ctx} /> : nav.view === "read" ? <ProjectReader ctx={ctx} /> : nav.view === "desk" ? <DeskView ctx={ctx} /> : <ProjectTable ctx={ctx} />}
+      <ProjectHeader ctx={ctx} onAbout={() => setAbout(true)} Slot={nav.view === "read" ? ReadHeaderSlot : nav.view === "desk" ? DeskHeaderSlot : nav.view === "feed" ? FeedHeaderSlot : TableHeaderSlot} ownsTitle={nav.view === "table"} />
+      {nav.view === "read" && nav.focusMode ? <FocusReader ctx={ctx} /> : nav.view === "read" ? <ProjectReader ctx={ctx} /> : nav.view === "desk" ? <DeskView ctx={ctx} /> : nav.view === "feed" ? <FeedView key={seed.notes_from ?? seed.id} ctx={ctx} /> : <ProjectTable ctx={ctx} />}
       {about && <AboutList seed={seed} onClose={() => setAbout(false)} />}
     </div>
   );

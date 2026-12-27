@@ -18,13 +18,13 @@ const client = new HttpDbClient(turso.url);
 
 test("runSchemaMigrations applies numbered migrations in order and is idempotent", async () => {
   const first = await runSchemaMigrations(client);
-  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql", "0006_work_id_references.sql", "0007_idea_cards.sql"]);
+  assert.deepEqual(first.applied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql", "0006_work_id_references.sql", "0007_idea_cards.sql", "0008_idea_card_feed.sql"]);
   assert.deepEqual(first.alreadyApplied, []);
 
   const migRows = turso.db
     .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
     .all() as Array<{ version: number; name: string }>;
-  assert.equal(migRows.length, 7);
+  assert.equal(migRows.length, 8);
   assert.equal(migRows[0].version, 1);
   assert.equal(migRows[0].name, "0001_baseline.sql");
   assert.equal(migRows[1].version, 2);
@@ -34,6 +34,10 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
   assert.equal(migRows[4].name, "0005_focus_reading.sql");
   assert.equal(migRows[5].name, "0006_work_id_references.sql");
   assert.equal(migRows[6].name, "0007_idea_cards.sql");
+  assert.equal(migRows[7].name, "0008_idea_card_feed.sql");
+  // 0008 gives the owner's card state the Feed view's columns.
+  const stateCols = (turso.db.prepare("PRAGMA table_info(idea_card_state)").all() as Array<{ name: string }>).map((c) => c.name);
+  for (const col of ["liked", "saved", "comment"]) assert.ok(stateCols.includes(col), `expected idea_card_state.${col}`);
 
   const tables = new Set(
     (
@@ -64,7 +68,7 @@ test("runSchemaMigrations applies numbered migrations in order and is idempotent
   // Second run applies nothing
   const second = await runSchemaMigrations(client);
   assert.deepEqual(second.applied, []);
-  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql", "0006_work_id_references.sql", "0007_idea_cards.sql"]);
+  assert.deepEqual(second.alreadyApplied, ["0001_baseline.sql", "0002_unified_works.sql", "0003_screening_log_paper_index.sql", "0004_works_retired_at.sql", "0005_focus_reading.sql", "0006_work_id_references.sql", "0007_idea_cards.sql", "0008_idea_card_feed.sql"]);
 });
 
 test("backfillUnifiedWorks migrates papers + screening_log + screening_decisions idempotently and logs DOI conflicts", async () => {

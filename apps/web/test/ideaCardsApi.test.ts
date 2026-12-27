@@ -138,7 +138,7 @@ test("missing tables answer an empty, unmigrated result, and the owner's state c
     // A desk of placeholder cards works before any cards exist.
     const post = await call("POST", {}, {}, { project: "demo", save: [{ card_id: "entry:smith2020gadgets", x: 10, y: -20.5 }] });
     assert.equal(post.status, 200);
-    const state = { "entry:smith2020gadgets": { x: 10, y: -20.5, ring: null, hidden: false } };
+    const state = { "entry:smith2020gadgets": { x: 10, y: -20.5, ring: null, hidden: false, liked: false, saved: false, comment: null } };
     assert.deepEqual(post.body, { ok: true, configured: true, state });
     assert.deepEqual((await call("GET", { project: "demo" })).body, { ok: true, configured: true, migrated: false, set: null, cards: [], state });
   }, false);
@@ -275,17 +275,17 @@ test("POST saves the owner's positions, rings and hidden cards, changes only wha
       ok: true,
       configured: true,
       state: {
-        "entry:jones2021widgets": { x: null, y: null, ring: null, hidden: true },
-        "jones2021widgets.1": { x: null, y: null, ring: "none", hidden: false },
-        "smith2020gadgets.1": { x: 120.5, y: -40, ring: "key", hidden: false },
-        "smith2020gadgets.2": { x: 300, y: 80, ring: null, hidden: false },
+        "entry:jones2021widgets": { x: null, y: null, ring: null, hidden: true, liked: false, saved: false, comment: null },
+        "jones2021widgets.1": { x: null, y: null, ring: "none", hidden: false, liked: false, saved: false, comment: null },
+        "smith2020gadgets.1": { x: 120.5, y: -40, ring: "key", hidden: false, liked: false, saved: false, comment: null },
+        "smith2020gadgets.2": { x: 300, y: 80, ring: null, hidden: false, liked: false, saved: false, comment: null },
       },
     });
     // The list gives the same state, and the body may arrive as a JSON string.
     assert.deepEqual((await call("GET", { project: "demo" })).body?.state, first.body?.state);
     const moved = await call("POST", {}, {}, JSON.stringify({ project: "demo", save: [{ card_id: "smith2020gadgets.1", x: 5 }, { card_id: "jones2021widgets.1", ring: null }] }));
     // Moving a card keeps its ring; a ring set back to null with nothing else leaves no row.
-    assert.deepEqual(moved.body?.state["smith2020gadgets.1"], { x: 5, y: -40, ring: "key", hidden: false });
+    assert.deepEqual(moved.body?.state["smith2020gadgets.1"], { x: 5, y: -40, ring: "key", hidden: false, liked: false, saved: false, comment: null });
     assert.equal("jones2021widgets.1" in moved.body?.state, false);
 
     // Another project's desk is its own.
@@ -296,18 +296,65 @@ test("POST saves the owner's positions, rings and hidden cards, changes only wha
       ok: true,
       configured: true,
       state: {
-        "entry:jones2021widgets": { x: null, y: null, ring: null, hidden: true },
-        "smith2020gadgets.1": { x: null, y: null, ring: "key", hidden: false },
+        "entry:jones2021widgets": { x: null, y: null, ring: null, hidden: true, liked: false, saved: false, comment: null },
+        "smith2020gadgets.1": { x: null, y: null, ring: "key", hidden: false, liked: false, saved: false, comment: null },
       },
     });
-    assert.deepEqual((await call("GET", { project: "elsewhere" })).body?.state, { "other.1": { x: 1, y: 1, ring: null, hidden: false } });
+    assert.deepEqual((await call("GET", { project: "elsewhere" })).body?.state, { "other.1": { x: 1, y: 1, ring: null, hidden: false, liked: false, saved: false, comment: null } });
 
     // Clearing and saving in one request leaves the saved position.
     const both = await call("POST", {}, {}, { project: "elsewhere", clear: true, save: [{ card_id: "other.2", x: 7, y: 8 }] });
-    assert.deepEqual(both.body?.state, { "other.2": { x: 7, y: 8, ring: null, hidden: false } });
+    assert.deepEqual(both.body?.state, { "other.2": { x: 7, y: 8, ring: null, hidden: false, liked: false, saved: false, comment: null } });
 
     // The cards themselves are never written.
     assert.equal(Number((await client.execute("SELECT COUNT(*) AS n FROM idea_cards")).rows[0].n), 4);
+  });
+});
+
+test("POST saves the Feed's like, save and comment beside the Desk's state, and a row that says nothing is not kept", async () => {
+  await withDb(async (client, call) => {
+    await seed(client);
+    await call("POST", {}, {}, { project: "demo", save: [{ card_id: "smith2020gadgets.1", x: 3, y: 4, ring: "key" }] });
+    const first = await call("POST", {}, {}, {
+      project: "demo",
+      save: [
+        { card_id: "smith2020gadgets.1", liked: true, comment: "  An invented comment.  " },
+        { card_id: "smith2020gadgets.2", saved: true },
+      ],
+    });
+    assert.equal(first.status, 200);
+    // Only the named fields change: the place and the ring stay, and the comment is trimmed.
+    assert.deepEqual(first.body?.state, {
+      "smith2020gadgets.1": { x: 3, y: 4, ring: "key", hidden: false, liked: true, saved: false, comment: "An invented comment." },
+      "smith2020gadgets.2": { x: null, y: null, ring: null, hidden: false, liked: false, saved: true, comment: null },
+    });
+    assert.deepEqual((await call("GET", { project: "demo" })).body?.state, first.body?.state);
+
+    // A Tidy up keeps them; taking them all back leaves no row; an empty comment is none.
+    await call("POST", {}, {}, { project: "demo", clear: true });
+    const back = await call("POST", {}, {}, {
+      project: "demo",
+      save: [
+        { card_id: "smith2020gadgets.1", liked: false, comment: "   " },
+        { card_id: "smith2020gadgets.2", saved: false },
+      ],
+    });
+    assert.deepEqual(back.body?.state, { "smith2020gadgets.1": { x: null, y: null, ring: "key", hidden: false, liked: false, saved: false, comment: null } });
+  });
+});
+
+test("a state table from before the Feed view is read as it is, and given the new columns on the first write", async () => {
+  await withDb(async (client, call) => {
+    await seed(client);
+    await client.execute(
+      "CREATE TABLE idea_card_state (project_id TEXT NOT NULL, card_id TEXT NOT NULL, x REAL, y REAL, ring TEXT, hidden INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (project_id, card_id))"
+    );
+    await client.execute("INSERT INTO idea_card_state VALUES ('demo', 'smith2020gadgets.1', 1, 2, 'key', 0, 't')");
+    const before = await call("GET", { project: "demo" });
+    assert.deepEqual(before.body?.state, { "smith2020gadgets.1": { x: 1, y: 2, ring: "key", hidden: false, liked: false, saved: false, comment: null } });
+    const after = await call("POST", {}, {}, { project: "demo", save: [{ card_id: "smith2020gadgets.1", saved: true }] });
+    assert.equal(after.status, 200);
+    assert.deepEqual(after.body?.state, { "smith2020gadgets.1": { x: 1, y: 2, ring: "key", hidden: false, liked: false, saved: true, comment: null } });
   });
 });
 
@@ -327,7 +374,7 @@ test("a write needs the passcode when one is set; reads stay open", async () => 
       assert.deepEqual(read.body?.state, {});
       const allowed = await call("POST", {}, { "x-sync-passcode": "invented-passcode" }, body);
       assert.equal(allowed.status, 200);
-      assert.deepEqual(allowed.body?.state, { "smith2020gadgets.1": { x: 1, y: 2, ring: null, hidden: false } });
+      assert.deepEqual(allowed.body?.state, { "smith2020gadgets.1": { x: 1, y: 2, ring: null, hidden: false, liked: false, saved: false, comment: null } });
     });
   } finally {
     if (before === undefined) delete process.env.SYNC_PASSCODE;
@@ -357,6 +404,10 @@ test("bad input is refused with a plain message and nothing is written", async (
       { project: "demo", save: [{ card_id: "a.1", x: 1e400 }] },
       { project: "demo", save: [{ card_id: "a.1", ring: "red" }] },
       { project: "demo", save: [{ card_id: "a.1", hidden: 1 }] },
+      { project: "demo", save: [{ card_id: "a.1", liked: "yes" }] },
+      { project: "demo", save: [{ card_id: "a.1", saved: 1 }] },
+      { project: "demo", save: [{ card_id: "a.1", comment: 4 }] },
+      { project: "demo", save: [{ card_id: "a.1", comment: "x".repeat(4001) }] },
       // One bad row refuses the whole request.
       { project: "demo", save: [ok, { card_id: "a.1", ring: "maybe" }] },
       { project: "demo", save: Array.from({ length: 2001 }, (_, i) => ({ card_id: `a.${i}`, x: i, y: i })) },
