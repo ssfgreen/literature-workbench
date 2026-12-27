@@ -50,16 +50,23 @@ export interface FeedGroup {
   cards: FeedCard[];
   /** Years between the first and the last paper. */
   span: number;
+  /** Each card as it would stand alone: what the Saved and Liked tabs show when only some of the group is kept. */
+  singles: FeedSingle[];
 }
 
 export type FeedItem = FeedSingle | FeedGroup;
 
-const PERCENT = /(?<![\w.,])\d{1,3}(?:[.,]\d+)?\s?%/;
+// Not the end of a range or a negative figure ("10-20%", "-5%"), which the bare number would misstate.
+const PERCENT = /(?<![\w.,\-\u2212\u2013\u2014])\d{1,3}(?:[.,]\d+)?\s?%/g;
+/** A confidence level ("95% CI") is not a finding. */
+const CONFIDENCE = /^\s*(?:CI\b|confidence\b|credible\b)/i;
 
 /** The first percentage a quotation gives, as printed (without inner space), or null. */
 export function numberIn(quote: string): string | null {
-  const m = PERCENT.exec(quote);
-  return m ? m[0].replace(/\s/g, "") : null;
+  for (const m of quote.matchAll(PERCENT)) {
+    if (!CONFIDENCE.test(quote.slice(m.index + m[0].length))) return m[0].replace(/\s/g, "");
+  }
+  return null;
 }
 
 /** The shape a card takes from its own quotation, as it reads on screen. */
@@ -131,14 +138,15 @@ export function buildFeed(all: readonly FeedCard[], state: DeskStateMap, opts: F
     .sort((a, b) => b.score - a.score || (a.card.id < b.card.id ? -1 : 1))
     .map((s) => s.card);
 
-  const groups = opts.keyword ? [] : buildGroups(scored, Math.floor(scored.length / (GROUP_EVERY * 2)), rand);
+  const single = (card: FeedCard): FeedSingle => {
+    const { shape, number } = shapeOf(card.idea);
+    return { kind: "single", id: card.id, shape, card, number, unread: UNREAD.has(opts.readDepth?.get(card.paperId) ?? "") };
+  };
+  // A card the owner commented on stands alone, where its comment shows and can be edited.
+  const free = scored.filter((c) => !state[c.id]?.comment);
+  const groups = opts.keyword ? [] : buildGroups(free, Math.floor(scored.length / (GROUP_EVERY * 2)), rand).map((g) => ({ ...g, singles: g.cards.map(single) }));
   const grouped = new Set(groups.flatMap((g) => g.cards.map((c) => c.id)));
-  const singles = mixShapes(
-    spreadPapers(scored.filter((c) => !grouped.has(c.id))).map((card): FeedSingle => {
-      const { shape, number } = shapeOf(card.idea);
-      return { kind: "single", id: card.id, shape, card, number, unread: UNREAD.has(opts.readDepth?.get(card.paperId) ?? "") };
-    })
-  );
+  const singles = mixShapes(spreadPapers(scored.filter((c) => !grouped.has(c.id))).map(single));
 
   const out: FeedItem[] = [];
   let g = 0;
@@ -192,13 +200,13 @@ export function mixShapes<T extends { shape: string; card: { paperId: string } }
  * one short quotation from each of three or four papers; a pair takes the oldest and the newest
  * paper on a keyword when they are PAIR_MIN_GAP years apart. Threads and pairs alternate.
  */
-export function buildGroups(cards: readonly FeedCard[], want: number, rand: () => number = Math.random): FeedGroup[] {
+export function buildGroups(cards: readonly FeedCard[], want: number, rand: () => number = Math.random): Omit<FeedGroup, "singles">[] {
   if (want <= 0) return [];
   const byKeyword = new Map<string, FeedCard[]>();
   for (const c of cards) for (const k of new Set(c.idea.keywords)) (byKeyword.get(k) ?? byKeyword.set(k, []).get(k)!).push(c);
   const keywords = [...byKeyword.keys()].sort().map((k) => ({ k, r: rand() })).sort((a, b) => a.r - b.r).map((x) => x.k);
   const used = new Set<string>();
-  const out: FeedGroup[] = [];
+  const out: Omit<FeedGroup, "singles">[] = [];
   const year = (c: FeedCard) => Number(c.entry.year) || 0;
   /** One card a paper, the shortest free quotation of each, oldest paper first. */
   const onePerPaper = (k: string, maxQuote: number): FeedCard[] => {
@@ -241,10 +249,18 @@ export function itemHas(item: FeedItem, state: DeskStateMap, what: "liked" | "sa
   return memberIds(item).every((id) => state[id]?.[what] === true);
 }
 
-/** The items a tab shows. */
+/**
+ * The items a tab shows. Under Saved or Liked a pair or thread shows whole when all of it is kept;
+ * when only some of it is, those cards show alone, so nothing the owner kept is ever missing.
+ */
 export function filterFeed(items: readonly FeedItem[], state: DeskStateMap, tab: FeedTab): FeedItem[] {
   if (tab === "all") return [...items];
-  return items.filter((i) => itemHas(i, state, tab));
+  const out: FeedItem[] = [];
+  for (const i of items) {
+    if (itemHas(i, state, tab)) out.push(i);
+    else if (i.kind !== "single") out.push(...i.singles.filter((s) => state[s.id]?.[tab] === true));
+  }
+  return out;
 }
 
 /** How many cards the owner has saved and liked, for the tabs. */

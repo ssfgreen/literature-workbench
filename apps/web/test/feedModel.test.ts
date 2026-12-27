@@ -160,3 +160,35 @@ test("shortAuthors reads the family names of an entry's authors line", () => {
   assert.equal(shortAuthors("An Invented Institute"), "An Invented Institute");
   assert.equal(shortAuthors("Example, A.-B. & Sample, C."), "Example and Sample");
 });
+
+test("a kept card is never missing from its tab: part of a pair or thread shows alone", () => {
+  const cards = deck(12, 3, () => ({ quote: "A short invented quotation that could sit in a thread of several papers." }));
+  const feed = buildFeed(cards, {}, { seed: "p:1" });
+  const group = feed.find((i) => i.kind !== "single")!;
+  const [one, two] = memberIds(group);
+  const kept = filterFeed(feed, { [one]: st({ saved: true }), [two]: st({ liked: true }) }, "saved");
+  assert.deepEqual(kept.map((i) => [i.kind, i.id]), [["single", one]]);
+  // Every card saved alone, on every day of a month, is in the Saved tab.
+  for (let d = 1; d <= 30; d++) {
+    const day = buildFeed(cards, {}, { seed: `p:${d}` });
+    for (const c of cards) assert.equal(filterFeed(day, { [c.id]: st({ saved: true }) }, "saved").length, 1, `${c.id} on day ${d}`);
+  }
+});
+
+test("a card the owner commented on stands alone, never inside a pair or thread", () => {
+  const cards = deck(12, 3, () => ({ quote: "A short invented quotation that could sit in a thread of several papers." }));
+  const plain = buildFeed(cards, {}, { seed: "p:1" });
+  const state = Object.fromEntries(plain.filter((i) => i.kind !== "single").flatMap(memberIds).map((id) => [id, st({ comment: "A note." })]));
+  assert.ok(Object.keys(state).length > 0);
+  const feed = buildFeed(cards, state, { seed: "p:1" });
+  for (const id of Object.keys(state)) assert.ok(feed.some((i) => i.kind === "single" && i.id === id), id);
+  assert.equal(feed.flatMap(memberIds).length, cards.length);
+});
+
+test("numberIn passes over a confidence level, the end of a range and a negative figure", () => {
+  assert.equal(numberIn("The estimate held (95% CI 1 to 2) in an invented sample."), null);
+  assert.equal(numberIn("At a 95% confidence level, 40% of the invented sample agreed."), "40%");
+  assert.equal(numberIn("Between 10-20% of the invented sample."), null);
+  assert.equal(numberIn("It fell by -5% in the invented sample."), null);
+  assert.equal(numberIn("It fell by \u22125% and then rose 12 %."), "12%");
+});

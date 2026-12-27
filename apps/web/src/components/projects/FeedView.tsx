@@ -278,13 +278,23 @@ const SingleBody: React.FC<{ item: FeedSingle }> = ({ item }) => {
   );
 };
 
-const GroupBody: React.FC<{ item: FeedGroup }> = ({ item }) =>
+/** A comment the owner wrote on a card, in their own voice. */
+const Note: React.FC<{ text: string | null | undefined }> = ({ text }) =>
+  text ? (
+    <div className="fd-note">
+      <VoiceIcon voice="you" />
+      {text}
+    </div>
+  ) : null;
+
+const GroupBody: React.FC<{ item: FeedGroup; state: DeskStateMap }> = ({ item, state }) =>
   item.kind === "pair" ? (
     <div className="fd-pair">
       {item.cards.map((c) => (
         <div key={c.id} className="fd-pair-side">
           <div className="fd-label">{sourceLine(c)}</div>
           <Quote card={c} className="fd-quote-mid" marks={false} />
+          <Note text={state[c.id]?.comment} />
         </div>
       ))}
     </div>
@@ -294,6 +304,7 @@ const GroupBody: React.FC<{ item: FeedGroup }> = ({ item }) =>
         <li key={c.id}>
           <div className="fd-label">{sourceLine(c)}</div>
           <Quote card={c} className="" marks={false} />
+          <Note text={state[c.id]?.comment} />
         </li>
       ))}
     </ol>
@@ -329,7 +340,7 @@ const FeedCardView: React.FC<CardProps> = ({ ctx, desk, project, item, labels, k
         {chip && <div className={`fd-chip ${item.kind === "single" && item.unread ? "fd-chip-unread" : ""}`}>{chip}</div>}
       </header>
 
-      {item.kind === "single" ? <SingleBody item={item} /> : <GroupBody item={item} />}
+      {item.kind === "single" ? <SingleBody item={item} /> : <GroupBody item={item} state={desk.state} />}
 
       {item.kind === "single" && item.unread && (
         <div className="fd-unread">
@@ -340,12 +351,7 @@ const FeedCardView: React.FC<CardProps> = ({ ctx, desk, project, item, labels, k
         </div>
       )}
 
-      {comment && !panel.comment && (
-        <div className="fd-note">
-          <VoiceIcon voice="you" />
-          {comment}
-        </div>
-      )}
+      {!panel.comment && <Note text={comment} />}
 
       <footer className="fd-foot">
         <div className="fd-terms">
@@ -434,7 +440,8 @@ const OpenInPaper: React.FC<{ ctx: ProjectCtx; project: string; card: FeedCard }
 
 const InfoRow: React.FC<{ ctx: ProjectCtx; project: string; card: FeedCard; withOpen: boolean }> = ({ ctx, project, card, withOpen }) => {
   const e = card.entry;
-  const doi = e.doi ?? ctx.nodes.get(card.paperId)?.doi;
+  // A DOI may be stored as its address: the link is built from the bare identifier.
+  const doi = (e.doi ?? ctx.nodes.get(card.paperId)?.doi)?.replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, "");
   const where = e.container ?? ctx.nodes.get(card.paperId)?.venue;
   return (
     <div className="fd-info-row">

@@ -129,7 +129,7 @@ const Shown: React.FC<Props & { seed: ProjectSeed; model: ProjectModel }> = ({ s
   return (
     <div className={`proj-root ${nav.view === "read" ? "is-read" : nav.view === "desk" ? "is-desk" : ""}`}>
       <ProjectHeader ctx={ctx} onAbout={() => setAbout(true)} Slot={nav.view === "read" ? ReadHeaderSlot : nav.view === "desk" ? DeskHeaderSlot : nav.view === "feed" ? FeedHeaderSlot : TableHeaderSlot} ownsTitle={nav.view === "table"} />
-      {nav.view === "read" && nav.focusMode ? <FocusReader ctx={ctx} /> : nav.view === "read" ? <ProjectReader ctx={ctx} /> : nav.view === "desk" ? <DeskView ctx={ctx} /> : nav.view === "feed" ? <FeedView ctx={ctx} /> : <ProjectTable ctx={ctx} />}
+      {nav.view === "read" && nav.focusMode ? <FocusReader ctx={ctx} /> : nav.view === "read" ? <ProjectReader ctx={ctx} /> : nav.view === "desk" ? <DeskView ctx={ctx} /> : nav.view === "feed" ? <FeedView key={seed.notes_from ?? seed.id} ctx={ctx} /> : <ProjectTable ctx={ctx} />}
       {about && <AboutList seed={seed} onClose={() => setAbout(false)} />}
     </div>
   );

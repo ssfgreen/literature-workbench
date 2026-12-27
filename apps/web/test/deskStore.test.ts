@@ -63,3 +63,22 @@ test("normaliseSeed maps an unknown priority to one the views know", async () =>
   const seed = { entries: [{ id: "a", priority: "set-aside" }, { id: "b", priority: "full" }, { id: "c", priority: "later" }] } as never;
   assert.deepEqual(normaliseSeed(seed).entries.map((e: { priority: string }) => e.priority), ["aside", "full", "cite"]);
 });
+
+test("only the changed fields are sent and laid over the database's row", () => {
+  const local: StoredDesk = { state: { a: row({ x: 5, y: 6 }), b: row({ liked: true }) }, dirty: ["a", "b"], clear: false, fields: { a: ["x", "y"] } };
+  // A comment made in another browser survives a move here.
+  const server = { a: row({ x: 1, y: 1, comment: "Written elsewhere.", saved: true }) };
+  assert.deepEqual(mergeDeskState(server, local).a, row({ x: 5, y: 6, comment: "Written elsewhere.", saved: true }));
+  const write = nextDeskWrite("p", local)!;
+  assert.deepEqual(write.body.save, [{ card_id: "a", x: 5, y: 6 }, { card_id: "b", ...row({ liked: true }) }]);
+  // The browser's copy keeps the list of fields, and drops what it cannot use.
+  const kept = parseStoredDesk(JSON.stringify({ ...local, fields: { a: ["x", "y", "nonsense"], gone: ["x"], b: "liked" } }))!;
+  assert.deepEqual(kept.fields, { a: ["x", "y"] });
+});
+
+test("an unlike not yet sent is kept until it is, though its row says nothing", () => {
+  const local: StoredDesk = { state: { a: row() }, dirty: ["a"], clear: false, fields: { a: ["liked"] } };
+  const merged = mergeDeskState({ a: row({ liked: true }), b: row() }, local);
+  assert.deepEqual(merged, { a: row() });
+  assert.deepEqual(nextDeskWrite("p", { ...local, state: merged })!.body.save, [{ card_id: "a", liked: false }]);
+});
