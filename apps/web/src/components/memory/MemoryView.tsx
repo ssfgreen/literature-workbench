@@ -8,6 +8,7 @@ import { aboutMinutes, count, dayLabel, nextDue, paperLabel, statusLabel, writte
 import { useMemory } from "../../utils/memoryStore";
 import type { Memory, MemoryHighlight, MemoryPrompt } from "../../utils/memoryTypes";
 import { MemoryReview, ZoteroLink, forgetKeptSession } from "./MemoryReview";
+import { useEntryPapers, type EntryPaper } from "./entryPapers";
 import { DeleteAsk, Passage, QuestionToggle, SavedWhere, labelOfPrompt, openLabel, openPassage, type Nodes, type OpenPaper } from "./parts";
 import "./memory.css";
 
@@ -88,6 +89,18 @@ const Overview: React.FC<PageProps> = ({ nodes, highlights, onReview, ...open })
       </div>
     );
   const none = prompts.length === 0;
+  // Nothing here and no answer from the database: that is not the same as having written nothing.
+  if (none && memory.unread)
+    return (
+      <div className="mm-col">
+        <p className="mm-line" role="alert">
+          Your prompts could not be loaded.{" "}
+          <button type="button" className="tab-btn" onClick={memory.retry}>
+            Try again
+          </button>
+        </p>
+      </div>
+    );
   return (
     <div className="mm-col">
       {none ? (
@@ -133,7 +146,7 @@ const Today: React.FC<{ memory: Memory; onReview: () => void }> = ({ memory, onR
           </h2>
           <div className="mm-row">
             <button type="button" className="tab-btn active" onClick={onReview}>
-              Try them now
+              {fresh === 1 ? "Try it now" : "Try them now"}
             </button>
           </div>
         </>
@@ -170,7 +183,10 @@ const PER_PAPER = 4;
 
 const Inbox: React.FC<{ memory: Memory; nodes: Nodes; highlights: Highlights; onOpenPage: (id: string) => void }> = ({ memory, nodes, highlights, onOpenPage }) => {
   const [shown, setShown] = useState(PAPERS);
-  const { state, list, retry } = highlights;
+  const { state, retry } = highlights;
+  const entries = useEntryPapers(highlights.list.map((h) => h.paper_id), nodes);
+  // A mark made on a full text in a reading list is kept under the list's own id of the work.
+  const list = useMemo(() => highlights.list.map((h) => ({ ...h, paper_id: entries.get(h.paper_id)?.paper_id ?? h.paper_id })), [highlights.list, entries]);
   // The list comes newest first, so the papers fall in the order of their newest highlight.
   const papers = useMemo(() => {
     const m = new Map<string, MemoryHighlight[]>();
@@ -196,7 +212,7 @@ const Inbox: React.FC<{ memory: Memory; nodes: Nodes; highlights: Highlights; on
       )}
       {state === "ok" && papers.length === 0 && <p className="mm-line">Nothing marked yet. Select words in any abstract or paper and choose Prompt.</p>}
       {papers.slice(0, shown).map(({ id, all }) => (
-        <InboxPaper key={id} id={id} all={all} node={nodes.get(id)} memory={memory} onOpenPage={onOpenPage} />
+        <InboxPaper key={id} id={id} entry={entries.get(id)} all={all} node={nodes.get(id)} memory={memory} onOpenPage={onOpenPage} />
       ))}
       {papers.length > shown && (
         <button type="button" className="tab-btn" onClick={() => setShown(shown + PAPERS)}>
@@ -209,23 +225,26 @@ const Inbox: React.FC<{ memory: Memory; nodes: Nodes; highlights: Highlights; on
 
 const whereFrom = (h: MemoryHighlight): string => `${h.kind === "abstract" ? "Abstract" : h.kind === "zotero" ? "Zotero" : "Full text"}${h.page ? `, p. ${h.page}` : ""}`;
 
-const InboxPaper: React.FC<{ id: string; all: readonly MemoryHighlight[]; node: PaperNode | undefined; memory: Memory; onOpenPage: (id: string) => void }> = ({ id, all, node, memory, onOpenPage }) => {
+const InboxPaper: React.FC<{ id: string; all: readonly MemoryHighlight[]; entry?: EntryPaper; node: PaperNode | undefined; memory: Memory; onOpenPage: (id: string) => void }> = ({ id, all, entry, node, memory, onOpenPage }) => {
   const [whole, setWhole] = useState(false);
+  const title = node?.title ?? entry?.paper_title ?? all[0]?.title;
   const prompts = memory.byPaper(id);
-  const name = node ? paperLabel(node) : id;
+  const name = node ? paperLabel(node) : entry?.paper_label || title || id;
   const made = (h: MemoryHighlight) => prompts.filter((p) => p.source_kind === h.kind && p.source_ref === h.ref).length;
   return (
     <article className="mm-paper-card" aria-label={name}>
       <header className="mm-paper-head">
         <div className="mm-grow">
           <h3>{name}</h3>
-          {node && node.title !== name && <p className="mm-title">{node.title}</p>}
+          {title && title !== name && <p className="mm-title">{title}</p>}
         </div>
         <div className="mm-acts">
           {prompts.length > 0 && <span className="mm-faint">{count(prompts.length, "prompt")}</span>}
-          <button type="button" className="mm-link" onClick={() => onOpenPage(id)}>
-            Open the paper
-          </button>
+          {node && (
+            <button type="button" className="mm-link" onClick={() => onOpenPage(id)}>
+              Open the paper
+            </button>
+          )}
         </div>
       </header>
       <ul className="mm-list">
@@ -245,7 +264,7 @@ const InboxPaper: React.FC<{ id: string; all: readonly MemoryHighlight[]; node: 
                   <button
                     type="button"
                     className="tab-btn"
-                    onClick={() => memory.compose({ kind: h.kind, paper_id: h.paper_id, ref: h.ref, quote: h.quote, page: h.page, ...(h.comment ? { note: h.comment } : {}) })}
+                    onClick={() => memory.compose({ kind: h.kind, paper_id: h.paper_id, ref: h.ref, quote: h.quote, page: h.page, ...(node ? {} : { paper_title: title }), ...(h.comment ? { note: h.comment } : {}) })}
                   >
                     Write a prompt
                   </button>

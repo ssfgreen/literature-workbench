@@ -345,5 +345,25 @@ test("highlights: none without their tables, and all three kinds merged newest f
       { kind: "text", ref: "mark-1", paper_id: "sato2020widgets", quote: "They forgot the widget.", comment: null, colour: "green", page: 7, when: "2027-01-02T10:00:00.000Z" },
       { kind: "zotero", ref: "ATT2/KEY2", paper_id: "sato2020widgets", quote: "Widgets were used every day.", comment: null, colour: "blue", page: null, when: "2027-01-01T10:00:00Z" },
     ]);
+
+    // An abstract highlight pushed to Zotero comes back from there: it is listed once, as the abstract's.
+    await client.execute("ALTER TABLE abstract_highlights ADD COLUMN zotero_key TEXT");
+    await client.execute("UPDATE abstract_highlights SET zotero_key = 'KEY1' WHERE id = 'abs-00001'");
+    assert.deepEqual(await refs(), ["abs-00001", "mark-1", "ATT2/KEY2"]);
+    await client.execute("CREATE TABLE screening_log (id TEXT, title TEXT)");
+    await client.execute("INSERT INTO screening_log VALUES ('sato2020widgets', 'Widgets at work')");
+    const titles = (await call("GET", undefined, { highlights: "1" })).body.highlights.map((h: any) => h.title);
+    assert.deepEqual(titles, [undefined, "Widgets at work", "Widgets at work"]);
+    await client.execute("DROP TABLE abstract_highlights");
+    assert.deepEqual(await refs(), ["ATT1/KEY1", "mark-1", "ATT2/KEY2"]);
+  });
+});
+
+test("an edit changes a prompt that exists and never makes one", async () => {
+  await withDb(async (_client, call) => {
+    assert.deepEqual((await call("POST", { save: [item("prompt-a1", { edit: true })] })).body.prompts, []);
+    await call("POST", { save: [item("prompt-a1")] });
+    const b = await call("POST", { save: [item("prompt-a1", { edit: true, answer: "Sharper words." })] });
+    assert.deepEqual(b.body.prompts.map((p: any) => p.answer), ["Sharper words."]);
   });
 });

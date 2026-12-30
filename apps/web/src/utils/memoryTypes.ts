@@ -49,6 +49,8 @@ export interface MemoryHighlight {
   colour: string;
   page: number | null;
   when: string;
+  /** The work's title, for one that is known from the screening log. */
+  title?: string;
 }
 
 export interface MemoryStats {
@@ -58,7 +60,8 @@ export interface MemoryStats {
 
 /** A change not yet in the database. A held grade can still be undone and is not sent. */
 export type MemoryOp =
-  | { op: "save"; prompt: MemoryPrompt; day: MemoryDay }
+  /** `edit`: a change to a prompt that exists, which does not bring it back if it was deleted elsewhere. */
+  | { op: "save"; prompt: MemoryPrompt; day: MemoryDay; edit?: true }
   | { op: "remove"; id: string }
   | { op: "grade"; review_id: string; id: string; grade: MemoryGrade; day: MemoryDay; at: string; held?: boolean; before?: MemorySchedule };
 
@@ -80,6 +83,12 @@ export interface Memory {
   /** False until the first read (this browser's copy, then the database) is done. */
   ready: boolean;
   saved: MemorySaved;
+  /** Why the server would not take a change, in its own words; null otherwise. */
+  problem: string | null;
+  /** The database could not be read at all yet, so `prompts` may be missing some. */
+  unread: boolean;
+  /** Reads the database again. */
+  retry: () => void;
   today: MemoryDay;
   prompts: readonly MemoryPrompt[];
   /** Reviewable and due today, in session order, not cut to the session size. */

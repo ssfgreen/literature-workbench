@@ -86,7 +86,7 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 40; i++) await Promise.resolve();
 };
 
-interface Body { save?: (Partial<MemoryPrompt> & { id: string; day: string })[]; grade?: { review_id: string; id: string; grade: "remembered" | "forgotten"; day: string; at: string }[]; remove?: string[] }
+interface Body { save?: (Partial<MemoryPrompt> & { id: string; day: string; edit?: true })[]; grade?: { review_id: string; id: string; grade: "remembered" | "forgotten"; day: string; at: string }[]; remove?: string[] }
 
 function world(t: { after: (fn: () => void) => void }, seed: MemoryPrompt[] = []) {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW });
@@ -101,6 +101,7 @@ function world(t: { after: (fn: () => void) => void }, seed: MemoryPrompt[] = []
     passcodes: [] as (string | undefined)[],
     configured: true,
     status: 200,
+    readStatus: 200,
     bad: (_: Body): boolean => false,
     /** When set, a request is answered only once its gate opens. */
     gate: null as Promise<void> | null,
@@ -113,15 +114,16 @@ function world(t: { after: (fn: () => void) => void }, seed: MemoryPrompt[] = []
     const gate = w.gate;
     const serve = (): Response => {
       if (!w.configured) return answer(200, { ok: true, configured: false });
-      if (!init?.method) return answer(200, state());
+      if (!init?.method) return w.readStatus === 200 ? answer(200, state()) : answer(w.readStatus, { ok: false });
       const body = JSON.parse(String(init.body)) as Body;
       w.posts.push(body);
       w.passcodes.push((init.headers as Record<string, string>)["x-sync-passcode"]);
       if (w.status !== 200) return answer(w.status, { ok: false });
       if (w.bad(body)) return answer(400, { ok: false, error: "Bad prompt." });
       for (const s of body.save ?? []) {
-        const { day, ...words } = s;
+        const { day, edit, ...words } = s;
         const old = w.rows.get(s.id);
+        if (!old && edit) continue;
         w.rows.set(s.id, old ? { ...old, ...words } : prompt({ ...words, ...newSchedule(day) }));
       }
       for (const g of body.grade ?? []) {
@@ -384,4 +386,40 @@ test("the composer: asked for on a passage, or on a prompt already written", asy
   assert.equal(a.get().composer?.source.quote, "Lists help.");
   a.get().closeComposer();
   assert.equal(a.get().composer, null);
+});
+
+test("a first read that fails is told apart from no database, and is tried again", async (t) => {
+  const { w, open } = world(t, [prompt()]);
+  w.readStatus = 500;
+  const a = await open();
+  await settle();
+  assert.deepEqual([a.get().ready, a.get().unread, a.get().saved, a.get().prompts.length], [true, true, "error", 0]);
+  a.get().add(SOURCE, "Written offline?", "Yes, and kept.");
+  await settle();
+  assert.equal(w.posts.length, 0);
+  w.readStatus = 200;
+  a.on.tick();
+  await settle();
+  assert.deepEqual([a.get().unread, a.get().saved, a.get().prompts.length, w.rows.size], [false, "database", 2, 2]);
+});
+
+test("an edit does not bring back a prompt deleted on another device", async (t) => {
+  const { w, open } = world(t, [prompt()]);
+  const a = await open();
+  await settle();
+  w.rows.clear();
+  a.get().update("prompt-one", { answer: "An older edit." });
+  await settle();
+  assert.deepEqual([w.rows.size, a.get().prompts.length], [0, 0]);
+  assert.deepEqual(w.posts.map((b) => b.save?.[0].edit), [true]);
+});
+
+test("a refused change says why", async (t) => {
+  const { w, open } = world(t);
+  w.bad = () => true;
+  const a = await open();
+  await settle();
+  a.get().add(SOURCE, "Why?", "Because.");
+  await settle();
+  assert.deepEqual([a.get().saved, a.get().problem], ["error", "Bad prompt."]);
 });

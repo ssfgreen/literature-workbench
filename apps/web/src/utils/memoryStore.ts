@@ -22,6 +22,7 @@ import {
 } from "@lit-workbench/core/memory";
 import { isLiveDataSource } from "./dataSource.ts";
 import type { ComposerRequest, Memory, MemoryOp, MemoryPrompt, MemorySaved, MemoryStats, PromptSource, StoredMemory } from "./memoryTypes.ts";
+import { isSignedOut } from "./signedOut.ts";
 import { syncPasscodeHeaders } from "./syncAuth.ts";
 import { timeoutSignal } from "./timeoutSignal.ts";
 
@@ -89,7 +90,7 @@ function asOp(raw: unknown): MemoryOp | null {
   const r = raw as Record<string, unknown>;
   if (r.op === "save") {
     const prompt = asPrompt(r.prompt);
-    return prompt && isMemoryDay(r.day) ? { op: "save", prompt, day: r.day } : null;
+    return prompt && isMemoryDay(r.day) ? { op: "save", prompt, day: r.day, ...(r.edit === true ? { edit: true as const } : {}) } : null;
   }
   if (!str(r.id)) return null;
   if (r.op === "remove") return { op: "remove", id: str(r.id) };
@@ -130,6 +131,7 @@ export function applyOps(prompts: readonly MemoryPrompt[], ops: readonly MemoryO
     if (op.op === "remove") byId.delete(op.id);
     else if (op.op === "save") {
       const old = byId.get(op.prompt.id);
+      if (!old && op.edit) continue;
       // A save never moves the schedule of a prompt that is already there.
       byId.set(
         op.prompt.id,
@@ -184,7 +186,7 @@ export function nextMemoryWrite(
     else if (op.op === "grade") grade.push({ review_id: op.review_id, id: op.id, grade: op.grade, day: op.day, at: op.at });
     else {
       const { id, paper_id, paper_label, paper_title, question, answer, source_kind, source_ref, quote, page, at, state } = op.prompt;
-      save.push({ id, paper_id, paper_label, paper_title, question, answer, source_kind, source_ref, quote, page, at, ...(state === "draft" ? {} : { state }), day: op.day });
+      save.push({ id, paper_id, paper_label, paper_title, question, answer, source_kind, source_ref, quote, page, at, ...(state === "draft" ? {} : { state }), day: op.day, ...(op.edit ? { edit: true } : {}) });
     }
   }
   return { body: { ...(save.length ? { save } : {}), ...(grade.length ? { grade } : {}), ...(remove.length ? { remove } : {}) }, sent };
@@ -227,6 +229,9 @@ export function createMemoryStore(deps: MemoryDeps): MemoryStore {
 
   let started = false;
   let configured = false;
+  /** The last read got no answer: it is tried again before long. */
+  let failed = false;
+  let problem: string | null = null;
   let reading = false;
   let lastRead = -Infinity;
   let sending = false;
@@ -276,7 +281,7 @@ export function createMemoryStore(deps: MemoryDeps): MemoryStore {
     const today = studyDay(deps.now());
     const papers = new Map<string, MemoryPrompt[]>();
     for (const p of prompts) papers.set(p.paper_id, [...(papers.get(p.paper_id) ?? []), p]);
-    return { ready, saved, today, prompts, due: dueOf(prompts, today), stats, byPaper: (id) => papers.get(id) ?? NONE, composer, ...actions };
+    return { ready, saved, problem: saved === "error" ? problem : null, unread: failed && !configured, today, prompts, due: dueOf(prompts, today), stats, byPaper: (id) => papers.get(id) ?? NONE, composer, ...actions };
   };
   let shown: Memory | null = null;
   const get = (): Memory => (shown ??= build());
@@ -314,11 +319,19 @@ export function createMemoryStore(deps: MemoryDeps): MemoryStore {
         // A write answered since this read began knows more than it does.
         if (item(MEMORY_REV_KEY) === rev) take(body, []);
         refused.clear();
+        failed = false;
         if (saved === "browser" || !nextMemoryWrite(readLocal())) saved = savedNow();
+      } else {
+        // No database, or a static copy of the site, whose answer is a missing page or its own first page.
+        const none = body ? res.ok && body.configured === false : res.ok || res.status === 404;
+        failed = !none;
+        if (none && !configured) saved = "browser";
       }
     } catch {
-      // No server, or offline: the browser's copy is all there is for now.
+      // Offline, or no answer in time: the browser's copy is all there is for now.
+      failed = true;
     } finally {
+      if (failed && !configured) saved = "error";
       reading = false;
       ready = true;
       emit();
@@ -369,7 +382,9 @@ export function createMemoryStore(deps: MemoryDeps): MemoryStore {
         signal: timeoutSignal(WRITE_TIMEOUT_MS),
       });
       const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-      if (res.status === 401) saved = "passcode";
+      problem = null;
+      // An expired sign-in is not a missing passcode: the banner asks for the sign-in.
+      if (res.status === 401) saved = isSignedOut(res) ? "error" : "passcode";
       else if (body && isAnswer(res, body)) {
         take(body, write.sent);
         setItem(MEMORY_REV_KEY, random());
@@ -387,6 +402,7 @@ export function createMemoryStore(deps: MemoryDeps): MemoryStore {
           if (write.sent.length > 1) limit = Math.floor(write.sent.length / 2);
           else {
             refused.add(keyOf(write.sent[0]));
+            problem = str(body?.error) || null;
             limit = MEMORY_LIMITS.changes;
           }
           again = true;
@@ -442,11 +458,11 @@ export function createMemoryStore(deps: MemoryDeps): MemoryStore {
     return applyOps(local.prompts, local.ops).find((p) => p.id === id);
   };
   /** Queues a save, in place of one still waiting unless the prompt was graded in between. */
-  const queueSave = (prompt: MemoryPrompt): void => {
+  const queueSave = (prompt: MemoryPrompt, edit = false): void => {
     change((now) => {
       const last = now.ops.filter((o) => idOf(o) === prompt.id).at(-1);
       if (last?.op === "save") return { ...now, ops: now.ops.map((o) => (o === last ? { ...last, prompt } : o)) };
-      return { ...now, ops: [...now.ops, { op: "save", prompt, day: studyDay(deps.now()) }] };
+      return { ...now, ops: [...now.ops, { op: "save", prompt, day: studyDay(deps.now()), ...(edit ? { edit: true as const } : {}) }] };
     });
     emit();
     void send();
@@ -489,7 +505,7 @@ export function createMemoryStore(deps: MemoryDeps): MemoryStore {
       answer: patch.answer?.trim().slice(0, MEMORY_LIMITS.answer) || p.answer,
       state: patch.state ?? p.state,
       updated_at: deps.now().toISOString(),
-    });
+    }, true);
   };
 
   const remove = (id: string): void => {
@@ -558,7 +574,7 @@ export function createMemoryStore(deps: MemoryDeps): MemoryStore {
     void send();
   };
 
-  const actions = { add, update, remove, grade, undoGrade, flush, submitPasscode, compose, edit, closeComposer };
+  const actions = { retry: () => void read(), add, update, remove, grade, undoGrade, flush, submitPasscode, compose, edit, closeComposer };
 
   const start = (): void => {
     started = true;
@@ -570,7 +586,7 @@ export function createMemoryStore(deps: MemoryDeps): MemoryStore {
       show: () => {
         release(false);
         emit();
-        if (deps.now().getTime() - lastRead >= MEMORY_REFRESH_MS) void read();
+        if (failed || deps.now().getTime() - lastRead >= MEMORY_REFRESH_MS) void read();
         else void send();
       },
       stored: () => {
@@ -580,7 +596,8 @@ export function createMemoryStore(deps: MemoryDeps): MemoryStore {
       },
       tick: () => {
         if (studyDay(deps.now()) !== get().today) emit();
-        if (saved === "error") void send();
+        if (failed) void read();
+        else if (saved === "error") void send();
       },
     });
     void read();

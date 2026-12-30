@@ -70,7 +70,7 @@ export function openPassage(p: MemoryPrompt, { onOpenPage, onOpenReader }: OpenP
 export const openLabel = (p: MemoryPrompt): string => (p.source_kind === "paper" ? "Open the paper" : "Open the passage");
 
 /** Where the prompts are kept, when that is anywhere but the database, and the passcode when it is wanted. */
-export const SavedWhere: React.FC<{ memory: Pick<Memory, "saved" | "submitPasscode"> }> = ({ memory }) => {
+export const SavedWhere: React.FC<{ memory: Pick<Memory, "saved" | "problem" | "submitPasscode"> }> = ({ memory }) => {
   const [code, setCode] = useState("");
   if (memory.saved === "passcode")
     return (
@@ -89,7 +89,7 @@ export const SavedWhere: React.FC<{ memory: Pick<Memory, "saved" | "submitPassco
         </button>
       </form>
     );
-  if (memory.saved === "error") return <p className="mm-faint">Kept in this browser: the database could not be reached.</p>;
+  if (memory.saved === "error") return <p className="mm-faint">Kept in this browser: {memory.problem ? `a change was not accepted. ${memory.problem}` : "the database could not be reached."}</p>;
   if (memory.saved === "browser") return <p className="mm-faint">Kept in this browser only.</p>;
   return null;
 };

@@ -649,3 +649,12 @@ Does: section 8.1, by calling `composePrompt` from `utils/memoryStore.ts` and dr
 - A session can be run by keyboard alone and by touch alone, and read by a screen reader (the status lines are announced).
 - Every row of the worked table passes in core, and the API gives the same results.
 - `npm run typecheck`, `npm test`, `npm run build` and the end to end tests pass.
+
+## Addendum: what the review settled
+
+- **Highlights are listed once.** One made on an abstract and pushed to Zotero comes back as a Zotero row; the Zotero query leaves out rows whose `key` is a live abstract highlight's `zotero_key`.
+- **Works not in the graph.** A highlight may be on a work that was set aside in screening. The highlights answer carries its `title` from `screening_log`, and the page leaves out "Open the paper".
+- **Paper ids.** Marks made on a full text inside a project are kept under the project entry's id. `components/memory/entryPapers.ts` turns an id the catalogue does not know into the catalogue's, or into the list's own name for the work, on the Memory page and in `MemoryHost`.
+- **A failed first read is not an empty deck.** `Memory` gains `unread`, `retry` and `problem`. While the database has not answered, the page says so instead of showing the first run, and the read is tried again every minute and when the browser comes back online.
+- **Edits.** A `SaveItem` may carry `edit: true`; it changes a prompt that exists and never makes one, so an old edit does not bring back a prompt deleted elsewhere.
+- **Undo** lasts ten seconds, because the grade is sent after that.

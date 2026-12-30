@@ -9,16 +9,18 @@
 //          source_kind, source_ref, quote, page, at, origin, state, level, due_on, anchor_on, reviews,
 //          lapses, created_at, updated_at }], stats: { counted_30, remembered_30 } }
 //   GET ?highlights=1
-//     -> { ok, configured, highlights: [{ kind, ref, paper_id, quote, comment, colour, page, when }] }
+//     -> { ok, configured, highlights: [{ kind, ref, paper_id, quote, comment, colour, page, when, title? }] }
 //        the owner's latest highlights, newest first, to write prompts from
 //   POST { save?: [{ id, paper_id, paper_label, paper_title?, question, answer, source_kind,
-//                    source_ref?, quote?, page?, at?, state?, day? }],
+//                    source_ref?, quote?, page?, at?, state?, day?, edit?: true }],
 //          grade?: [{ review_id, id, grade: "remembered" | "forgotten", day, at }], remove?: [id] }
 //     -> { ok, configured, prompts, stats, graded: [{ review_id, counted, reason }] }
 //
 // Saves run first, then grades in the order they were given, then removals. A save never moves the
 // schedule of a prompt that exists. A grade that changes nothing (sent twice, too soon, prompt paused
 // or gone) is answered with its reason and is not an error, so a queue made offline always drains.
+// A save marked `edit` changes a prompt that exists and never makes one, so an edit made offline does not
+// bring back a prompt deleted elsewhere.
 // `day` is the owner's study day, worked out in the browser: the server does not guess a time zone.
 // Reads are open; writes are gated by the optional SYNC_PASSCODE, like the reading list.
 
@@ -145,7 +147,8 @@ function cleanSave(raw) {
   // A prompt about the paper as a whole has no passage.
   if (item.source_kind === "paper" && item.quote) return BAD_PROMPT;
   if (raw.day !== undefined && raw.day !== null && !plausibleDay(raw.day)) return BAD_DAY;
-  return { ...item, source_ref: item.source_ref || null, day: raw.day ?? utcDay() };
+  if (raw.edit !== undefined && typeof raw.edit !== "boolean") return BAD_PROMPT;
+  return { ...item, edit: raw.edit === true, source_ref: item.source_ref || null, day: raw.day ?? utcDay() };
 }
 
 /** One grade, checked, or an error message. */
@@ -186,16 +189,23 @@ const promptOut = (r) => ({
   updated_at: String(r.updated_at),
 });
 
-// The owner's highlights, one query for each place they are made in.
-const HIGHLIGHTS = [
-  `SELECT 'abstract' AS kind, id AS ref, paper_id, quote, comment, colour, NULL AS page, updated_at AS at
-     FROM abstract_highlights WHERE deleted_at IS NULL ORDER BY updated_at DESC, id LIMIT 200`,
-  `SELECT 'zotero' AS kind, attachment_key || '/' || key AS ref, paper_id, text AS quote, comment, colour_class AS colour,
+const zoteroHighlights = (where) => `SELECT 'zotero' AS kind, attachment_key || '/' || key AS ref, paper_id, text AS quote, comment, colour_class AS colour,
           page_index + 1 AS page, date_modified AS at
-     FROM zotero_annotations WHERE type IN ('highlight', 'underline') AND length(text) >= 12
-     ORDER BY date_modified DESC, key LIMIT 300`,
-  `SELECT 'text' AS kind, id AS ref, work_id AS paper_id, quote, comment, color AS colour, page, updated_at AS at
-     FROM paper_marks ORDER BY updated_at DESC, id LIMIT 100`,
+     FROM zotero_annotations WHERE type IN ('highlight', 'underline') AND length(text) >= 12 ${where}
+     ORDER BY date_modified DESC, key LIMIT 300`;
+
+// The owner's highlights, a query for each place they are made in, with one to fall back on. A highlight
+// made on an abstract here and pushed to Zotero comes back as a Zotero row: it is listed once, as the
+// abstract's. Without that table (or its zotero_key) there is nothing to leave out.
+const HIGHLIGHTS = [
+  [`SELECT 'abstract' AS kind, id AS ref, paper_id, quote, comment, colour, NULL AS page, updated_at AS at
+     FROM abstract_highlights WHERE deleted_at IS NULL ORDER BY updated_at DESC, id LIMIT 200`],
+  [
+    zoteroHighlights("AND key NOT IN (SELECT zotero_key FROM abstract_highlights WHERE zotero_key IS NOT NULL AND deleted_at IS NULL)"),
+    zoteroHighlights(""),
+  ],
+  [`SELECT 'text' AS kind, id AS ref, work_id AS paper_id, quote, comment, color AS colour, page, updated_at AS at
+     FROM paper_marks ORDER BY updated_at DESC, id LIMIT 100`],
 ];
 
 const highlightOut = (r) => ({
@@ -233,19 +243,36 @@ export function createMemoryHandler(deps = { dbConfigured, query, writeBatch }) 
     };
   }
 
+  /** Titles from the screening log, by its record ids; none without that table. */
+  async function titlesOf(ids) {
+    if (!ids.length) return new Map();
+    try {
+      const rows = await deps.query(`SELECT id, title FROM screening_log WHERE title <> '' AND id IN (${ids.map(() => "?").join(", ")})`, ids);
+      return new Map(rows.map((r) => [String(r.id), String(r.title)]));
+    } catch (err) {
+      if (isMissing(err)) return new Map();
+      throw err;
+    }
+  }
+
   async function highlights() {
     const lists = await Promise.all(
-      HIGHLIGHTS.map(async (sql) => {
-        try {
-          return (await deps.query(sql)).map(highlightOut);
-        } catch (err) {
-          if (isMissing(err)) return [];
-          throw err;
+      HIGHLIGHTS.map(async (queries) => {
+        for (const sql of queries) {
+          try {
+            return (await deps.query(sql)).map(highlightOut);
+          } catch (err) {
+            if (!isMissing(err)) throw err;
+          }
         }
+        return [];
       }),
     );
     const time = (h) => Date.parse(h.when) || 0;
-    return lists.flat().sort((a, b) => time(b) - time(a));
+    const all = lists.flat().sort((a, b) => time(b) - time(a));
+    // A work set aside in screening is not in the graph, so the page would only have its id to show.
+    const titles = await titlesOf([...new Set(all.map((h) => h.paper_id))]);
+    return all.map((h) => (titles.has(h.paper_id) ? { ...h, title: titles.get(h.paper_id) } : h));
   }
 
   /** The rows of `table` whose `column` is one of `ids`, by that column. */
@@ -282,7 +309,7 @@ export function createMemoryHandler(deps = { dbConfigured, query, writeBatch }) 
     const prompts = await rowsById("memory_prompts", "id", [...saves, ...grades].map((item) => item.id));
     const seen = new Set((await rowsById("memory_reviews", "review_id", grades.map((g) => g.review_id))).keys());
 
-    const added = new Set(saves.map((s) => s.id).filter((id) => !prompts.has(id))).size;
+    const added = new Set(saves.filter((s) => !s.edit).map((s) => s.id).filter((id) => !prompts.has(id))).size;
     if (added) {
       const [{ n }] = await deps.query("SELECT COUNT(*) AS n FROM memory_prompts");
       if (Number(n) + added > MEMORY_LIMITS.prompts) return refuse(`At most ${MEMORY_LIMITS.prompts} prompts are kept.`);
@@ -292,6 +319,7 @@ export function createMemoryHandler(deps = { dbConfigured, query, writeBatch }) 
     const statements = [];
     for (const s of saves) {
       const old = prompts.get(s.id);
+      if (!old && s.edit) continue;
       const schedule = newSchedule(s.day);
       statements.push({
         sql: SAVE,

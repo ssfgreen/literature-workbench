@@ -86,6 +86,8 @@ async function openPage(options) {
             ? [...EVIDENCE.rows, { paper_id: "smoke-paper-one-sealed", sealed: true, provenance: "agent_draft", quotes_passed: 0, quotes_failed: 0, facets: {} }]
             : EVIDENCE.rows,
         });
+      case "/api/memory":
+        return json({ ok: true, configured: false });
       case "/api/search-run-hits":
         return json({ ok: true, hits: RUN_HITS[url.searchParams.get("run_id")] ?? [] });
       case "/api/screening":
@@ -605,7 +607,7 @@ test("on an iPad, focus mode keeps the notes beside or under the paper, with fin
   }
 });
 
-// Memory (docs/specs/memory.md). /api/memory answers 503 here, so the prompts live in the browser alone.
+// Memory (docs/specs/memory.md). /api/memory has no database here, so the prompts live in the browser alone.
 
 /** Two due prompts, the first the more overdue. */
 const TWO_DUE = [memoryPrompt("smoke-prompt-a", "What does it claim about notes?"), memoryPrompt("smoke-prompt-b", "Why do readers monitor less?", { due_on: "2026-01-03" })];
@@ -646,7 +648,7 @@ test("Memory: a first prompt is written from a highlight, tried at once and kept
   await composer.waitFor({ state: "hidden" });
 
   await page.getByText("1 prompt written today.").waitFor();
-  await page.getByRole("button", { name: "Try them now" }).click();
+  await page.getByRole("button", { name: "Try it now" }).click();
   assert.match(page.url(), /tab=memory.*review=1/);
   await page.getByRole("button", { name: "Show answer" }).click();
   await page.getByText("People watch their own work less").waitFor();
