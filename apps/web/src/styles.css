@@ -2387,6 +2387,7 @@ button.pp-chip {
   cursor: pointer;
 }
 .ah-colour:hover, .ah-colour:focus-visible { background: var(--panel-alt); }
+.ah-prompt { font-weight: 600; }
 .ah-colour kbd { font: 10px var(--font-mono); color: var(--ink-faint); }
 .ah-swatch {
   display: inline-flex;
@@ -2425,6 +2426,7 @@ button.pp-chip {
   background: var(--panel);
 }
 .ah-editor-foot { display: flex; align-items: center; gap: 8px; }
+.ah-editor-foot button { flex: none; white-space: nowrap; }
 .ah-editor-foot .ah-keys { flex: 1; text-align: right; }
 .ah-remove { border: none; background: none; color: var(--danger); font: inherit; cursor: pointer; padding: 4px 0; }
 .ah-faint { color: var(--ink-faint); font-size: 11px; }
@@ -2450,7 +2452,7 @@ button.pp-chip {
 .ah-list-item:hover { background: var(--panel-alt); }
 .ah-list-comment { display: block; color: var(--ink-muted); margin-top: 2px; white-space: pre-wrap; }
 @media (max-width: 640px) {
-  .ah-colour span:not(.ah-swatch) { display: none; }
+  .ah-colour:not(.ah-prompt) span:not(.ah-swatch) { display: none; }
   .ah-colour { padding: 6px 8px; }
   .ah-colour kbd { display: none; }
   .ah-swatch { width: 22px; height: 22px; font-size: 12px; }
@@ -2479,6 +2481,8 @@ button.pp-chip {
 }
 .ah-sheet .ah-toolbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; -webkit-user-select: none; user-select: none; }
 .ah-sheet .ah-colour { flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; padding: 6px 2px; font-size: 11.5px; line-height: 1.15; -webkit-tap-highlight-color: transparent; }
+/* Prompt is not a colour: a row of its own under them. */
+.ah-sheet .ah-colour.ah-prompt { grid-column: 1 / -1; min-height: 44px; font-size: 13px; }
 .ah-sheet .ah-colour:active { background: var(--panel-alt); }
 .ah-sheet .ah-colour span { display: inline-flex; }
 .ah-sheet .ah-colour span:not(.ah-swatch) { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2490,7 +2494,7 @@ button.pp-chip {
 /* 16px keeps the phone from zooming in when the comment takes the cursor. */
 .ah-sheet .ah-comment, .ah-sheet .ah-problem input { font-size: 16px; }
 .ah-sheet .ah-editor-foot { justify-content: space-between; }
-.ah-sheet .ah-remove, .ah-sheet .ah-editor-foot .tab-btn { min-height: 40px; padding: 0 12px; font-size: 14px; }
+.ah-sheet .ah-remove, .ah-sheet .ah-editor-foot .tab-btn { min-height: 44px; padding: 0 12px; font-size: 14px; }
 .ah-under { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--ink-muted); }
 .ah-under-btn { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); padding: 2px 6px; font: inherit; cursor: pointer; }
 .ah-list-zotero { display: block; }

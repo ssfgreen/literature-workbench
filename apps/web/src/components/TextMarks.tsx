@@ -1,6 +1,7 @@
 // The owner's own highlights and comments on a paper's full text (paper marks, utils/paperMarks.ts), with
 // the same colour bar and editor as on an abstract: select words and pick a colour (or press 1 to 8);
 // click a highlight (or Tab to it and press Enter) to change its colour, add a comment or remove it.
+// The bar's Prompt button (or P) and the editor's "Write a prompt" open the memory composer instead.
 //
 // Used by the full text read from the PDF (learn/PdfPane.tsx) and by the stored Markdown text
 // (FocusReading.tsx). The host says how a selection becomes a mark (its page and words), and draws the
@@ -10,7 +11,7 @@
 // events, so the selection is read as it changes and the colours come up as a bar docked to the edge
 // of the screen, as on an abstract.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EDITOR_ROOM, HighlightEditor, Popover, Toolbar, dockFor, useCoarsePointer, type Dock, type HighlightActions } from "./HighlightableAbstract";
+import { EDITOR_ROOM, HighlightEditor, Popover, Toolbar, dockFor, useCoarsePointer, type Dock, promptAfter, promptable, type HighlightActions } from "./HighlightableAbstract";
 import { labelOf, paletteOf, type PaletteEntry } from "../utils/abstractHighlights";
 import type { PaperMark, PaperMarks } from "../utils/paperMarks";
 
@@ -18,6 +19,8 @@ import type { PaperMark, PaperMarks } from "../utils/paperMarks";
 export interface PickedText {
   page: number;
   quote: string;
+  /** Where the paragraph it is in starts, as an offset of the stored reader text; only when that text is what is read. */
+  at?: number;
 }
 
 interface Offer {
@@ -55,9 +58,10 @@ export interface OwnMarksUi {
 
 /**
  * The selection bar and the mark editor for the text inside `root`. `read` turns a selection (a copy
- * of it, which may be changed) into a mark's page and words, or null when it cannot be one.
+ * of it, which may be changed) into a mark's page and words, or null when it cannot be one. Memory
+ * prompts are written about `paperId`, the catalogue's id of the paper, else about the marks' work.
  */
-export function useOwnMarks(marks: PaperMarks | undefined, root: React.RefObject<HTMLElement | null>, read: (range: Range) => PickedText | null): OwnMarksUi {
+export function useOwnMarks(marks: PaperMarks | undefined, root: React.RefObject<HTMLElement | null>, read: (range: Range) => PickedText | null, paperId?: string): OwnMarksUi {
   const touch = useCoarsePointer();
   const enabled = !!marks;
   const [offer, setOffer] = useState<Offer | null>(null);
@@ -93,7 +97,7 @@ export function useOwnMarks(marks: PaperMarks | undefined, root: React.RefObject
     const rect = range.getBoundingClientRect();
     setEditing(null);
     setOffer((prev) => {
-      if (prev && prev.pick.page === pick.page && prev.pick.quote === pick.quote) return prev;
+      if (prev && prev.pick.page === pick.page && prev.pick.quote === pick.quote && prev.pick.at === pick.at) return prev;
       // The bar keeps its edge while the handles are dragged, so it does not jump about.
       const dock = touch ? prev?.dock || dockFor(rect) : undefined;
       return { pick, rect, dock };
@@ -175,6 +179,13 @@ export function useOwnMarks(marks: PaperMarks | undefined, root: React.RefObject
     setEditing(p.askComment ? { id, rect, focusComment: true } : null);
   };
 
+  const promptPaper = paperId ?? marks?.work ?? null;
+  /** A memory prompt about the selected words. No mark is made. */
+  const prompt = (paper: string, { pick }: Offer) => {
+    window.getSelection()?.removeAllRanges();
+    promptAfter(() => setOffer(null), { kind: "text", paper_id: paper, quote: pick.quote, page: pick.page, at: pick.at });
+  };
+
   const open = useCallback((id: string, el: HTMLElement, keyboard?: boolean) => {
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
@@ -196,12 +207,12 @@ export function useOwnMarks(marks: PaperMarks | undefined, root: React.RefObject
     <>
       {offer && (
         <Popover rect={offer.rect} onClose={closeOffer} label="Highlight the selection" dock={touch ? (offer.dock ?? "bottom") : undefined} followsSelection onPress={onBarPress}>
-          <Toolbar onPick={(p) => create(p, offer)} onClose={closeOffer} />
+          <Toolbar onPick={(p) => create(p, offer)} onPrompt={promptPaper && promptable(offer.pick.quote) ? () => prompt(promptPaper, offer) : undefined} onClose={closeOffer} />
         </Popover>
       )}
       {editing && mark && (
         <Popover rect={editing.rect} onClose={closeEditor} label={`${labelOf({ colour: mark.color as never })} highlight`} dock={editDock} focusFirst={editing.keyboard && !editing.focusComment} returnTo={editing.opener}>
-          <MarkEditor key={mark.id} mark={mark} marks={marks} focusComment={editing.focusComment} onClose={closeEditor} />
+          <MarkEditor key={mark.id} mark={mark} marks={marks} promptPaper={promptPaper} focusComment={editing.focusComment} onClose={closeEditor} />
         </Popover>
       )}
     </>
@@ -210,7 +221,7 @@ export function useOwnMarks(marks: PaperMarks | undefined, root: React.RefObject
   return { scope: { className: "ah-scope", onPointerDown }, open, panels, active: editing?.id ?? null };
 }
 
-function MarkEditor({ mark, marks, focusComment, onClose }: { mark: PaperMark; marks: PaperMarks; focusComment?: boolean; onClose: () => void }) {
+function MarkEditor({ mark, marks, promptPaper, focusComment, onClose }: { mark: PaperMark; marks: PaperMarks; promptPaper: string | null; focusComment?: boolean; onClose: () => void }) {
   const latest = useRef(marks);
   latest.current = marks;
   const id = mark.id;
@@ -236,6 +247,11 @@ function MarkEditor({ mark, marks, focusComment, onClose }: { mark: PaperMark; m
       actions={actions}
       focusComment={focusComment}
       onClose={onClose}
+      onPrompt={
+        promptPaper && promptable(mark.quote)
+          ? (note) => promptAfter(onClose, { kind: "text", paper_id: promptPaper, ref: id, quote: mark.quote, page: mark.page, note: note || undefined })
+          : undefined
+      }
       foot={<SavedWhere marks={marks} />}
     />
   );

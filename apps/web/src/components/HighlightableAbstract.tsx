@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { MEMORY_LIMITS } from "@lit-workbench/core/memory";
 import {
   ABSTRACT_PALETTE,
   MAX_COMMENT,
@@ -17,13 +18,17 @@ import {
   type PaletteEntry,
 } from "../utils/abstractHighlights";
 import { useAbstractHighlights, type AbstractHighlightStore } from "../utils/abstractHighlightStore";
+import type { PromptSource } from "../utils/memoryTypes";
+import { composePrompt } from "../utils/memoryStore";
+import { PaperPrompts } from "./memory/PaperPrompts";
 
 // An abstract the owner can highlight in the colours of their Zotero scheme. Select text and pick a colour
 // (or press 1 to 8); click a highlight (or Tab to it and press Enter) to change its colour, add a
 // comment, or remove it. On a touch screen the browser puts its own menu (Copy, Look Up) by the
 // selection, so the colours come up as a bar docked to the edge of the screen instead, clear of that
 // menu, and stay for as long as the selection does. Each highlight carries a letter chip and, for the colours most easily
-// confused, an underline, so colour is never the only cue. Outside AbstractHighlightsContext it is
+// confused, an underline, so colour is never the only cue. The bar's last button (or P) writes a memory
+// prompt about the selected words instead, and leaves no highlight. Outside AbstractHighlightsContext it is
 // plain text.
 
 interface Props {
@@ -32,7 +37,7 @@ interface Props {
   /** Class of the paragraph, so each view keeps its own type style. */
   className?: string;
   style?: React.CSSProperties;
-  /** List the highlights and their comments under the abstract (paper page, Read view). */
+  /** List the highlights, their comments and the paper's memory prompts under the abstract (paper page, Read view). */
   showList?: boolean;
 }
 
@@ -69,9 +74,18 @@ export function useCoarsePointer(): boolean {
 }
 
 /** Roughly the height of the docked colour bar: a selection this near the bottom gets the bar at the top. */
-export const BAR_ROOM = 170;
+export const BAR_ROOM = 220;
 /** Roughly the height of the docked highlight editor (colours, comment, buttons). */
 export const EDITOR_ROOM = 340;
+
+/** Memory keeps the whole quotation, so words too long for it get no Prompt button. */
+export const promptable = (quote: string): boolean => quote.trim().length > 0 && quote.length <= MEMORY_LIMITS.quote;
+
+/** Close the bar or a highlight's editor first (which saves its comment and gives focus back), then ask for the composer. */
+export function promptAfter(close: () => void, source: PromptSource): void {
+  flushSync(close);
+  composePrompt(source);
+}
 
 export const dockFor = (rect: DOMRect, room = BAR_ROOM): Dock => {
   const vv = window.visualViewport;
@@ -229,6 +243,12 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
     setPop(p.askComment && rect ? { kind: "edit", id, rect, focusComment: true } : null);
   };
 
+  /** A memory prompt about the selected words. No highlight is made. */
+  const prompt = (start: number, end: number) => {
+    window.getSelection()?.removeAllRanges();
+    promptAfter(() => setPop(null), { kind: "abstract", paper_id: paperId, quote: text.slice(start, end) });
+  };
+
   const open = (h: AbstractHighlight, el: HTMLElement, others: AbstractHighlight[], keyboard: boolean) =>
     setPop({ kind: "edit", id: h.id, rect: el.getBoundingClientRect(), keyboard, opener: el, others: others.map((o) => o.id) });
 
@@ -309,9 +329,14 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
           onOpen={(h, el) => editable && setPop({ kind: "edit", id: h.id, rect: el.getBoundingClientRect(), keyboard: true, opener: el })}
         />
       )}
+      {showList && <PaperPrompts paperId={paperId} />}
       {pop?.kind === "new" && editable && (
         <Popover rect={pop.rect} onClose={close} label="Highlight the selection" dock={touch ? (pop.dock ?? "bottom") : undefined} followsSelection onPress={onBarPress}>
-          <Toolbar onPick={(p) => create(p, pop.start, pop.end)} onClose={close} />
+          <Toolbar
+            onPick={(p) => create(p, pop.start, pop.end)}
+            onPrompt={promptable(text.slice(pop.start, pop.end)) ? () => prompt(pop.start, pop.end) : undefined}
+            onClose={close}
+          />
         </Popover>
       )}
       {pop?.kind === "edit" && editing && (
@@ -466,10 +491,12 @@ export function HighlightHead({ p, children }: { p: PaletteEntry; children?: Rea
   );
 }
 
-/** The colours for a new highlight. 1 to 8 pick one, Escape closes. */
-export function Toolbar({ onPick, onClose }: { onPick: (p: PaletteEntry) => void; onClose: () => void }) {
+/** The colours for a new highlight, then Prompt when given. 1 to 8 pick a colour, P writes a prompt, Escape closes. */
+export function Toolbar({ onPick, onPrompt, onClose }: { onPick: (p: PaletteEntry) => void; onPrompt?: () => void; onClose: () => void }) {
   const pick = useRef(onPick);
   pick.current = onPick;
+  const prompt = useRef(onPrompt);
+  prompt.current = onPrompt;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || !shortcutTarget(e.target)) return;
@@ -478,6 +505,10 @@ export function Toolbar({ onPick, onClose }: { onPick: (p: PaletteEntry) => void
         e.preventDefault();
         e.stopPropagation();
         pick.current(p);
+      } else if (e.key.toLowerCase() === "p" && prompt.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        prompt.current();
       } else if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -496,6 +527,12 @@ export function Toolbar({ onPick, onClose }: { onPick: (p: PaletteEntry) => void
           <kbd>{p.key}</kbd>
         </button>
       ))}
+      {onPrompt && (
+        <button type="button" className="ah-colour ah-prompt" title="Write a prompt about these words (P)" onClick={onPrompt}>
+          <span>Prompt</span>
+          <kbd>P</kbd>
+        </button>
+      )}
     </div>
   );
 }
@@ -538,6 +575,11 @@ function Editor({
       actions={actions}
       focusComment={focusComment}
       onClose={onClose}
+      onPrompt={
+        promptable(h.quote)
+          ? (note) => promptAfter(onClose, { kind: "abstract", paper_id: h.paper_id, ref: h.id, quote: h.quote, note: note || undefined })
+          : undefined
+      }
       under={
         others.length > 0 && (
           <p className="ah-under">
@@ -579,6 +621,7 @@ export function HighlightEditor({
   actions,
   focusComment,
   onClose,
+  onPrompt,
   under,
   foot,
 }: {
@@ -587,6 +630,8 @@ export function HighlightEditor({
   actions: HighlightActions;
   focusComment?: boolean;
   onClose: () => void;
+  /** Write a memory prompt about this highlight; given the comment as it stands in the box. */
+  onPrompt?: (comment: string) => void;
   /** Shown under the comment (the abstract: older highlights under this one). */
   under?: React.ReactNode;
   /** Shown at the very end (where the highlight is kept, a save problem). */
@@ -707,6 +752,11 @@ export function HighlightEditor({
           Remove
         </button>
         <span className="ah-faint ah-keys">1–8 colour · Del remove · ⌘↵ done</span>
+        {onPrompt && (
+          <button type="button" className="tab-btn" onClick={() => onPrompt(comment.trim())}>
+            Write a prompt
+          </button>
+        )}
         <button type="button" className="tab-btn" onClick={onClose}>
           Done
         </button>

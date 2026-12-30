@@ -143,6 +143,8 @@ export function mergeMarks(
 export type MarksSaved = "browser" | "database" | "passcode" | "error";
 
 export interface PaperMarks {
+  /** The work the marks are kept under; null when there is none. */
+  work: string | null;
   marks: PaperMark[];
   /** Where the marks are kept: "passcode" when the database wants the sync passcode first. */
   saved: MarksSaved;
@@ -300,5 +302,5 @@ export function usePaperMarks(work: string | null): PaperMarks {
     [send],
   );
 
-  return { marks: state.marks, saved, add, update, remove, submitPasscode };
+  return { work, marks: state.marks, saved, add, update, remove, submitPasscode };
 }

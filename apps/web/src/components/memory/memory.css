@@ -1,0 +1,173 @@
+/* Memory (docs/specs/memory.md): the page, the review session, the composer, the line on the Read home
+   page and a paper's list. Colours come from the app's tokens only. The authors' words are in the serif
+   face, the owner's own question and answer in the sans. */
+
+.mm-page { overflow-y: auto; overflow-x: hidden; padding: 20px 24px 96px; }
+.mm-col { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 36px; }
+.mm-page h2, .mm-composer h2 { margin: 0; font-size: 17px; line-height: 1.35; font-weight: 600; letter-spacing: -0.01em; }
+.mm-page h3 { margin: 0; font-size: 14px; line-height: 1.4; font-weight: 600; }
+.mm-page p, .mm-composer p, .mm-paper p { margin: 0; }
+.mm-page section { display: flex; flex-direction: column; gap: 12px; }
+
+.mm-line { color: var(--ink-muted); font-size: 13px; line-height: 1.5; }
+.mm-muted { color: var(--ink-muted); font-size: 14px; line-height: 1.5; }
+.mm-faint { color: var(--ink-faint); font-size: 12px; line-height: 1.5; }
+.mm-short { color: var(--ink-muted); font-size: 13px; overflow-wrap: anywhere; }
+.mm-title { color: var(--ink-muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.mm-comment { font-size: 13px; line-height: 1.5; color: var(--ink-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mm-grow { flex: 1 1 auto; min-width: 0; }
+.mm-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.mm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.mm-link { display: inline-flex; align-items: center; padding: 0; border: none; background: none; font: inherit; font-family: var(--font-sans); font-size: 12.5px; font-weight: 500; color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-faint); text-underline-offset: 3px; cursor: pointer; }
+.mm-link:hover { text-decoration-color: var(--ink); }
+.mm-danger { color: var(--danger); }
+.mm-n { margin-left: 4px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+.mm-page .tab-btn, .mm-composer .tab-btn, .mm-due .tab-btn, .mm-paper .tab-btn { min-height: 32px; font-family: var(--font-sans); font-size: 13px; }
+.mm-page .tab-btn:hover:not(.active, :disabled), .mm-composer .tab-btn:hover:not(.active, :disabled), .mm-due .tab-btn:hover:not(.active) { border-color: var(--ink-faint); color: var(--ink); }
+.mm-page .tab-btn.mm-danger, .mm-composer .tab-btn.mm-danger { color: var(--danger); }
+.mm-page .tab-btn:disabled, .mm-composer .tab-btn:disabled { opacity: 0.45; cursor: default; }
+:is(.mm-page, .mm-composer, .mm-due, .mm-paper) :is(button, a, summary, textarea, input):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The count and the dot in the app's own bar (ReadSwitch, App). */
+.mm-count { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--ink); color: var(--panel); font-size: 11px; line-height: 17px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.mm-dot { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 999px; background: var(--accent); vertical-align: middle; }
+
+/* The authors' words. */
+.mm-voice { display: inline-block; width: 15px; height: 15px; margin-right: 6px; vertical-align: -2px; color: var(--ink-muted); }
+.mm-voice svg { display: block; }
+.mm-passage { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.mm-quote { margin: 0; font-family: var(--font-serif); font-size: 14.5px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.mm-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--mm-lines); line-clamp: var(--mm-lines); overflow: hidden; }
+
+/* Lists of prompts and highlights. */
+.mm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.mm-item { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--border); }
+.mm-q { padding: 0; border: none; background: none; font: inherit; font-family: var(--font-sans); font-size: 14px; line-height: 1.45; text-align: left; color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
+.mm-q:hover { text-decoration: underline; text-decoration-color: var(--ink-faint); text-underline-offset: 3px; }
+.mm-a { padding-left: 12px; border-left: 2px solid var(--border); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; color: var(--ink-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mm-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+
+/* Today. */
+.mm-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.mm-page .mm-big { font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.mm-now .tab-btn { margin-left: auto; padding: 6px 22px; }
+.mm-first p { max-width: 62ch; font-size: 14.5px; line-height: 1.6; color: var(--ink-muted); }
+.mm-passcode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--danger); }
+.mm-passcode input { width: 150px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; }
+
+/* Write from your highlights. */
+.mm-inbox > .tab-btn { align-self: flex-start; }
+.mm-paper-card { display: flex; flex-direction: column; padding: 14px 18px 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; }
+.mm-paper-card > .mm-link { align-self: flex-start; margin: 2px 0 10px; }
+.mm-paper-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding-bottom: 12px; }
+.mm-paper-head > .mm-grow { flex: 1 1 260px; }
+.mm-high { flex-direction: row; gap: 10px; }
+.mm-high > .ah-swatch { margin-top: 3px; }
+.mm-high > .mm-grow { display: flex; flex-direction: column; gap: 6px; }
+
+/* Your prompts, and a paper's prompts under its abstract. */
+.mm-all { gap: 4px !important; }
+.mm-all details { border-top: 1px solid var(--border); }
+.mm-all h2 { margin-bottom: 8px; }
+.mm-all summary { padding: 10px 0; font-size: 14px; font-weight: 500; cursor: pointer; overflow-wrap: anywhere; }
+.mm-all .mm-list { padding: 0 0 8px 16px; }
+.mm-paper { margin-top: 10px; font-family: var(--font-sans); font-size: 12px; line-height: 1.45; }
+.mm-paper summary { color: var(--ink-muted); cursor: pointer; }
+.mm-paper .mm-list { margin: 8px 0; }
+.mm-paper .mm-item { padding: 8px 0; }
+.mm-paper .mm-q, .mm-paper .mm-a { font-size: 13px; }
+
+/* The line on the Read home page. */
+.mm-due { flex: none; margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 24px; background: var(--panel-alt); border-bottom: 1px solid var(--border); font-size: 13px; }
+.mm-due-text { margin-right: 8px; font-variant-numeric: tabular-nums; }
+
+/* The session. */
+.mm-session { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.mm-top { display: flex; align-items: center; gap: 12px; }
+.mm-place { color: var(--ink-muted); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mm-bar { flex: 1 1 auto; height: 3px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.mm-bar span { display: block; height: 100%; border-radius: inherit; background: var(--ink); transition: width 200ms ease; }
+.mm-more { position: relative; }
+.mm-menu { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; min-width: 140px; display: flex; flex-direction: column; padding: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 14%, transparent); }
+.mm-menu button { min-height: 34px; padding: 0 12px; border: none; border-radius: 5px; background: none; font: inherit; text-align: left; color: var(--ink); cursor: pointer; }
+.mm-menu button:hover, .mm-menu button:focus-visible { background: var(--panel-alt); }
+/* It keeps its height when empty, so the card does not move after the first answer. */
+.mm-last { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 22px; font-size: 13px; color: var(--ink-muted); }
+.mm-card { display: flex; flex-direction: column; gap: 14px; padding: 22px clamp(16px, 4vw, 26px); background: var(--panel); border: 1px solid var(--border); border-radius: 14px; animation: mm-in 160ms ease-out; }
+@keyframes mm-in { from { opacity: 0; transform: translateY(4px); } }
+.mm-question { font-size: 19px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mm-show { align-self: flex-start; padding: 7px 20px; }
+.mm-answer { display: flex; flex-direction: column; gap: 14px; padding-top: 16px; border-top: 1px solid var(--border); outline: none; }
+.mm-answer-text { font-size: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mm-grades { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 8px 0; background: var(--bg); }
+.mm-page .mm-grades .tab-btn { min-height: 44px; font-size: 15px; }
+.mm-page .mm-grades .tab-btn:not(.active) { background: var(--panel); border-color: var(--ink-faint); color: var(--ink); }
+.mm-keys { display: none; font-size: 11.5px; color: var(--ink-faint); line-height: 1.9; }
+.mm-keys kbd { margin-left: 5px; padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px; font: 10.5px var(--font-mono); }
+.mm-keys kbd:first-child { margin-left: 0; }
+@media (hover: hover) and (pointer: fine) { .mm-keys { display: block; } }
+.mm-end { padding-top: 12px; }
+.mm-end h2 { font-size: 24px; letter-spacing: -0.02em; outline: none; }
+.mm-end > p { font-size: 15px; line-height: 1.5; }
+.mm-end h3 { margin-top: 8px; }
+.mm-end .mm-item { align-items: flex-start; }
+.mm-again { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.mm-end .mm-row { margin-top: 8px; }
+
+/* The composer: a dialog in the middle of the page, above focus mode and the highlight bar. */
+.mm-back { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 20px; background: color-mix(in srgb, var(--ink) 38%, transparent); font-family: var(--font-sans); font-size: 13px; line-height: 1.45; color: var(--ink); }
+.mm-composer { display: flex; flex-direction: column; width: 100%; max-width: 560px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); background: var(--panel); border-radius: 14px; box-shadow: 0 16px 48px color-mix(in srgb, var(--ink) 26%, transparent); overflow: hidden; }
+.mm-composer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; padding: 20px 22px 14px; }
+.mm-composer-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.mm-source { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border-radius: 8px; background: var(--bg); }
+.mm-field { display: flex; flex-direction: column; gap: 6px; }
+.mm-field label { font-size: 13px; font-weight: 600; }
+.mm-field textarea { display: block; width: 100%; min-height: calc(3em + 20px); max-height: calc(var(--mm-lines) * 1.5em + 20px); padding: 9px 11px; border: 1px solid var(--ink-faint); border-radius: 8px; background: var(--panel); color: var(--ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.5; resize: none; overflow-y: auto; }
+.mm-field textarea::placeholder { color: var(--ink-faint); }
+.mm-starters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-faint); }
+.mm-starter { padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; background: none; font: inherit; color: var(--ink-muted); cursor: pointer; }
+.mm-starter:hover { color: var(--ink); border-color: var(--ink-faint); }
+.mm-hint { min-height: 18px; font-size: 12px; line-height: 1.5; color: var(--ink-faint); }
+.mm-composer-foot { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 22px 14px; border-top: 1px solid var(--border); }
+.mm-composer-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+@media (max-width: 760px) {
+  .mm-page { padding: 16px 14px 96px; }
+  .mm-col { gap: 30px; }
+  .mm-paper-card { padding: 12px 14px 4px; }
+  .mm-now .tab-btn { width: 100%; margin: 6px 0 0; min-height: 44px; }
+  .mm-due { flex-wrap: nowrap; padding: 6px 12px; }
+  .mm-due-text { flex: 1 1 auto; min-width: 0; margin-right: 0; }
+
+  .mm-show { align-self: stretch; }
+  .mm-page .mm-show { min-height: 48px; font-size: 15px; }
+  /* The grades are fixed within reach of a thumb, and the page leaves room for them. */
+  .mm-grading { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .mm-grades { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; padding: 10px max(14px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); border-top: 1px solid var(--border); }
+  .mm-page .mm-grades .tab-btn { min-height: 52px; }
+  /* A notice at the foot of the screen (App) stands above the grades, never over them. */
+  body:has(.mm-grading) .reading-notice { bottom: calc(86px + env(safe-area-inset-bottom)); }
+
+  .mm-back { align-items: flex-end; padding: 0; }
+  .mm-composer { position: absolute; left: 0; right: 0; bottom: 0; max-width: none; max-height: 92vh; max-height: 92dvh; border-radius: 14px 14px 0 0; }
+  .mm-composer-body { padding: 16px 16px 12px; }
+  .mm-composer-foot { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+  .mm-field textarea { font-size: 16px; }
+}
+
+/* Touch: every control is at least 44 px. */
+@media (pointer: coarse) {
+  .mm-page .tab-btn, .mm-composer .tab-btn, .mm-due .tab-btn, .mm-paper .tab-btn, .mm-menu button, .mm-passcode input { min-height: 44px; }
+  .mm-link, .mm-starter, .mm-q { min-height: 44px; }
+  .mm-link { padding: 0 2px; }
+  .mm-acts { gap: 0 16px; }
+  .mm-starter { padding: 0 12px; }
+  .mm-all summary, .mm-paper summary { min-height: 44px; padding-block: 12px; }
+  .mm-last { min-height: 44px; }
+  .mm-passcode input, .mm-field textarea { font-size: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-card { animation: none; }
+  .mm-bar span { transition: none; }
+}

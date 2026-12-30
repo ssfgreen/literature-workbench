@@ -3,7 +3,7 @@ import type { ReadDepth } from "../types.ts";
 import { DEFAULT_AUTHOR_OPTIONS, LINKS_CHOICES, PAPERS_CHOICES, TOP_CHOICES, type AuthorCredit } from "./authorGraph.ts";
 import { filtersFromParams, filtersToParams, type UnifiedFilters } from "./unifiedFilters.ts";
 
-export type Tab = "library" | "graph" | "prisma" | "screen" | "queue" | "reading" | "highlights" | "learn" | "evidence" | "thesis" | "paper";
+export type Tab = "library" | "graph" | "prisma" | "screen" | "queue" | "reading" | "highlights" | "learn" | "memory" | "evidence" | "thesis" | "paper";
 export type TabKey = Tab;
 export type PrismaFilter = "all" | "verified" | "unverified";
 export type GraphView = "papers" | "authors";
@@ -24,7 +24,7 @@ export const tabOfDisplay = (d: LibraryDisplay): Tab => (d === "table" ? "librar
 
 /**
  * The top navigation groups the tabs: Browse (Library and Graph), Discover (Searches, Screening
- * and Triage), Read (Reading List, Highlights and Learn). Thesis idea sits in the "more" menu; Evidence
+ * and Triage), Read (Reading List, Highlights, Learn and Memory). Thesis idea sits in the "more" menu; Evidence
  * has no entry for now but its link still opens it. Every old ?tab= value keeps its page.
  */
 export type NavKey = "browse" | "discover" | "read" | "thesis" | "evidence" | "paper";
@@ -37,6 +37,7 @@ export const NAV_OF: Record<Tab, NavKey> = {
   reading: "read",
   highlights: "read",
   learn: "read",
+  memory: "read",
   evidence: "evidence",
   thesis: "thesis",
   paper: "paper",
@@ -50,7 +51,7 @@ export const NAV_LABELS: Record<NavKey, string> = {
   paper: "Paper",
 };
 export const isDiscoverTab = (t: Tab): t is "prisma" | "screen" | "queue" => NAV_OF[t] === "discover";
-export const isReadTab = (t: Tab): t is "reading" | "highlights" | "learn" => NAV_OF[t] === "read";
+export const isReadTab = (t: Tab): t is "reading" | "highlights" | "learn" | "memory" => NAV_OF[t] === "read";
 
 export interface UrlState {
   live: boolean;
@@ -62,6 +63,8 @@ export interface UrlState {
   at?: number | null;
   /** Learn: the lesson that is open (none: the course page). */
   lesson?: string | null;
+  /** Memory: a review session is open (&review=1, with tab=memory only). */
+  review?: boolean;
   run: string | null;
   /** The shared filters (every view's sidebar); null in a URL that carries none. */
   filters: UnifiedFilters | null;
@@ -108,6 +111,7 @@ export const VALID_TABS = new Set<Tab>([
   "reading",
   "highlights",
   "learn",
+  "memory",
   "evidence",
   "thesis",
   "paper",
@@ -122,6 +126,7 @@ export const TAB_LABELS: Record<Tab, string> = {
   reading: "Reading List",
   highlights: "Highlights",
   learn: "Learn",
+  memory: "Memory",
   evidence: "Evidence",
   thesis: "Thesis idea",
   paper: "Paper",
@@ -170,6 +175,7 @@ export function parseUrlState(search?: string | URLSearchParams): UrlState {
     reader: tab === "paper" && sp.get("reader") === "1",
     ...(tab === "paper" && sp.get("reader") === "1" && /^\d{1,9}$/.test(sp.get("at") ?? "") ? { at: Number(sp.get("at")) } : {}),
     ...(tab === "learn" && sp.get("lesson") ? { lesson: sp.get("lesson") } : {}),
+    ...(tab === "memory" && sp.get("review") === "1" ? { review: true } : {}),
     run: sp.get("run") || null,
     filters: filtersFromParams(sp),
     depth,
@@ -224,6 +230,7 @@ export function buildSearchString(s: UrlState, opts?: { phone?: boolean }): stri
   if (s.reader && s.tab === "paper") sp.set("reader", "1");
   if (s.reader && s.tab === "paper" && typeof s.at === "number" && s.at >= 0) sp.set("at", String(Math.floor(s.at)));
   if (s.tab === "learn" && s.lesson) sp.set("lesson", s.lesson);
+  if (s.tab === "memory" && s.review) sp.set("review", "1");
   if (s.run) sp.set("run", s.run);
   if (s.filters) filtersToParams(s.filters, sp);
   if (s.depth.size > 0) sp.set("depth", [...s.depth].sort().join(","));

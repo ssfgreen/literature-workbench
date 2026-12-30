@@ -12,6 +12,7 @@ import {
   buildFeed, feedCards, feedCounts, filterFeed, foldAt, itemHas, memberIds, shortAuthors,
   type FeedCard, type FeedGroup, type FeedItem, type FeedSingle, type FeedTab,
 } from "../../utils/feedModel";
+import { composePrompt } from "../../utils/memoryStore";
 import type { ProjectCtx } from "./ctx";
 import type { HeaderSlotProps } from "./ProjectHeader";
 import "./feed.css";
@@ -392,6 +393,7 @@ const FeedCardView: React.FC<CardProps> = ({ ctx, desk, project, item, labels, k
               <path d="M6.5 4h11v16.5L12 16.2 6.5 20.5z" />
             </Svg>
           </button>
+          {item.kind === "single" && <WritePrompt project={project} card={first} />}
           {item.kind === "single" && <OpenInPaper ctx={ctx} project={project} card={first} />}
         </div>
       </footer>
@@ -437,6 +439,35 @@ const OpenInPaper: React.FC<{ ctx: ProjectCtx; project: string; card: FeedCard }
     </Svg>
   </button>
 );
+
+/** How long the composer waits for a card's offset before it opens without one. */
+const OFFSET_WAIT_MS = 1200;
+
+/** Asks for a memory prompt about the card's quotation. Only the authors' words go with it, never the agent's idea line. */
+const WritePrompt: React.FC<{ project: string; card: FeedCard }> = ({ project, card }) => {
+  const asked = useRef(false);
+  const write = async () => {
+    if (asked.current) return;
+    asked.current = true;
+    let at: number | null = null;
+    if (card.idea.source === "text") {
+      const late = new Promise<null>((done) => setTimeout(() => done(null), OFFSET_WAIT_MS));
+      const detail = await Promise.race([loadCardDetail(project, card.id), late]);
+      if (detail && !detail.card.stale) at = detail.card.start;
+    }
+    asked.current = false;
+    composePrompt({ kind: "idea_card", paper_id: card.paperId, ref: `${project}/${card.id}`, quote: readableQuote(card.idea.quote), page: card.idea.page, at });
+  };
+  return (
+    <button type="button" className="fd-act" aria-label="Write a prompt about this idea" title="Write a prompt about this idea" onClick={() => void write()}>
+      <Svg>
+        <rect x="4" y="5" width="16" height="14" rx="2" />
+        <path d="M10 10a2 2 0 1 1 2.8 1.8c-.5.3-.8.6-.8 1.2" />
+        <path d="M12 15.9v.1" />
+      </Svg>
+    </button>
+  );
+};
 
 const InfoRow: React.FC<{ ctx: ProjectCtx; project: string; card: FeedCard; withOpen: boolean }> = ({ ctx, project, card, withOpen }) => {
   const e = card.entry;

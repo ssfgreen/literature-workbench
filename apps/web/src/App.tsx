@@ -35,6 +35,9 @@ import { QueueTable, isToFetch } from "./components/QueueTable";
 import { ReadingListNotice, ReadingListTable } from "./components/ReadingListTable";
 import { ProjectScopeBar, SideOpener, useSheetAvailable, useSideAvailable } from "./components/projects/ProjectScopeBar";
 import { ReadSwitch } from "./components/ReadSwitch";
+import { MemoryDueBar } from "./components/memory/MemoryDueBar";
+import { MemoryHost } from "./components/memory/MemoryHost";
+import { useMemoryDueCount } from "./utils/memoryStore";
 import { ProjectView } from "./components/projects/ProjectView";
 import { useProjectNav } from "./utils/projectNav";
 import { ThesisIdeaView } from "./components/ThesisIdeaView";
@@ -127,14 +130,15 @@ export interface ScreeningSync {
 
 // The Learn view brings pdf.js with it, so it is loaded only when opened.
 const LearnView = lazy(() => import("./components/learn/LearnView"));
+const MemoryView = lazy(() => import("./components/memory/MemoryView"));
 
 /**
- * Read: the reading list, its highlights, or the critical reading lessons. Beside the reading list on a wide
- * screen the List / Highlights / Learn switch is at the top of the sidebar, and on a phone at the top of the
+ * Read: the reading list, its highlights, the critical reading lessons, or Memory. Beside the reading list on a wide
+ * screen the List / Highlights / Learn / Memory switch is at the top of the sidebar, and on a phone at the top of the
  * sheet that stands for it; elsewhere it sits above the page. With the sidebar closed over the plain list, the
- * button that reopens it takes the switch's place.
+ * button that reopens it takes the switch's place. `onReview` adds the line that says prompts are due.
  */
-const ReadLayout: React.FC<{ tab: TabKey; onTab: (t: TabKey) => void; children: React.ReactNode }> = ({ tab, onTab, children }) => {
+const ReadLayout: React.FC<{ tab: TabKey; onTab: (t: TabKey) => void; onReview?: () => void; children: React.ReactNode }> = ({ tab, onTab, onReview, children }) => {
   const side = useSideAvailable();
   const nav = useProjectNav();
   const sheet = useSheetAvailable();
@@ -150,6 +154,7 @@ const ReadLayout: React.FC<{ tab: TabKey; onTab: (t: TabKey) => void; children: 
           <SideOpener />
         </div>
       ) : null}
+      {onReview && <MemoryDueBar onReview={onReview} />}
       <div className="read-body">{children}</div>
     </div>
   );
@@ -157,12 +162,22 @@ const ReadLayout: React.FC<{ tab: TabKey; onTab: (t: TabKey) => void; children: 
 
 export const App: React.FC = () => {
   const viewerConfig = useViewerConfig();
+  // Prompts to review today (docs/specs/memory.md).
+  const memoryDue = useMemoryDueCount();
   useEffect(() => {
     void loadViewerConfig();
   }, []);
   useEffect(() => {
-    document.title = viewerConfig.projectName;
-  }, [viewerConfig.projectName]);
+    document.title = `${memoryDue > 0 ? `(${memoryDue}) ` : ""}${viewerConfig.projectName}`;
+  }, [viewerConfig.projectName, memoryDue]);
+  // The installed app's badge, where the browser has one and allows it.
+  useEffect(() => {
+    try {
+      void (memoryDue > 0 ? navigator.setAppBadge?.(memoryDue) : navigator.clearAppBadge?.())?.catch(() => undefined);
+    } catch {
+      // No badge: the count shows in the page.
+    }
+  }, [memoryDue]);
 
   const initial = useMemo(() => {
     const st = parseUrlState();
@@ -184,6 +199,8 @@ export const App: React.FC = () => {
   >({ kind: "none" });
   const [tab, setTab] = useState<TabKey>(initial.tab);
   const [lesson, setLesson] = useState<string | null>(initial.lesson ?? null);
+  // Memory: whether a review session is open. Kept while the paper page is, so its Back returns to the session.
+  const [review, setReview] = useState(initial.review ?? false);
   // The tab the paper page was opened from, for its Back button.
   const [pageFrom, setPageFrom] = useState<TabKey>("graph");
   const openPaperPage = (id: string) => {
@@ -298,6 +315,7 @@ export const App: React.FC = () => {
       setACredit(next.acredit);
       setTab(next.tab);
       setLesson(next.lesson ?? null);
+      if (next.tab === "memory") setReview(next.review ?? false);
       setSelectedId(next.paper);
       setReader(next.reader);
       setReaderAt(next.at ?? null);
@@ -332,6 +350,7 @@ export const App: React.FC = () => {
       reader,
       at: reader ? readerAt : null,
       lesson,
+      review,
       run: activeRunId,
       filters: uf,
       depth: selectedDepths,
@@ -359,7 +378,7 @@ export const App: React.FC = () => {
     const replaceNext = replaceNextRef.current;
     replaceNextRef.current = false;
     lastNavKeyRef.current = syncBrowserHistory(state, lastNavKeyRef.current, replaceNext);
-  }, [tab, lesson, selectedId, reader, readerAt, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW, aCredit]);
+  }, [tab, lesson, review, selectedId, reader, readerAt, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW, aCredit]);
 
   const [screeningSync, setScreeningSync] = useState<ScreeningSync>({ mode: "loading", status: "saved", unsaved: 0 });
   // Decisions the database has not confirmed yet (null withdraws one). Kept in localStorage too.
@@ -791,7 +810,13 @@ export const App: React.FC = () => {
     else if (isDiscoverTab(tab)) setLastDiscover(tab);
     else if (isReadTab(tab)) setLastRead(tab);
   }, [tab]);
+  const startReview = () => {
+    setReview(true);
+    setTab("memory");
+  };
   const goTab = (t: TabKey) => {
+    // Chosen from a menu or the switch, Memory opens on its page and not in a session left earlier.
+    if (t !== tab || t === "memory") setReview(false);
     setTab(t);
     setNavOpen(false);
   };
@@ -1351,10 +1376,11 @@ export const App: React.FC = () => {
             className={`tab-btn topbar-tab ${isReadTab(tab) ? "active" : ""}`}
             aria-current={isReadTab(tab) ? "page" : undefined}
             onClick={() => goTab(isReadTab(tab) ? tab : lastRead)}
-            title={`The reading list and highlights · ${readingList.items.length.toLocaleString()} on the reading list`}
+            title={`The reading list and highlights · ${readingList.items.length.toLocaleString()} on the reading list${memoryDue > 0 ? ` · ${memoryDue.toLocaleString()} ${memoryDue === 1 ? "prompt" : "prompts"} to review` : ""}`}
             data-count={readingList.items.length}
           >
             Read
+            {memoryDue > 0 && <span className="mm-dot" aria-hidden="true" />}
           </button>
           <button
             className={`tab-btn topbar-tab ${isLibraryTab(tab) ? "active" : ""}`}
@@ -1453,7 +1479,7 @@ export const App: React.FC = () => {
         </nav>
       </header>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
-      {tab === "reading" && <ProjectScopeBar listCount={readingList.items.length} nodes={allNodesMap} list={readingList} onTab={setTab} />}
+      {tab === "reading" && <ProjectScopeBar listCount={readingList.items.length} nodes={allNodesMap} list={readingList} onTab={goTab} />}
 
       <ErrorBoundary label={TAB_LABELS[tab]} resetKey={tab}>
       {isDiscoverTab(tab) ? (
@@ -1525,7 +1551,7 @@ export const App: React.FC = () => {
           ) : null}
         </PrismaView>
       ) : tab === "highlights" ? (
-        <ReadLayout tab={tab} onTab={setTab}>
+        <ReadLayout tab={tab} onTab={goTab}>
           <HighlightsView
             onOpenPage={openPaperPage}
             nodes={allNodesMap}
@@ -1535,7 +1561,7 @@ export const App: React.FC = () => {
           />
         </ReadLayout>
       ) : tab === "learn" ? (
-        <ReadLayout tab={tab} onTab={setTab}>
+        <ReadLayout tab={tab} onTab={goTab}>
           <Suspense fallback={<div className="learn-loading">Loading the lessons...</div>}>
             <LearnView
               lessonId={lesson}
@@ -1545,6 +1571,12 @@ export const App: React.FC = () => {
                 return n ? { title: n.title, doi: n.doi, zoteroPdfKey: n.zotero_pdf_key, zoteroPdfSynced: n.zotero_pdf_synced, authors: n.authors, year: n.year } : undefined;
               }}
             />
+          </Suspense>
+        </ReadLayout>
+      ) : tab === "memory" ? (
+        <ReadLayout tab={tab} onTab={goTab}>
+          <Suspense fallback={<div className="learn-loading">Loading your prompts...</div>}>
+            <MemoryView nodes={allNodesMap} review={review} onReview={setReview} onOpenPage={openPaperPage} onOpenReader={openReader} />
           </Suspense>
         </ReadLayout>
       ) : tab === "evidence" ? (
@@ -1590,7 +1622,7 @@ export const App: React.FC = () => {
           </div>
         )
       ) : tab === "reading" && projectNav.project ? (
-        <ReadLayout tab={tab} onTab={setTab}>
+        <ReadLayout tab={tab} onTab={goTab} onReview={startReview}>
           <ProjectView
             list={readingList}
             nodes={allNodesMap}
@@ -1600,7 +1632,7 @@ export const App: React.FC = () => {
           />
         </ReadLayout>
       ) : tab === "reading" ? (
-        <ReadLayout tab={tab} onTab={setTab}>
+        <ReadLayout tab={tab} onTab={goTab} onReview={startReview}>
           <ReadingListTable
             onOpenPage={openPaperPage}
             onOpenReader={openReader}
@@ -1931,6 +1963,7 @@ export const App: React.FC = () => {
       )}
       </ErrorBoundary>
       <ReadingListNotice list={readingList} />
+      <MemoryHost nodes={allNodesMap} />
     </div>
     </AbstractHighlightsContext.Provider>
   );

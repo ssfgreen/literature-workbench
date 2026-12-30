@@ -52,9 +52,18 @@ Read, then a project, then Feed, shows the same idea cards as one column to scro
 
 - A card takes its shape from its own quotation: a short one stands alone in large type, one that gives a percentage leads with the figure, a long passage is folded with "Read the whole passage", and the rest lead with the idea line. Where a keyword runs through several papers, some of its cards are brought together: a thread of three or four quotations in order of year, or two takes from papers ten or more years apart.
 - Whose words are which is marked on every block of text with a small icon: the authors' words (the verbatim quotation, always in the serif face), the AI summary (the card's idea line, an agent draft) and your own comment.
-- The row of buttons under a card: (i) shows where it was published (title, venue, year, page, DOI), + shows the quotation among the sentences around it, then comment, like, save and Open this passage in the paper. What a button opens appears below the row, so the button stays under the pointer. A keyword on a card limits the feed to that keyword.
+- The row of buttons under a card: (i) shows where it was published (title, venue, year, page, DOI), + shows the quotation among the sentences around it, then comment, like, save, Write a prompt about this idea (see Memory, below) and Open this passage in the paper. What a button opens appears below the row, so the button stays under the pointer. A keyword on a card limits the feed to that keyword.
 - The order changes each day and is steady within it. It leans towards cards marked key and towards the keywords of what you liked, saved or ringed, keeps two cards of one paper apart, and leaves out the cards hidden on the Desk. The Saved and Liked tabs show what you kept. A card from a paper in the library that has not been opened says so, with Start reading.
 - Likes, saves and comments are the owner's own state, kept beside the Desk's in table `idea_card_state` (columns `liked`, `saved`, `comment`, migration 0008) through `/api/idea-cards`, and in this browser only when there is no database. A comment stays with its card: it is not pushed to Zotero.
+
+## Memory
+
+Read, then Memory, keeps what you want to remember from your reading. A prompt is a question and an answer you write yourself, attached to a paper and usually to a passage of it. The page shows how many are due, starts a review session, offers your recent highlights as material for new prompts and lists the prompts you have. The spec is [`docs/specs/memory.md`](../../docs/specs/memory.md).
+
+- A new prompt first comes up the next day. Each time it is remembered the wait grows (1 day, 5 days, 2 weeks, 1 month, 2 months, 4 months, 8 months, then a year at a time), and forgetting it drops it one step.
+- To write one while reading, select words in an abstract or a full text and choose Prompt in the colour bar, or press `P`; this makes no highlight. Write a prompt in a highlight's editor starts from that highlight, the question mark button under a Feed card starts from its quotation, and Write a prompt about this paper, under the abstract on the paper page and in a project's Read view, needs no passage. The Memory page does the same for recent highlights, those made in Zotero included.
+- The composer shows the authors' words and leaves the question and the answer empty: both are the owner's own words, and no model is involved. A paper's prompts stay folded under its abstract, and nothing is asked in the middle of a text.
+- Prompts are kept in table `memory_prompts`, and the answers given in `memory_reviews`, through `/api/memory`, which makes both tables on first use. Writes need the sync passcode when one is set. With no database everything works in this browser only.
 
 ## Learn view
 

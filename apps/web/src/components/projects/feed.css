@@ -96,3 +96,7 @@
   /* 16 px in a field, or iOS zooms the page when it takes focus. */
   .fd-comment textarea { font-size: 16px; }
 }
+/* The row of seven buttons fits the narrowest phones by width, never by height. */
+@media (pointer: coarse) and (max-width: 350px) {
+  .fd-act { width: 36px; }
+}

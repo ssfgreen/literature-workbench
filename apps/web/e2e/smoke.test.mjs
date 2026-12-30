@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { test, before, after } from "node:test";
 import { chromium } from "playwright";
-import { CANDIDATE_PAYLOAD, CORE_PAYLOAD, EVIDENCE, RUN_HITS, VIEWER_CONFIG } from "./fixtures.mjs";
+import { CANDIDATE_PAYLOAD, CORE_PAYLOAD, EVIDENCE, MEMORY_HIGHLIGHTS, RUN_HITS, VIEWER_CONFIG, memoryPrompt } from "./fixtures.mjs";
 
 const PORT = Number(process.env.SMOKE_PORT || 4317);
 const BASE = `http://localhost:${PORT}`;
@@ -86,6 +86,8 @@ async function openPage(options) {
             ? [...EVIDENCE.rows, { paper_id: "smoke-paper-one-sealed", sealed: true, provenance: "agent_draft", quotes_passed: 0, quotes_failed: 0, facets: {} }]
             : EVIDENCE.rows,
         });
+      case "/api/memory":
+        return json({ ok: true, configured: false });
       case "/api/search-run-hits":
         return json({ ok: true, hits: RUN_HITS[url.searchParams.get("run_id")] ?? [] });
       case "/api/screening":
@@ -603,4 +605,229 @@ test("on an iPad, focus mode keeps the notes beside or under the paper, with fin
     assert.deepEqual(errors, []);
     await page.close();
   }
+});
+
+// Memory (docs/specs/memory.md). /api/memory has no database here, so the prompts live in the browser alone.
+
+/** Two due prompts, the first the more overdue. */
+const TWO_DUE = [memoryPrompt("smoke-prompt-a", "What does it claim about notes?"), memoryPrompt("smoke-prompt-b", "Why do readers monitor less?", { due_on: "2026-01-03" })];
+const seedMemory = (page, prompts) => page.addInitScript((v) => localStorage.setItem("lit_memory_v1", v), JSON.stringify({ prompts, ops: [] }));
+
+test("Memory: a first prompt is written from a highlight, tried at once and kept", async () => {
+  const { page, errors } = await openPage();
+  await page.route(/\/api\/memory\?highlights=1/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, configured: true, highlights: MEMORY_HIGHLIGHTS }) })
+  );
+  await page.goto(`${BASE}/`);
+  await page.locator(".read-switch-pills button", { hasText: "Memory" }).first().click();
+  await page.getByRole("heading", { name: "Remember what you read" }).waitFor();
+
+  const paper = page.locator(".mm-paper-card", { hasText: "Smoke Test Paper One" });
+  await paper.getByRole("button", { name: "Write a prompt" }).click();
+  const composer = page.getByRole("dialog", { name: "New prompt" });
+  await composer.getByText(MEMORY_HIGHLIGHTS[0].quote).waitFor();
+  await composer.getByText("Your comment: The main claim").waitFor();
+  const [question, answer] = [composer.getByLabel("Question", { exact: true }), composer.getByLabel("Answer", { exact: true })];
+  assert.deepEqual([await question.inputValue(), await answer.inputValue()], ["", ""], "the viewer fills in nothing");
+  assert.equal(await question.evaluate((el) => el === document.activeElement), true);
+
+  // The hint for a yes or no question; a starter puts its words where the cursor is.
+  await question.fill("Does a tool help?");
+  await composer.getByText("A yes or no question can be answered without remembering.").waitFor();
+  await question.fill("");
+  await composer.getByRole("button", { name: "What does ... claim" }).click();
+  await page.keyboard.type("tools?");
+  assert.equal(await question.inputValue(), "What does Example and Sample 2021 claim about tools?");
+
+  // Escape with words typed asks first, and a second Escape goes back to writing.
+  await page.keyboard.press("Escape");
+  await composer.getByText("Discard this prompt?").waitFor();
+  await page.keyboard.press("Escape");
+  await answer.fill("People watch their own work less");
+  await composer.getByRole("button", { name: "Save", exact: true }).click();
+  await composer.waitFor({ state: "hidden" });
+
+  await page.getByText("1 prompt written today.").waitFor();
+  await page.getByRole("button", { name: "Try it now" }).click();
+  assert.match(page.url(), /tab=memory.*review=1/);
+  await page.getByRole("button", { name: "Show answer" }).click();
+  await page.getByText("People watch their own work less").waitFor();
+  await page.getByRole("button", { name: "Remembered" }).click();
+  await page.getByText("Too soon to count. Still due tomorrow.").waitFor();
+  await page.getByRole("heading", { name: "Done." }).waitFor();
+  await page.getByText("1 reviewed: 1 remembered, 0 forgotten.").waitFor();
+  await page.getByRole("button", { name: "Back to Memory" }).click();
+
+  await page.reload();
+  await page.getByText("1 prompt written today.").waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("Memory: due prompts call from the Read page and are reviewed by keyboard", async () => {
+  const { page, errors } = await openPage();
+  await seedMemory(page, TWO_DUE);
+  await page.goto(`${BASE}/`);
+  const bar = page.locator(".mm-due");
+  await bar.getByText("2 prompts to review").waitFor();
+  await bar.getByRole("button", { name: "Review" }).click();
+  const card = page.locator(".mm-card");
+  const asks = (n) => card.locator(".mm-question", { hasText: TWO_DUE[n].question }).waitFor();
+  const status = (text) => page.locator(".mm-last", { hasText: text }).waitFor();
+  await asks(0);
+
+  // A grade key does nothing before the answer is shown, and a second Space does not grade.
+  await page.keyboard.press("1");
+  await page.keyboard.press("Space");
+  await card.getByText("The answer to smoke-prompt-a.").waitFor();
+  await page.keyboard.press("Space");
+  await asks(0);
+  await page.keyboard.press("1");
+  await status("Forgotten. It comes round again in a moment, then tomorrow.");
+  await asks(1);
+
+  // Undo goes back to the card with its answer shown, and takes the repeat away with the grade.
+  await page.keyboard.press("z");
+  await asks(0);
+  await card.getByText("The answer to smoke-prompt-a.").waitFor();
+  await page.getByText("1 of 2").waitFor();
+  await page.keyboard.press("1");
+  await asks(1);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("2");
+  await status("Remembered. Next in 5 days.");
+  // The forgotten one comes round again.
+  await asks(0);
+  await page.keyboard.press("Space");
+  await page.keyboard.press("2");
+  await page.getByText("2 reviewed: 1 remembered, 1 forgotten.").waitFor();
+  const end = page.locator(".mm-end");
+  await end.getByText(TWO_DUE[0].question).waitFor();
+  assert.equal(await end.getByText(TWO_DUE[1].question).count(), 0);
+
+  // Reading the passage again and coming back finds the session where it was left.
+  await end.getByRole("button", { name: "Read the passage again" }).click();
+  await page.getByText("An abstract for Smoke Test Paper One.").first().waitFor();
+  await page.goBack();
+  await page.getByText("2 reviewed: 1 remembered, 1 forgotten.").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByText("Nothing to review today.").waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("Memory: a card can be edited, paused and deleted in the session", async () => {
+  const { page, errors } = await openPage();
+  await seedMemory(page, [...TWO_DUE, memoryPrompt("smoke-prompt-c", "What follows from it?", { due_on: "2026-01-04" })]);
+  await page.goto(`${BASE}/?tab=memory&review=1`);
+  const asks = (text) => page.locator(".mm-question", { hasText: text }).waitFor();
+  await asks(TWO_DUE[0].question);
+
+  // The session's keys are off while the composer is open: Escape closes only the composer.
+  await page.keyboard.press("e");
+  const composer = page.getByRole("dialog", { name: "Edit prompt" });
+  await composer.waitFor();
+  await page.keyboard.press("Escape");
+  await composer.waitFor({ state: "hidden" });
+  await page.keyboard.press("e");
+  await composer.getByLabel("Question", { exact: true }).fill("What does it say about notes?");
+  await page.keyboard.press("Control+Enter");
+  await composer.waitFor({ state: "hidden" });
+  await asks("What does it say about notes?");
+
+  const menu = async (name) => {
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.locator(".mm-menu").getByRole("button", { name }).click();
+  };
+  await menu("Pause");
+  await asks(TWO_DUE[1].question);
+  await page.getByText("1 of 2").waitFor();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await asks("What does it say about notes?");
+  await page.getByText("1 of 3").waitFor();
+
+  await menu("Delete");
+  await page.getByText("Delete this prompt for good?").waitFor();
+  await page.keyboard.press("Escape");
+  await asks("What does it say about notes?");
+  await menu("Delete");
+  await page.locator(".mm-ask").getByRole("button", { name: "Delete" }).click();
+  await asks(TWO_DUE[1].question);
+
+  // Another tab deletes the current card: the session goes on with the next.
+  await page.evaluate(() => {
+    const v = JSON.parse(localStorage.getItem("lit_memory_v1"));
+    v.ops.push({ op: "remove", id: "smoke-prompt-b" });
+    localStorage.setItem("lit_memory_v1", JSON.stringify(v));
+    window.dispatchEvent(new StorageEvent("storage", { key: "lit_memory_v1" }));
+  });
+  await asks("What follows from it?");
+  await page.getByText("1 of 1").waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("Memory: on a phone the grades are under the thumb and nothing scrolls sideways", async () => {
+  const { page, errors } = await openPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const long = "A long passage about readers, tools and what they monitor while they work. ".repeat(12);
+  await seedMemory(page, [memoryPrompt("smoke-prompt-a", TWO_DUE[0].question, { quote: long }), TWO_DUE[1]]);
+  const fits = async (where) => assert.equal(await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.querySelector(".mm-page").scrollWidth)) <= 390, true, `${where} has no sideways scroll`);
+  await page.goto(`${BASE}/?tab=memory`);
+  await page.getByText("2 to review").waitFor();
+  await fits("the page");
+  await page.getByRole("button", { name: "Review", exact: true }).tap();
+  await page.getByRole("button", { name: "Show answer" }).tap();
+  for (const name of ["Forgotten", "Remembered"]) {
+    const box = await page.getByRole("button", { name, exact: true }).boundingBox();
+    assert.ok(box.height >= 44, `${name} is ${box.height}px high`);
+    assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 844, `${name} is on the screen`);
+  }
+  await fits("the session");
+
+  // The composer is a sheet at the bottom edge, with finger-sized buttons and no zoom on focus.
+  await page.getByRole("button", { name: "More", exact: true }).tap();
+  await page.locator(".mm-menu").getByRole("button", { name: "Edit" }).tap();
+  const sheet = page.getByRole("dialog", { name: "Edit prompt" });
+  const box = await sheet.boundingBox();
+  assert.ok(box.x === 0 && Math.round(box.width) === 390 && Math.round(box.y + box.height) === 844, "a full width sheet at the bottom");
+  assert.equal(await sheet.locator("textarea").first().evaluate((el) => getComputedStyle(el).fontSize), "16px");
+  assert.ok((await sheet.getByRole("button", { name: "Save", exact: true }).boundingBox()).height >= 44);
+  await sheet.getByRole("button", { name: "Cancel" }).tap();
+  await page.getByRole("button", { name: "Remembered", exact: true }).tap();
+  await page.locator(".mm-question", { hasText: TWO_DUE[1].question }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("Memory: words selected in an abstract become a prompt with P", async () => {
+  const { page, errors } = await openPage();
+  await page.route("**/api/abstract-highlights**", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, configured: false }) })
+  );
+  await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one`);
+  const text = page.locator(".ah-text", { hasText: "An abstract for Smoke Test Paper One." }).first();
+  await text.waitFor();
+  await page.getByRole("button", { name: "Write a prompt about this paper" }).waitFor();
+  const box = await text.boundingBox();
+  await page.mouse.move(box.x + 1, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 120, box.y + 8, { steps: 5 });
+  await page.mouse.up();
+  await page.locator(".ah-toolbar").waitFor();
+  const words = (await page.evaluate(() => window.getSelection().toString())).trim();
+  assert.ok(words.length > 3);
+  await page.keyboard.press("p");
+  const composer = page.getByRole("dialog", { name: "New prompt" });
+  await composer.waitFor();
+  assert.equal((await composer.locator(".mm-quote").innerText()).trim(), words);
+  assert.equal(await composer.getByLabel("Question", { exact: true }).inputValue(), "", "the key is not typed into the question");
+  await composer.getByLabel("Question", { exact: true }).fill("What is this paper about?");
+  await composer.getByLabel("Answer", { exact: true }).fill("Nothing at all, it is invented");
+  await page.keyboard.press("Control+Enter");
+  await composer.waitFor({ state: "hidden" });
+  const list = page.locator("details.mm-paper");
+  assert.match(await list.locator("summary").innerText(), /Prompts from this paper\s*1/);
+  assert.equal(await list.evaluate((el) => el.open), false, "closed until asked for");
+  assert.deepEqual(errors, []);
+  await page.close();
 });

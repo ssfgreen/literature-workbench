@@ -148,3 +148,34 @@ export const EVIDENCE = {
   ],
   sealed_count: 1,
 };
+
+/** GET /api/memory?highlights=1: the owner's recent highlights, on invented papers. */
+export const MEMORY_HIGHLIGHTS = [
+  { kind: "abstract", ref: "smoke-highlight-1", paper_id: "smoke-paper-one", quote: "Readers offload memory to tools and monitor less.", comment: "The main claim", colour: "yellow", page: null, when: "2026-01-02T10:00:00Z" },
+  { kind: "zotero", ref: "SMOKEPDF/SMOKEANN", paper_id: "smoke-paper-two", quote: "Notes kept in a tool were recalled less well a week later.", comment: null, colour: "blue", page: 4, when: "2026-01-01T10:00:00Z" },
+];
+
+/** A prompt as the browser keeps it, long due unless told otherwise. */
+export const memoryPrompt = (id, question, extra = {}) => ({
+  id,
+  paper_id: "smoke-paper-one",
+  paper_label: "Example and Sample 2021",
+  paper_title: "Smoke Test Paper One",
+  question,
+  answer: `The answer to ${id}.`,
+  source_kind: "abstract",
+  source_ref: null,
+  quote: "Readers offload memory to tools and monitor less.",
+  page: null,
+  at: null,
+  origin: "owner",
+  state: "active",
+  level: 0,
+  due_on: "2026-01-02",
+  anchor_on: "2026-01-01",
+  reviews: 0,
+  lapses: 0,
+  created_at: "2026-01-01T10:00:00Z",
+  updated_at: "2026-01-01T10:00:00Z",
+  ...extra,
+});

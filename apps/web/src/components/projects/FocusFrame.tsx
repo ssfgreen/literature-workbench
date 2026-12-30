@@ -340,6 +340,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
                 workId={work.id}
                 paper={{ title: work.title, doi: source?.doi, zoteroPdfKey: source?.zotero_pdf_key, zoteroPdfSynced: source?.zotero_pdf_synced }}
                 paperId={hasText ? work.paperId : null}
+                promptPaper={work.paperId}
                 abstract={abstract}
                 abstractText={work.abstract}
                 keysPaused={keysPaused}

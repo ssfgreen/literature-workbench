@@ -96,6 +96,8 @@ interface Props {
   embedded?: boolean;
   /** The reader's own highlights and comments on the text, when they can be made here. */
   marks?: PaperMarks;
+  /** The catalogue's id of the paper, for memory prompts, where the marks are kept under another. */
+  promptPaper?: string | null;
   /** Scroll to the first highlight when the step, the view or the text changes (default true). */
   autoScroll?: boolean;
   /** Text view: shown before the paper's text, in the same scroll (the owner's abstract in focus mode). */
@@ -161,6 +163,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       plain,
       embedded,
       marks,
+      promptPaper,
       fixedView,
       autoScroll = true,
       lead,
@@ -623,6 +626,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
               keepHeadings={keepHeadings}
               fontScale={zoom}
               marks={view === "text" ? marks : undefined}
+              promptPaper={promptPaper}
               onReady={setTextReady}
               lead={view === "text" ? lead : undefined}
               abstractText={view === "text" ? abstractText : undefined}
@@ -950,6 +954,8 @@ interface TextViewProps {
   figuresOnly?: boolean;
   fontScale: number;
   marks?: PaperMarks;
+  /** The catalogue's id of the paper, for memory prompts, where the marks are kept under another. */
+  promptPaper?: string | null;
   /** Called with the number of pages read so far, so that the pane can scroll to a passage once it is there. */
   onReady: (pages: number) => void;
   lead?: React.ReactNode;
@@ -1001,6 +1007,7 @@ const TextView: React.FC<TextViewProps> = ({
   figuresOnly,
   fontScale,
   marks,
+  promptPaper,
   onReady,
   lead,
   abstractText,
@@ -1054,7 +1061,7 @@ const TextView: React.FC<TextViewProps> = ({
     const text = (block.dataset.text ?? "").replace(/\s+/g, " ");
     if (!text.includes(quote)) return null;
     return { page: Number(block.dataset.page), quote };
-  });
+  }, promptPaper ?? undefined);
   const markById = useMemo(
     () => new Map((marks?.marks ?? []).map((m) => [m.id, m])),
     [marks?.marks],
