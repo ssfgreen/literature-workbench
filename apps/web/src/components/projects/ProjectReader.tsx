@@ -262,6 +262,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
                 workId={e.id}
                 paper={{ title: node?.title ?? e.title, doi: source.doi, zoteroPdfKey: source.zotero_pdf_key, zoteroPdfSynced: source.zotero_pdf_synced }}
                 paperId={hasText ? node?.id : null}
+                promptPaper={node?.id}
                 abstract={abstract}
                 abstractText={node?.abstract}
                 dimKey={false}

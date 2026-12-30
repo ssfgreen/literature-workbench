@@ -23,6 +23,8 @@ interface Props {
   paper: ReaderPaper;
   /** The catalogue paper whose agent passages to show; none when it has no reader text. */
   paperId?: string | null;
+  /** The catalogue's id of the paper, for memory prompts, where it differs from `workId` (a reading list's entry). */
+  promptPaper?: string | null;
   /** The owner's highlighted abstract, shown first and flowing into the text, and its plain text. */
   abstract?: React.ReactNode;
   abstractText?: string | null;
@@ -40,7 +42,7 @@ interface PageTexts {
   done: boolean;
 }
 
-const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abstractText, keysPaused, dimKey = true, fallback }) => {
+const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, abstract, abstractText, keysPaused, dimKey = true, fallback }) => {
   const data = useFocusPaper(paperId ?? null);
   const set = data.state === "ok" ? data.highlights : null;
   const body = data.state === "ok" ? data.text.body : undefined;
@@ -198,6 +200,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, abstract, abs
         key={workId}
         textOnly
         workId={workId}
+        promptPaper={promptPaper ?? paperId}
         paper={paper}
         highlights={shown}
         condense={condense}

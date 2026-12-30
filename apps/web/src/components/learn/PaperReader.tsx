@@ -20,6 +20,8 @@ interface Props {
   textOnly?: boolean;
   /** The work's id: the reader's own highlights and comments on the text are kept under it. */
   workId?: string;
+  /** The catalogue's id of the paper, for memory prompts, where it differs from `workId`. */
+  promptPaper?: string | null;
   /** Passages to show at full strength, the rest faded (focus reading's agent passages). Read only. */
   highlights?: PdfHighlight[];
   /** What a click on one of `highlights` shows. */
@@ -41,7 +43,7 @@ const NONE: never[] = [];
  * Any paper read from its PDF in Zotero, as the PDF's pages or as text with its figures and tables: the
  * Learn view's paper pane on its own, without a lesson's passages.
  */
-const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, highlights, describePassage, lead, abstractText, onPageTexts, onUnavailable, condense }) => {
+const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, promptPaper, highlights, describePassage, lead, abstractText, onPageTexts, onUnavailable, condense }) => {
   const marks = usePaperMarks(workId ?? null);
   const [passcode, setPasscode] = useState("");
   const [pdf, setPdf] = useState<PdfSource>({ state: "loading" });
@@ -118,6 +120,7 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, highlights, des
       {workId && marks.saved === "error" && <p className="learn-marks-passcode">Your highlights are kept in this browser: the database could not be reached.</p>}
     <PdfPane
       marks={workId ? marks : undefined}
+      promptPaper={promptPaper}
       embedded={textOnly}
       url={pdf.url}
       highlights={highlights ?? NONE}

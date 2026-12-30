@@ -13,6 +13,7 @@ import graph from "./_routes/graph.js";
 import ideaCards from "./_routes/idea-cards.js";
 import jobs from "./_routes/jobs.js";
 import learnNotes from "./_routes/learn-notes.js";
+import memory from "./_routes/memory.js";
 import paperMarks from "./_routes/paper-marks.js";
 import noteReview from "./_routes/note-review.js";
 import projects from "./_routes/projects.js";
@@ -37,6 +38,7 @@ export const ROUTES = {
   "idea-cards": ideaCards,
   jobs,
   "learn-notes": learnNotes,
+  memory,
   "paper-marks": paperMarks,
   "note-review": noteReview,
   projects,

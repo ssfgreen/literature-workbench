@@ -8,6 +8,7 @@ import {
   buildSearchString,
   displayOf,
   isLibraryTab,
+  isReadTab,
   tabOfDisplay,
   navKeyOf,
   parseUrlState,
@@ -267,4 +268,19 @@ test("the Learn tab keeps the open lesson in the URL, and only there", () => {
   assert.equal(parseUrlState("?tab=learn").lesson ?? null, null);
   assert.equal(parseUrlState("?tab=highlights&lesson=lee-2025").lesson ?? null, null);
   assert.equal(buildSearchString({ ...open, tab: "reading" }, { phone: false }).includes("lesson"), false);
+});
+
+test("the Memory tab keeps an open review session in the URL, and only there", () => {
+  const open = parseUrlState("?tab=memory&review=1");
+  assert.equal(open.tab, "memory");
+  assert.equal(open.review, true);
+  assert.ok(isReadTab(open.tab));
+  const search = buildSearchString(open, { phone: false });
+  assert.equal(search, "?tab=memory&review=1");
+  assert.deepEqual(canonicalizeState(parseUrlState(search)), canonicalizeState(open));
+  assert.notEqual(navKeyOf(open, { phone: false }), navKeyOf({ ...open, review: false }, { phone: false }), "opening a session is a step in the history");
+  assert.equal(parseUrlState("?tab=memory").review ?? false, false);
+  assert.equal(parseUrlState("?tab=memory&review=yes").review ?? false, false);
+  assert.equal(parseUrlState("?tab=highlights&review=1").review ?? false, false);
+  assert.equal(buildSearchString({ ...open, tab: "learn" }, { phone: false }), "?tab=learn");
 });

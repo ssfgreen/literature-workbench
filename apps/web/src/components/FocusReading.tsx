@@ -328,6 +328,8 @@ function FocusPopover({ h, anchor, sheet, model, onClose }: { h: FocusHighlight;
 // ---------------------------------------------------------------------------------------------
 
 interface ReaderProps {
+  /** The catalogue paper whose stored text this is: memory prompts are written about it, and offsets count in its text. */
+  paperId: string;
   text: FocusText;
   set: FocusHighlightSet | null;
   keysPaused?: boolean;
@@ -378,7 +380,7 @@ export function withoutAbstract(blocks: Block[], body: string): Block[] {
   return [...blocks.slice(0, from), ...blocks.slice(from + 1, to).filter((b) => b.kind === "page"), ...blocks.slice(to)];
 }
 
-function Reader({ text, set, keysPaused, abstract, marks, scrollTo }: ReaderProps) {
+function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: ReaderProps) {
   const [prefs, setPrefsState] = useState<FocusPrefs>(loadFocusPrefs);
   const setPrefs = useCallback((f: (p: FocusPrefs) => FocusPrefs) => {
     setPrefsState((p) => {
@@ -511,8 +513,9 @@ function Reader({ text, set, keysPaused, abstract, marks, scrollTo }: ReaderProp
     const i = Number(el.dataset.mblock);
     const quote = quoteOf(range);
     if (!Number.isInteger(i) || !shown[i] || !findQuote(shown[i], quote)) return null;
-    return { page: blockPages[i], quote };
-  });
+    // Where the paragraph starts in the stored text (not in the blocks drawn): what `scrollTo` and &at= take.
+    return { page: blockPages[i], quote, at: blocks[i].start };
+  }, paperId);
   const [rows, setRows] = useState<DotRow[]>([]);
   const [pop, setPop] = useState<Pop | null>(null);
   const popRef = useRef(pop);
@@ -851,7 +854,7 @@ export const FocusReadingText: React.FC<{
         <p className="fr-status">{data.state === "loading" ? "Loading the full text…" : "No full text loaded for this work."}</p>
       </>
     );
-  return <Reader key={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} abstract={abstract} marks={workId ? marks : undefined} scrollTo={scrollTo} />;
+  return <Reader key={paperId} paperId={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} abstract={abstract} marks={workId ? marks : undefined} scrollTo={scrollTo} />;
 };
 
 /** The four-dot glyph that marks agent highlights. */
