@@ -18,8 +18,15 @@ import {
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { HighlightHead } from "../HighlightableAbstract";
+import { citeProps, useCitedPaper } from "../CitedPaper";
 import { ownMarkProps, quoteOf, useOwnMarks } from "../TextMarks";
 import { dropLeadingAbstract } from "../../utils/agentPassages";
+import {
+  citationIndex,
+  citationsIn,
+  referenceList,
+  splitByCitations,
+} from "../../utils/citations";
 import {
   markRanges,
   splitByMarks,
@@ -964,6 +971,8 @@ interface TextViewProps {
   describePassage?: (id: string) => React.ReactNode;
 }
 
+const textOf = (b: TextBlock): string => b.segments.map((s) => s.text).join("");
+
 interface PageItems {
   items: PdfTextItem[];
   height: number;
@@ -1129,7 +1138,8 @@ const TextView: React.FC<TextViewProps> = ({
     () => new Map(highlights.map((h) => [h.id, h.label])),
     [highlights],
   );
-  const blocks = useMemo(() => {
+  // The paper's blocks, and all of its text whatever part of it is shown: the reference list is at its end.
+  const { blocks, full } = useMemo(() => {
     const all: TextBlock[] = [];
     pages.forEach((p, i) => {
       const ranges: MarkedRange[] = [];
@@ -1140,13 +1150,35 @@ const TextView: React.FC<TextViewProps> = ({
       }
       all.push(...pageBlocks(p.items, i + 1, p.height, ranges));
     });
-    if (figuresOnly) return all.filter((b) => b.kind === "figure");
     const joined = nestHeadings(joinAcrossPages(all));
+    if (figuresOnly)
+      return { blocks: all.filter((b) => b.kind === "figure"), full: joined };
     const whole = abstractText ? dropLeadingAbstract(joined, abstractText) : joined;
-    return condensed
-      ? condenseWithContext(whole, keepHeadings, context)
-      : whole;
+    return {
+      blocks: condensed
+        ? condenseWithContext(whole, keepHeadings, context)
+        : whole,
+      full: joined,
+    };
   }, [pages, highlights, condensed, keepHeadings, context, figuresOnly, abstractText]);
+
+  // The papers it cites, and where each block cites one: a tap there says what the cited paper is.
+  const cited = useMemo(
+    () =>
+      citationIndex(
+        referenceList(
+          full
+            .filter((b) => b.kind !== "figure")
+            .map((b) => ({ heading: b.kind === "heading", text: textOf(b) })),
+        ),
+      ),
+    [full],
+  );
+  const cites = useMemo(
+    () => blocks.map((b) => citationsIn(textOf(b), cited)),
+    [blocks, cited],
+  );
+  const citation = useCitedPaper(cited.refs, cites);
 
   // Each block's text cut at the reader's own marks; a mark belongs to the first block that holds it.
   const claimed = new Set<string>();
@@ -1197,10 +1229,15 @@ const TextView: React.FC<TextViewProps> = ({
       style={{ fontSize: `${Math.round(17 * fontScale)}px` }}
       onPointerDown={marks ? own.scope.onPointerDown : undefined}
       onClick={
-        marks || describePassage
+        marks || describePassage || cited.refs.length
           ? (e) => {
               if (!window.getSelection()?.isCollapsed) return;
               const t = e.target as HTMLElement;
+              // A citation before the passage or the mark it is in, which the words around it still open.
+              if (citation.openFrom(t)) {
+                setOpenPassage(null);
+                return;
+              }
               // The reader's own mark first; else the passage it is in, when passages have pop-ups.
               const el = marks ? t.closest<HTMLElement>("[data-mark]") : null;
               if (el) {
@@ -1235,6 +1272,7 @@ const TextView: React.FC<TextViewProps> = ({
         </div>
       )}
       {own.panels}
+      {citation.panel}
       {condensed &&
         !blocks.some((b) => b.segments.some((s) => s.marks.length)) && (
           <p className="learn-text-note">
@@ -1273,8 +1311,19 @@ const TextView: React.FC<TextViewProps> = ({
                 />
               ) : null}
               <figcaption>
-                {b.segments.map((s, j) =>
-                  s.marks.length ? (
+                {splitByCitations(b.segments, cites[i]).map((s, j, segs) => {
+                  const words = <Styled s={s}>{s.text}</Styled>;
+                  const body =
+                    s.cite === undefined ? (
+                      words
+                    ) : (
+                      <span
+                        {...citeProps(i, s.cite, segs[j - 1]?.cite !== s.cite)}
+                      >
+                        {words}
+                      </span>
+                    );
+                  return s.marks.length ? (
                     <span
                       key={j}
                       className="learn-key"
@@ -1283,14 +1332,12 @@ const TextView: React.FC<TextViewProps> = ({
                         ["--learn-hl" as string]: colours.get(s.marks[0]),
                       }}
                     >
-                      <Styled s={s}>{s.text}</Styled>
+                      {body}
                     </span>
                   ) : (
-                    <span key={j}>
-                      <Styled s={s}>{s.text}</Styled>
-                    </span>
-                  ),
-                )}
+                    <span key={j}>{body}</span>
+                  );
+                })}
                 {figuresOnly && (
                   <span className="learn-figure-page"> (p. {b.page})</span>
                 )}
@@ -1311,7 +1358,7 @@ const TextView: React.FC<TextViewProps> = ({
           ? { before: 0, after: 0, ...context.get(passage.source) }
           : null;
         const newPage = i === 0 || blocks[i - 1].page !== b.page;
-        const segs = owned(b);
+        const segs = splitByCitations(owned(b), cites[i]);
         // The passages that start in this block, by the piece of text their first words are in.
         const startsAt = new Map<number, string[]>();
         for (const id of b.starts) {
@@ -1377,7 +1424,7 @@ const TextView: React.FC<TextViewProps> = ({
                 : undefined;
               const first = !!mine && !drawn.has(mine.id);
               if (mine) drawn.add(mine.id);
-              const body = mine ? (
+              const words = mine ? (
                 <mark
                   {...ownMarkProps(mine, first, own.active === mine.id)}
                   tabIndex={first ? 0 : undefined}
@@ -1393,6 +1440,14 @@ const TextView: React.FC<TextViewProps> = ({
               ) : (
                 <Styled s={s}>{s.text}</Styled>
               );
+              const body =
+                s.cite === undefined ? (
+                  words
+                ) : (
+                  <span {...citeProps(i, s.cite, segs[j - 1]?.cite !== s.cite)}>
+                    {words}
+                  </span>
+                );
               return (
                 <React.Fragment key={j}>
                   {starting && dotsFor(starting)}

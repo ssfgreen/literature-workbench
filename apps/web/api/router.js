@@ -6,6 +6,7 @@
 
 import abstractHighlights from "./_routes/abstract-highlights.js";
 import annotations from "./_routes/annotations.js";
+import citedPaper from "./_routes/cited-paper.js";
 import config from "./_routes/config.js";
 import extractions from "./_routes/extractions.js";
 import focusReading from "./_routes/focus-reading.js";
@@ -31,6 +32,7 @@ import zoteroState from "./_routes/zotero-state.js";
 export const ROUTES = {
   "abstract-highlights": abstractHighlights,
   annotations,
+  "cited-paper": citedPaper,
   config,
   extractions,
   "focus-reading": focusReading,
