@@ -42,6 +42,8 @@ export async function startFakeTurso(): Promise<FakeTurso> {
     req.on("end", () => {
       const { requests } = JSON.parse(body) as { requests: Array<Record<string, any>> };
       const results: unknown[] = [];
+      /** Statements a client sends once and then names by number. */
+      const stored = new Map<number, string>();
       for (const r of requests) {
         try {
           if (r.type === "close") results.push({ type: "ok", response: { type: "close" } });
@@ -53,14 +55,14 @@ export async function startFakeTurso(): Promise<FakeTurso> {
             const stepResults: unknown[] = [];
             const stepErrors: unknown[] = [];
             const ok = (c: Cond): boolean => (c.type === "ok" ? stepResults[c.step] != null : !ok(c.cond));
-            for (const step of r.batch.steps as Array<{ stmt: { sql: string; args?: HValue[] }; condition?: Cond }>) {
+            for (const step of r.batch.steps as Array<{ stmt: { sql: string; sql_id?: number; args?: HValue[] }; condition?: Cond }>) {
               if (step.condition && !ok(step.condition)) {
                 stepResults.push(null);
                 stepErrors.push(null);
                 continue;
               }
               try {
-                stepResults.push(exec(step.stmt));
+                stepResults.push(exec({ ...step.stmt, sql: step.stmt.sql ?? stored.get(step.stmt.sql_id!)! }));
                 stepErrors.push(null);
               } catch (e) {
                 stepResults.push(null);
@@ -68,7 +70,11 @@ export async function startFakeTurso(): Promise<FakeTurso> {
               }
             }
             results.push({ type: "ok", response: { type: "batch", result: { step_results: stepResults, step_errors: stepErrors } } });
-          }
+          } else if (r.type === "get_autocommit") results.push({ type: "ok", response: { type: r.type, is_autocommit: true } });
+          else if (r.type === "store_sql") {
+            stored.set(r.sql_id, r.sql);
+            results.push({ type: "ok", response: { type: r.type } });
+          } else results.push({ type: "ok", response: { type: r.type } });
         } catch (e) {
           results.push({ type: "error", error: { message: (e as Error).message } });
         }
