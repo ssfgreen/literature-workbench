@@ -72,6 +72,8 @@ const BOOLEAN_FLAGS = new Set(["db"]);
 const FOCUS_BOOLEAN_FLAGS = new Set([...BOOLEAN_FLAGS, "estimate", "replace", "dry-run", "no-db", "text-only", "pending", "all"]);
 /** `lit cards` switches, kept apart for the same reason (see CARDS_BOOLEAN_FLAGS in cards.ts). */
 const CARDS_BOOLEAN_FLAGS = new Set([...BOOLEAN_FLAGS, "replace", "dry-run", "no-db"]);
+/** `lit write` switches, for the same reason. */
+const WRITE_BOOLEAN_FLAGS = new Set([...BOOLEAN_FLAGS, "steps", "dry-run"]);
 
 function parseFlags(
   args: string[],
@@ -183,6 +185,14 @@ Commands:
                                           paper's text changed, and sends the reader text of each card's paper)
   cards status [<project_id>]             Per project: cards, papers with cards, entries without a card, stale anchors
   cards rm <project_id>                   Delete a project's cards file and rows (never the owner's rings and positions)
+  write list                              The drafts of the Write tab (database only): id, title, who wrote how much
+  write show <doc> [--steps]              A draft, one block a line as [id~print]; --step <id> prints what a second reader
+                                          needs to check that step against its request
+  write new <file.md|-> --by you|ai|src   Start a draft from Markdown, saying who wrote it; [--title t] [--request r]
+  write edit <doc> <edits.json|->         Change a draft as the assistant: [{op: replace|insert|delete, id|after, text, why}];
+         --request "..." [--reply r]      refuses locked blocks, removals the owner switched off and stale ids (exits 1
+         [--model m] [--dry-run]          when any edit was refused); recorded as one step the owner can see and undo
+  write check <doc> <step> <file|->       Put a second reader's answer on a step: which changes were not asked for
   disciplines [--apply]                   List works whose discipline their venue corrects (an ACL paper found by the
                                           AIEd lens is NLP); --apply saves them. Every corpus save applies the same rule
   search <query> [--limit N]              Zero-token local FTS5 search over papers & critiques
@@ -386,7 +396,7 @@ async function main() {
     printHelp();
     return;
   }
-  const { positional, flags } = parseFlags(rest, cmd === "focus" ? FOCUS_BOOLEAN_FLAGS : cmd === "cards" ? CARDS_BOOLEAN_FLAGS : BOOLEAN_FLAGS);
+  const { positional, flags } = parseFlags(rest, cmd === "focus" ? FOCUS_BOOLEAN_FLAGS : cmd === "cards" ? CARDS_BOOLEAN_FLAGS : cmd === "write" ? WRITE_BOOLEAN_FLAGS : BOOLEAN_FLAGS);
   // "s2" is the old name for Semantic Scholar; keep accepting it.
   if (typeof flags.source === "string") {
     flags.source = flags.source.replace(/\b(s2|semanticscholar|semantic_scholar)\b/gi, "semantic-scholar");
@@ -1194,6 +1204,11 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
     case "cards": {
       const { runCardsCommand } = await import("./cards.ts");
       return runCardsCommand(positional, flags);
+    }
+
+    case "write": {
+      const { runWriteCommand } = await import("./write.ts");
+      return runWriteCommand(positional, flags);
     }
 
     case "export": {

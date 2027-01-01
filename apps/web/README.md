@@ -33,6 +33,7 @@ Viewer branding, institutional library discovery URL, EZproxy prefix, and defaul
 - `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPO_OWNER`, `GITHUB_CORPUS_REPO` — GitHub Actions workflow dispatch for search, Zotero sync, screening apply and "Sync reading lists" (the token needs Actions: read and write; the reading list sync also reads the corpus repo, so give it Contents: read to show which lists are waiting)
 - `ZOTERO_API_KEY`, `ZOTERO_USER_ID` — Zotero Web API v3 access for `/api/zotero-resync`
 - `ANTHROPIC_API_KEY`: turns on the note review in the Learn view (`/api/note-review`). Optional `REVIEW_MODEL` (default `claude-opus-5-5`) and `REVIEW_EFFORT` (`low`, the default, to `max`). Without the key the Learn view still works, with no review button
+  - It also turns on the assistant in the Write tab (`/api/write-assist`). Optional `WRITE_MODEL` (default `claude-opus-5-6`, which needs 30-day data retention; use `claude-opus-5-5` under zero data retention) and `WRITE_EFFORT` (`low`, the default, to `max`). Without the key you can still write, and Claude in your project can still edit drafts with `lit write`
 - `EZPROXY_PREFIX`, `LIBRARY_DISCOVERY_URL` — optional institutional proxy / library discovery templates
 
 ## Desk view
@@ -92,6 +93,10 @@ Read, then Memory, keeps what you want to remember from your reading. A prompt i
 - To write one while reading, select words in an abstract or a full text and choose Prompt in the colour bar, or press `P`; this makes no highlight. Write a prompt in a highlight's editor starts from that highlight, the question mark button under a Feed card starts from its quotation, and Write a prompt about this paper, under the abstract on the paper page and in a project's Read view, needs no passage. The Memory page does the same for recent highlights, those made in Zotero included.
 - The composer shows the authors' words and leaves the question and the answer empty: both are the owner's own words, and no model is involved. A paper's prompts stay folded under its abstract, and nothing is asked in the middle of a text.
 - Prompts are kept in table `memory_prompts`, and the answers given in `memory_reviews`, through `/api/memory`, which makes both tables on first use. Writes need the sync passcode when one is set. With no database everything works in this browser only.
+
+## Write
+
+Your own drafts, with an assistant beside them and a mark on everything it changed or removed. How it works, what it stores and what it sends is in [docs/specs/write.md](../../docs/specs/write.md). It reads and writes `/api/write` (tables `write_docs` and `write_steps`, made on first use).
 
 ## Learn view
 

@@ -28,6 +28,8 @@ import screeningScores from "./_routes/screening-scores.js";
 import search from "./_routes/search.js";
 import searchRunHits from "./_routes/search-run-hits.js";
 import thesisIdea from "./_routes/thesis-idea.js";
+import write from "./_routes/write.js";
+import writeAssist from "./_routes/write-assist.js";
 import zoteroPdf from "./_routes/zotero-pdf.js";
 import zoteroResync from "./_routes/zotero-resync.js";
 import zoteroState from "./_routes/zotero-state.js";
@@ -58,6 +60,8 @@ export const ROUTES = {
   search,
   "search-run-hits": searchRunHits,
   "thesis-idea": thesisIdea,
+  write,
+  "write-assist": writeAssist,
   "zotero-pdf": zoteroPdf,
   "zotero-resync": zoteroResync,
   "zotero-state": zoteroState,

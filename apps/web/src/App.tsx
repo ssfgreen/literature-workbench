@@ -135,6 +135,7 @@ export interface ScreeningSync {
 // The Learn view brings pdf.js with it, so it is loaded only when opened.
 const LearnView = lazy(() => import("./components/learn/LearnView"));
 const MemoryView = lazy(() => import("./components/memory/MemoryView"));
+const WriteView = lazy(() => import("./components/write/WriteView"));
 
 /**
  * Read: the reading list, its highlights, the critical reading lessons, or Memory. Beside the reading list on a wide
@@ -203,6 +204,8 @@ export const App: React.FC = () => {
   >({ kind: "none" });
   const [tab, setTab] = useState<TabKey>(initial.tab);
   const [lesson, setLesson] = useState<string | null>(initial.lesson ?? null);
+  // Write: the draft that is open. Kept while another tab is, so that Write reopens it.
+  const [draft, setDraft] = useState<string | null>(initial.draft ?? null);
   // Memory: whether a review session is open. Kept while the paper page is, so its Back returns to the session.
   const [review, setReview] = useState(initial.review ?? false);
   // The tab the paper page was opened from, for its Back button.
@@ -331,6 +334,7 @@ export const App: React.FC = () => {
       setACredit(next.acredit);
       setTab(next.tab);
       setLesson(next.lesson ?? null);
+      if (next.tab === "write") setDraft(next.draft ?? null);
       if (next.tab === "memory") setReview(next.review ?? false);
       setSelectedId(next.paper);
       setReader(next.reader);
@@ -368,6 +372,7 @@ export const App: React.FC = () => {
       at: reader ? readerAt : null,
       mark,
       lesson,
+      draft,
       review,
       run: activeRunId,
       filters: uf,
@@ -396,7 +401,7 @@ export const App: React.FC = () => {
     const replaceNext = replaceNextRef.current;
     replaceNextRef.current = false;
     lastNavKeyRef.current = syncBrowserHistory(state, lastNavKeyRef.current, replaceNext);
-  }, [tab, lesson, review, selectedId, reader, readerAt, mark, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW, aCredit]);
+  }, [tab, lesson, draft, review, selectedId, reader, readerAt, mark, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW, aCredit]);
 
   const [screeningSync, setScreeningSync] = useState<ScreeningSync>({ mode: "loading", status: "saved", unsaved: 0 });
   // Decisions the database has not confirmed yet (null withdraws one). Kept in localStorage too.
@@ -1424,6 +1429,14 @@ export const App: React.FC = () => {
           >
             Discover
           </button>
+          <button
+            className={`tab-btn topbar-tab ${tab === "write" ? "active" : ""}`}
+            aria-current={tab === "write" ? "page" : undefined}
+            onClick={() => goTab("write")}
+            title="Your drafts, with an assistant whose changes stay visible"
+          >
+            Write
+          </button>
           <div className="topbar-overflow" ref={overflowRef}>
             <button
               type="button"
@@ -1607,6 +1620,10 @@ export const App: React.FC = () => {
         <EvidenceTable nodes={libraryNodes} onOpenPage={openPaperPage} />
       ) : tab === "thesis" ? (
         <ThesisIdeaView />
+      ) : tab === "write" ? (
+        <Suspense fallback={<div className="learn-loading">Loading your drafts...</div>}>
+          <WriteView draftId={draft} onOpen={setDraft} />
+        </Suspense>
       ) : tab === "paper" && reader && selectedId ? (
         <FocusReadingPage
           paperId={selectedId}
