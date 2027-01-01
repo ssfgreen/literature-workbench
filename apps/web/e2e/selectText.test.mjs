@@ -253,7 +253,8 @@ test("on a phone, dimming fades the text around the passages and not the passage
   assert.deepEqual(beside, []);
   const [, [, passage], [, faded]] = PLACES;
   await switchTo(page, "Dim the rest", true);
-  assert.ok((await darkest(faded)) > 130, "faded with dimming on");
+  const dimmed = await darkest(faded);
+  assert.ok(dimmed > 130 && dimmed < 205, `faded with dimming on, but still readable: ${dimmed}`);
   assert.ok((await darkest(passage)) < 80, "a passage is not faded");
   await switchTo(page, "Dim the rest", false);
   assert.ok((await darkest(faded)) < 80, "nothing is faded with dimming off");

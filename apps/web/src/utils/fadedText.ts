@@ -44,7 +44,7 @@ export function useFadedText(root: RefObject<HTMLElement | null>, blocks: string
           if (n.length && !n.parentElement?.closest(except)) found.push({ node: n, to });
       }
     const was = now.current;
-    if (was.length === found.length && found.every((f, i) => f.node === was[i].node && f.node.length === was[i].length && f.to === was[i].to)) return;
+    if (was.length === found.length && found.every((f, i) => f.node === was[i].node && f.node.length === was[i].length && !was[i].range.collapsed && f.to === was[i].to)) return;
     clear();
     now.current = found.map(({ node, to }) => {
       const range = document.createRange();

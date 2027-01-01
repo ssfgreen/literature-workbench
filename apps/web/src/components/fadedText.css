@@ -1,7 +1,8 @@
 /* The text around the passages in a paper's full text, faded by painting it: see utils/fadedText.ts for how,
-   and .learn-key in learn/learn.css for why. Used by the text read from the PDF and by the stored text. */
-::highlight(reader-faded) { color: color-mix(in srgb, currentColor calc((1 - var(--learn-fade, 0.66)) * 100%), transparent); }
-::highlight(reader-faded-heading) { color: color-mix(in srgb, currentColor calc(max(0.6, 1 - var(--learn-fade, 0.66)) * 100%), transparent); }
+   and .learn-key in learn/learn.css for why. Used by the text read from the PDF and by the stored text.
+   Not currentColor: Chrome passes a highlight's colour from parent to child, and would fade it at every step. */
+::highlight(reader-faded) { color: color-mix(in srgb, var(--ink) calc((1 - var(--learn-fade, 0.66)) * 100%), transparent); }
+::highlight(reader-faded-heading) { color: color-mix(in srgb, var(--ink) calc(max(0.6, 1 - var(--learn-fade, 0.66)) * 100%), transparent); }
 /* Browsers without painted highlights (Safari before 17.2): the whole paragraph is faded and the passages
    are not, which puts a box back around the passages. */
 @supports not selector(::highlight(reader-faded)) {
