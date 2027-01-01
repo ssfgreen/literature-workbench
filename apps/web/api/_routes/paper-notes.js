@@ -132,7 +132,8 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
           break;
         } catch (err) {
           // Another save, or a move to the paper's id, came in between: looked at again, once.
-          if (last || !/NOT NULL constraint/i.test(err instanceof Error ? err.message : String(err))) throw err;
+          if (!/NOT NULL constraint/i.test(err instanceof Error ? err.message : String(err))) throw err;
+          if (last) return res.status(503).json({ ok: false, error: "The note was being changed somewhere else at that moment." });
         }
       }
       return res.status(200).json({ ok: true, note: text, updated_at: text ? now : null });

@@ -39,8 +39,8 @@
 .cite-note .proj-fmt-btn { white-space: nowrap; }
 .cite-body .proj-rich p:not(:last-child) { margin-bottom: 0.55em; }
 .cite-read .cite-note { max-width: 68ch; }
-.paper-note .paper-note-line { margin: 6px 0 0; font-size: 12px; color: var(--ink-faint); }
-.paper-note .paper-note-line:empty { display: none; }
+/* Its height is kept when it is empty: a line that goes as the field is left would move Close from under the finger. */
+.paper-note .paper-note-line { min-height: 1.5em; margin: 6px 0 0; font-size: 12px; color: var(--ink-faint); }
 .cite-adding { color: var(--ink-muted); font-size: 13px; }
 .cite-body .cite-faint { margin-top: 12px; font-size: 13px; color: var(--ink-faint); }
 .cite-body .cite-links { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 10px; }

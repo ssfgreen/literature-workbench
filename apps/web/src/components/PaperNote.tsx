@@ -39,6 +39,8 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
   const base = useRef("");
   /** Every text this editor has held: found in the database, it is not someone else's change. */
   const held = useRef(new Set<string>());
+  /** A save failed on the way: it may have arrived all the same. */
+  const unsure = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const sending = useRef(false);
   const ready = useRef(false);
@@ -57,8 +59,11 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
     held.current.add(note);
     // Saved from elsewhere on this page (what had waited is sent again when the connection is back): this goes on from that.
     const known = knownNote(id);
-    if (known !== undefined && held.current.has(known)) base.current = known;
-    if (note === base.current) {
+    if (known !== undefined && known !== base.current && held.current.has(known)) {
+      base.current = known;
+      if (note !== known) keepWaiting({ id, was, title, note, base: known });
+    }
+    if (note === base.current && !unsure.current) {
       dropWaiting(ids, note);
       if (live.current) setStatus((s) => (s === "unsaved" ? (note ? "saved" : "idle") : s));
       return;
@@ -66,6 +71,7 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
     sending.current = true;
     const r = await saveNote({ id, was, title, note, base: base.current }, passcode);
     sending.current = false;
+    unsure.current = r.state === "failed";
     if (r.state === "saved" || (r.state === "conflict" && held.current.has(r.theirs))) {
       base.current = r.state === "saved" ? note : r.theirs;
       if (now.current !== base.current) {

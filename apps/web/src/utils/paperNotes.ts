@@ -60,7 +60,8 @@ export type LoadedNote = { state: "ok"; note: string } | { state: "browser" } | 
 export async function loadNote(id: string, was: readonly string[]): Promise<LoadedNote> {
   const ids = [id, ...was];
   for (;;) {
-    await savesDone(ids);
+    // Looked at again after the wait: an editor that was closed sends the rest as its first save ends.
+    while (isSaving(ids)) await savesDone(ids);
     const before = savesBegun(ids);
     const r = await read(id, was);
     if (savesBegun(ids) !== before) continue;
