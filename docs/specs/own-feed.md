@@ -29,7 +29,7 @@ back, so the shape is borrowed and the numbers are not evidence.
 owner can move the five weights in the page; they are kept in that browser.
 
 - **Importance**: 0.5 for the work's priority in the list (key 1, full 0.75, skim 0.45, cite 0.3, aside 0.15,
-  off the list 0.05), 0.2 for the type (Use 1, Claim and Doubt 0.8, Framing, Link and the one in magenta 0.7,
+  off the list 0.05), 0.2 for the type (Use 1, Claim and Doubt 0.8, Framing, Link and Question 0.7,
   Concept 0.6, grey 0.5; Doubt on a work argued against 1), 0.15 for a comment, and 0.15 for words in common
   with the list's brief and its reason for having the work, full at 6 words.
 - **Timing**: a new item starts at 1 and falls by half every 7 days towards 0.4. One that is due back starts at
