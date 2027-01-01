@@ -952,9 +952,14 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .sr-segbtn, .sr-wpm { min-height: 36px; }
   /* The highlight colours dock to the bottom of the screen over the abstract: room to scroll its last
      lines up above them. */
-  .proj-focus-paper::after { content: ""; display: block; height: 160px; }
+  .proj-focus-paper:not(.is-full)::after { content: ""; display: block; height: 160px; }
   /* Safari zooms the page into a field whose text is under 16px when it is tapped. */
   .proj-rich-wrap, .proj-focus-notes .proj-rich-wrap, .proj-focus.is-typing .proj-focus-notes .proj-rich-wrap { font-size: 16px; }
+}
+
+/* The same room under the full text, where this pane is what scrolls it. */
+@media (pointer: coarse) and (max-width: 1000px) {
+  .proj-focus-paper.is-full::after { content: ""; display: block; height: 160px; }
 }
 
 /* A hidden book: the chapters to get and the papers that stand in for it, one line each. */

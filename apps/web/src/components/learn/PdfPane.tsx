@@ -407,7 +407,21 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       let frame = 0;
       // The text at the top of the view and which box scrolls it: turning a tablet can change the box.
       let box = scrollBox(el);
+      let width = box.clientWidth;
       let top: { block: HTMLElement; past: number } | null = null;
+      // Turned, the text is set to another width, and another box may scroll it: take the reading there. Resizes come before the scrolls they cause.
+      const keepPlace = () => {
+        if (view === "pdf" || !top || !el.getClientRects().length) return;
+        const now = scrollBox(el);
+        if (now === box && now.clientWidth === width) return;
+        const moved = now !== box;
+        box = now;
+        width = now.clientWidth;
+        const r = top.block.getBoundingClientRect();
+        now.scrollTop +=
+          r.top + top.past * r.height - now.getBoundingClientRect().top;
+        if (moved) el.scrollIntoView({ block: "nearest" });
+      };
       const read = () => {
         frame = 0;
         let page = 1;
@@ -417,7 +431,9 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
           for (let i = 0; i < all.length && all[i] <= line; i++) page = i + 1;
         } else {
           if (!el.getClientRects().length) return; // behind the notes on a phone
+          keepPlace();
           box = scrollBox(el);
+          width = box.clientWidth;
           const edge = box.getBoundingClientRect().top;
           const line = edge + box.clientHeight / 3;
           top = null;
@@ -436,27 +452,20 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
         if (!frame && e.target instanceof Node && e.target.contains(el))
           frame = requestAnimationFrame(read);
       };
-      // The other box starts at its own beginning: take the reading there. Resizes come before the scrolls they cause.
-      const onResize = () => {
-        if (view === "pdf" || !top || !el.getClientRects().length) return;
-        const now = scrollBox(el);
-        if (now === box) return;
-        box = now;
-        const r = top.block.getBoundingClientRect();
-        now.scrollTop +=
-          r.top + top.past * r.height - now.getBoundingClientRect().top;
-        el.scrollIntoView({ block: "nearest" });
-      };
       read();
-      window.addEventListener("resize", onResize);
+      window.addEventListener("resize", keepPlace);
+      // The page around may settle a moment after the turn (a sidebar comes or goes), with no resize of the window.
+      const resized = new ResizeObserver(keepPlace);
+      resized.observe(el);
       const how = { capture: true, passive: true };
       window.addEventListener("scroll", onScroll, how);
       return () => {
-        window.removeEventListener("resize", onResize);
+        window.removeEventListener("resize", keepPlace);
+        resized.disconnect();
         window.removeEventListener("scroll", onScroll, how);
         if (frame) cancelAnimationFrame(frame);
       };
-    }, [doc, view, tops, textReady]);
+    }, [doc, view, tops, textReady, condense, condensed]);
     const latest = useRef({ highlights, scrollTo });
     latest.current = { highlights, scrollTo };
     // A new step: bring its first passage into view (once the document, or its text, is there).

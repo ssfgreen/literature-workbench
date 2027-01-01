@@ -552,22 +552,37 @@ for (const [device, viewport] of [
     await page.close();
   });
 
-test("turning a tablet keeps the place in the full text", async () => {
-  const { page, errors } = await openFullText({ width: 820, height: 1180 });
-  for (const where of ["read", "focus"]) {
-    if (where === "focus") await openFocus(page);
-    await scrollToText(page, /^p\. 3/);
-    const number = page.locator(".learn-pdf-page", { hasText: "3 / 4" });
-    await number.waitFor();
-    for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }]) {
-      await page.setViewportSize(size);
-      await page.waitForTimeout(300);
-      assert.equal(await number.count(), 1, `${where}, turned to ${size.width}px: ${await page.locator(".learn-pdf-page").innerText()}`);
+for (const [device, upright] of [["phone", { width: 393, height: 852 }], ["tablet", { width: 820, height: 1180 }]])
+  test(`turning a ${device} keeps the place in the full text`, async () => {
+    const { page, errors } = await openFullText(upright);
+    // Safari does not hold the place by itself when the text is set again.
+    await page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
+    const turned = { width: upright.height, height: upright.width };
+    for (const where of ["read", "focus"]) {
+      if (where === "focus") await openFocus(page);
+      await scrollToText(page, /^p\. 3/);
+      const number = page.locator(".learn-pdf-page", { hasText: "3 / 4" });
+      await number.waitFor();
+      /** How far the top of page 3 is from the top of the box that scrolls it. */
+      const off = () =>
+        page.locator('.learn-text [data-page="3"]').first().evaluate((el) => {
+          let box = el;
+          while (!/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+          return Math.abs(el.getBoundingClientRect().top - box.getBoundingClientRect().top);
+        });
+      for (const size of [turned, upright]) {
+        await page.setViewportSize(size);
+        await page.waitForTimeout(300);
+        assert.equal(await number.count(), 1, `${where}, turned to ${size.width}px: ${await page.locator(".learn-pdf-page").innerText()}`);
+        assert.ok((await off()) < 30, `${where}, turned to ${size.width}px: ${await off()}px from the place`);
+        const found = await scrollers(page);
+        assert.deepEqual(found.filter((s) => s.endsWith("sideways")), [], `${where}, turned to ${size.width}px`);
+        if (where === "focus") assert.equal(found.length, 1, `focus, turned to ${size.width}px: ${found.join(", ")}`);
+      }
     }
-  }
-  assert.deepEqual(errors, []);
-  await page.close();
-});
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
 
 test("the Evidence Table shows configured facets, filters by value and exports", async () => {
   const { page, errors } = await openPage();
