@@ -1216,10 +1216,29 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 .proj-companion .proj-linkbtn { font-size: 13px; }
 
 .proj-texttab { border: none; background: none; padding: 0; font: inherit; color: var(--ink-faint); cursor: pointer; }
+/* Over an abstract the tabs stay in view, flush with the top of the pane, inside whose padding they are held. */
+.proj-texthead.is-pinned { position: sticky; top: 0; z-index: 5; margin: -6px 0 2px; padding: 6px 0; background: var(--bg); }
+.proj-paper > .proj-texthead.is-pinned { top: -4px; }
+@media (max-width: 760px) {
+  .proj-paper > .proj-texthead.is-pinned { top: -12px; }
+}
+/* Over the text they scroll away, and the ways to the other two join the page number in its pinned row. */
+.proj-texthops { display: inline-flex; gap: 14px; margin-right: 14px; font-family: var(--font-sans); font-size: 12px; }
+/* The stored text's toolbar wraps on a wide screen: there they are at its end, and their room is kept. */
+.proj-texthops.is-off { display: none; }
+.fr-toolbar .proj-texthops { margin-right: 0; flex: none; }
+@media (min-width: 901px) {
+  .fr-toolbar .proj-texthops { order: 1; }
+  .fr-toolbar .proj-texthops.is-off { display: inline-flex; visibility: hidden; }
+}
+.proj-texthop { position: relative; border: none; background: none; padding: 0; font: inherit; color: var(--ink-muted); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; cursor: pointer; pointer-events: auto; }
+.proj-texthop::after { content: ""; position: absolute; inset: -8px -7px; }
+.proj-texthop:hover { color: var(--ink); text-decoration-color: currentColor; }
+.proj-texthop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 /* Focus mode's own: in the row of the ✕ on a phone; above the text elsewhere, which is as much shorter for it. */
-.proj-focus-texts { position: absolute; top: 0; left: 16px; height: 40px; align-items: center; margin: 0; }
+.proj-focus-texts, .proj-focus-texts.is-pinned { position: absolute; top: 0; left: 16px; height: 40px; align-items: center; margin: 0; padding: 0; }
 @media (min-width: 1001px) {
-  .proj-focus-paper > .proj-texthead + .proj-focus-fulltext { height: calc(100vh - 282px); }
+  .proj-focus-paper > .proj-texthead + .proj-textkept > .proj-focus-fulltext { height: calc(100vh - 282px); }
 }
 /* A finger's height, without moving what is around them. */
 @media (pointer: coarse) {

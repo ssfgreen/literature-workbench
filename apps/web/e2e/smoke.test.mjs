@@ -512,7 +512,7 @@ for (const [device, viewport] of [
       await page.keyboard.press("Escape");
 
       // Scrolled into the paper, the heading and the switches are gone and the page number is not.
-      const number = page.locator(".learn-pdf-page", { hasText: /^[1-4] \/ 4$/ });
+      const number = page.locator(".learn-pdf-page", { has: page.getByRole("status").filter({ hasText: /^[1-4] \/ 4$/ }) });
       await scrollToText(page, /^p\. 3/);
       await page.locator(".learn-pdf-page", { hasText: "3 / 4" }).waitFor();
       const pane = await page.locator(where === "focus" ? ".proj-focus-paper" : ".proj-paper").boundingBox();
