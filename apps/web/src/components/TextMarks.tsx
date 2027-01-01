@@ -282,12 +282,13 @@ export function SavedWhere({ marks }: { marks: PaperMarks }) {
   return null;
 }
 
-/** The look of one of the owner's marks: the abstract's colour, and its letter chip at the start. */
-export function ownMarkProps(m: PaperMark, first: boolean, active: boolean): React.HTMLAttributes<HTMLElement> & { "data-mark": string; "data-chip"?: string } {
+/** The look of one of the owner's marks: the abstract's colour, and its letter chip at the start. `all`: every mark over these words. */
+export function ownMarkProps(m: PaperMark, first: boolean, active: boolean, all: readonly string[]): React.HTMLAttributes<HTMLElement> & { "data-mark": string; "data-marks": string; "data-chip"?: string } {
   const p = paletteOf(m.color);
   return {
     className: `ah-mark ah-${p.cls} own-mark${m.comment && first ? " ah-has-comment" : ""}${active ? " ah-active" : ""}`,
     "data-mark": m.id,
+    "data-marks": all.join(" "),
     "data-chip": first ? p.chip : undefined,
     title: `${p.label}${m.comment ? `: ${m.comment}` : ""}`,
   };

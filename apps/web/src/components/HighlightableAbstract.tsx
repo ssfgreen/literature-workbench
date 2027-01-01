@@ -289,6 +289,7 @@ function Highlightable({ store, paperId, paperTitle, text, className, style, sho
             <mark
               key={s.start}
               className={`ah-mark ah-${s.top.colour}${s.top.comment && s.first ? " ah-has-comment" : ""}${pop?.kind === "edit" && pop.id === s.top.id ? " ah-active" : ""}`}
+              data-ah={s.covering.map((h) => h.id).join(" ")}
               data-chip={s.first ? paletteOf(s.top.colour).chip : undefined}
               title={`${labelOf(s.top)}${s.top.comment ? `: ${s.top.comment}` : ""}${s.covering.length > 1 ? ` (and ${s.covering.length - 1} more under it)` : ""}`}
               tabIndex={s.first && editable ? 0 : undefined}

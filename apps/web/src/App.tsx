@@ -57,6 +57,8 @@ import { buildLibraryLinks } from "./utils/libraryLinks";
 import { normalizeVenue, VENUE_CLUSTERS, type VenueClusterId } from "./utils/venues";
 import { applyScreeningDecisions, loadScreeningDecisions, saveScreeningDecisions, type ScreeningRemote } from "./utils/screeningStore";
 import { useReadingList } from "./utils/readingListStore";
+import { RevealStatus } from "./components/RevealStatus";
+import { CatalogueContext } from "./utils/paperWorks";
 import { AbstractHighlightsContext, useAbstractHighlightStore } from "./utils/abstractHighlightStore";
 import {
   applyLiveZotero,
@@ -209,6 +211,7 @@ export const App: React.FC = () => {
     setTab("paper");
     setReader(false);
     setReaderAt(null);
+    setMark(null);
   };
   // Focus reading: the paper's full text with the agent's key passages (?tab=paper&reader=1).
   const [reader, setReader] = useState(initial.reader);
@@ -216,17 +219,22 @@ export const App: React.FC = () => {
   const [readerFromPage, setReaderFromPage] = useState(false);
   // The character offset of the reader text the full text opens at (&at=): a Desk card's passage.
   const [readerAt, setReaderAt] = useState<number | null>(initial.at ?? null);
-  const openReader = (id: string, at?: number | null) => {
+  // One of the owner's highlights to arrive at (&mark=), from the Highlights in a note.
+  const [mark, setMark] = useState<string | null>(initial.mark ?? null);
+  const openReader = (id: string, at?: number | null, markId?: string) => {
     setReaderFromPage(tab === "paper" && !reader);
     if (tab !== "paper") setPageFrom(tab);
     setSelectedId(id);
     setTab("paper");
     setReader(true);
     setReaderAt(typeof at === "number" ? at : null);
+    setMark(markId ?? null);
   };
   // Focus reading belongs to the paper page: leaving that page leaves it too.
   useEffect(() => {
-    if (tab !== "paper") setReader(false);
+    if (tab === "paper") return;
+    setReader(false);
+    setMark(null);
   }, [tab]);
   const [search, setSearch] = useState(initial.q);
   // The input updates at once; filtering and the graph follow the deferred value.
@@ -319,6 +327,7 @@ export const App: React.FC = () => {
       setSelectedId(next.paper);
       setReader(next.reader);
       setReaderAt(next.at ?? null);
+      setMark(next.mark ?? null);
       setActiveRunId(next.run);
       // Only a graph entry carries filters and the graph search. Back to another view keeps the
       // shared filters and the graph search as they are, so edits made off the graph are not undone.
@@ -349,6 +358,7 @@ export const App: React.FC = () => {
       paper: selectedId,
       reader,
       at: reader ? readerAt : null,
+      mark,
       lesson,
       review,
       run: activeRunId,
@@ -378,7 +388,7 @@ export const App: React.FC = () => {
     const replaceNext = replaceNextRef.current;
     replaceNextRef.current = false;
     lastNavKeyRef.current = syncBrowserHistory(state, lastNavKeyRef.current, replaceNext);
-  }, [tab, lesson, review, selectedId, reader, readerAt, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW, aCredit]);
+  }, [tab, lesson, review, selectedId, reader, readerAt, mark, activeRunId, uf, selectedDepths, selectedVenues, prismaFilter, sizeBy, admittedOnly, search, minStage, stageOnly, graphView, selectedAuthor, withAuthor, aTop, aPapers, aLinks, aMinW, aCredit]);
 
   const [screeningSync, setScreeningSync] = useState<ScreeningSync>({ mode: "loading", status: "saved", unsaved: 0 });
   // Decisions the database has not confirmed yet (null withdraws one). Kept in localStorage too.
@@ -1326,6 +1336,7 @@ export const App: React.FC = () => {
 
   return (
     <AbstractHighlightsContext.Provider value={abstractHighlights}>
+    <CatalogueContext.Provider value={mergedNodes}>
     <div className="app-shell">
       <header className={`topbar ${navOpen ? "nav-open" : ""}`} ref={topbarRef}>
         <div className="brand">
@@ -1588,10 +1599,12 @@ export const App: React.FC = () => {
           paperId={selectedId}
           paper={selectedPaper}
           at={readerAt}
+          mark={mark}
           backLabel={readerFromPage ? "Paper" : TAB_LABELS[pageFrom]}
           onBack={() => {
             setReader(false);
             setReaderAt(null);
+            setMark(null);
             if (!readerFromPage) setTab(pageFrom);
           }}
         />
@@ -1605,6 +1618,8 @@ export const App: React.FC = () => {
             onBack={() => setTab(pageFrom)}
             onOpenPaper={openPaperPage}
             onOpenReader={() => openReader(selectedPaper.id)}
+            onOpenMark={(markId) => openReader(selectedPaper.id, null, markId)}
+            mark={mark}
             onOpenHighlights={() => setTab("highlights")}
             onOpenInGraph={() => showInGraph(selectedPaper.id)}
             onDecide={selectedPaper.candidate ? (choice) => decideCandidate(selectedPaper.id, choice) : undefined}
@@ -1956,6 +1971,7 @@ export const App: React.FC = () => {
                 readingList={readingList}
                 onOpenHighlights={() => setTab("highlights")}
                 onOpenPage={() => openPaperPage(selectedPaper.id)}
+                onOpenMark={(markId) => openReader(selectedPaper.id, null, markId)}
               />
             </ErrorBoundary>
           )}
@@ -1964,7 +1980,9 @@ export const App: React.FC = () => {
       </ErrorBoundary>
       <ReadingListNotice list={readingList} />
       <MemoryHost nodes={allNodesMap} />
+      <RevealStatus />
     </div>
+    </CatalogueContext.Provider>
     </AbstractHighlightsContext.Provider>
   );
 };

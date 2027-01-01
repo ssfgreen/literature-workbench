@@ -2,7 +2,8 @@
 // mode. A mark is a quotation from one page, a colour (the abstract highlights' palette) and an
 // optional comment. Marks are kept in the browser and, when the database is set up, in
 // /api/paper-marks; a change that could not be sent (no passcode yet, offline) is sent later.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { usePaperWorks } from "./paperWorks.ts";
 import { syncPasscodeHeaders } from "./syncAuth.ts";
 
 export interface PaperMark {
@@ -107,15 +108,16 @@ interface Stored {
 
 const KEY = (work: string) => `lit_paper_marks_v1:${work}`;
 
-function readLocal(work: string): Stored {
+/** What this browser keeps for a work; null when it keeps nothing, or cannot be read. */
+function readLocal(work: string): Stored | null {
   try {
     const v = JSON.parse(localStorage.getItem(KEY(work)) ?? "null");
     if (v && Array.isArray(v.marks))
       return { marks: v.marks, save: v.save ?? [], remove: v.remove ?? [] };
   } catch {
-    // Unreadable or no storage: start empty.
+    // Unreadable or no storage.
   }
-  return { marks: [], save: [], remove: [] };
+  return null;
 }
 
 function writeLocal(work: string, s: Stored): void {
@@ -160,147 +162,176 @@ export interface PaperMarks {
 const newId = () =>
   `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-export function usePaperMarks(work: string | null): PaperMarks {
-  const [state, setState] = useState<Stored>({
-    marks: [],
-    save: [],
-    remove: [],
-  });
-  const [saved, setSaved] = useState<MarksSaved>("browser");
-  const ref = useRef(state);
-  const configured = useRef(false);
-  const busy = useRef(false);
+/**
+ * One work's marks, shared by everything on the page that shows them: the text they are drawn on and the
+ * note beside it that lists them (HighlightNotes.tsx), so a comment written in one shows in the other at once.
+ */
+export class MarkStore {
+  readonly work: string;
+  state: Stored;
+  saved: MarksSaved = "browser";
+  private configured = false;
+  private busy = false;
+  /** Changes confirmed so far: an answer asked for before one of them is out of date. */
+  private sent = 0;
+  private loading = false;
+  private listeners = new Set<() => void>();
 
-  const put = useCallback(
-    (next: Stored) => {
-      ref.current = next;
-      setState(next);
-      if (work) writeLocal(work, next);
-    },
-    [work],
-  );
+  constructor(work: string) {
+    this.work = work;
+    this.state = readLocal(work) ?? { marks: [], save: [], remove: [] };
+  }
 
-  const send = useCallback(
-    async (passcode?: string) => {
-      if (!work || !configured.current || busy.current) return;
-      const { save, remove, marks } = ref.current;
-      if (!save.length && !remove.length) return;
-      busy.current = true;
-      let sent = false;
-      try {
-        const res = await fetch("/api/paper-marks", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...syncPasscodeHeaders(passcode),
-          },
-          body: JSON.stringify({
-            work,
-            save: marks.filter((m) => save.includes(m.id)),
-            remove,
-          }),
-        });
-        if (res.status === 401) setSaved("passcode");
-        else if (!res.ok) setSaved("error");
-        else {
-          // Changes made while this was on its way stay queued.
-          const now = ref.current;
-          const changed = (id: string) =>
-            now.marks.find((m) => m.id === id) !==
-            marks.find((m) => m.id === id);
-          put({
-            marks: now.marks,
-            save: now.save.filter((id) => !save.includes(id) || changed(id)),
-            remove: now.remove.filter((id) => !remove.includes(id)),
-          });
-          setSaved("database");
-          sent = true;
-        }
-      } catch {
-        setSaved("error");
-      } finally {
-        busy.current = false;
-      }
-      if (sent && (ref.current.save.length || ref.current.remove.length))
-        void send();
-    },
-    [work, put],
-  );
+  /** The first to listen has the marks read again: they may have changed on another device. */
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    if (this.listeners.size === 1) void this.load();
+    return () => void this.listeners.delete(listener);
+  };
 
-  useEffect(() => {
-    let live = true;
-    configured.current = false;
-    setSaved("browser");
-    const local = work ? readLocal(work) : { marks: [], save: [], remove: [] };
-    ref.current = local;
-    setState(local);
-    if (!work) return;
-    (async () => {
-      try {
-        const res = await fetch(
-          `/api/paper-marks?work=${encodeURIComponent(work)}`,
-        );
+  private tell() {
+    this.listeners.forEach((l) => l());
+  }
+
+  private put(next: Stored) {
+    this.state = next;
+    writeLocal(this.work, next);
+    this.tell();
+  }
+
+  private setSaved(saved: MarksSaved) {
+    this.saved = saved;
+    this.tell();
+  }
+
+  private async load() {
+    if (this.loading) return;
+    this.loading = true;
+    try {
+      const local = this.busy ? null : readLocal(this.work);
+      if (local) this.state = local;
+      for (;;) {
+        const before = this.sent;
+        const res = await fetch(`/api/paper-marks?work=${encodeURIComponent(this.work)}`);
         const body = await res.json();
-        if (!live || !res.ok || !body.configured) return;
-        configured.current = true;
-        const now = ref.current;
-        put({ ...now, marks: mergeMarks(body.marks as PaperMark[], now) });
-        setSaved("database");
-        void send();
-      } catch {
-        // No server (a static build): the browser's copy is all there is.
+        if (!res.ok || !body.configured) return;
+        if (before !== this.sent) continue;
+        this.configured = true;
+        this.put({ ...this.state, marks: mergeMarks(body.marks as PaperMark[], this.state) });
+        this.setSaved("database");
+        void this.send();
+        return;
       }
-    })();
-    return () => {
-      live = false;
+    } catch {
+      // No server (a static build): the browser's copy is all there is.
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  send = async (passcode?: string): Promise<void> => {
+    if (!this.configured || this.busy) return;
+    const { save, remove, marks } = this.state;
+    if (!save.length && !remove.length) return;
+    this.busy = true;
+    let sent = false;
+    try {
+      const res = await fetch("/api/paper-marks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcode) },
+        body: JSON.stringify({ work: this.work, save: marks.filter((m) => save.includes(m.id)), remove }),
+      });
+      if (res.status === 401) this.setSaved("passcode");
+      else if (!res.ok) this.setSaved("error");
+      else {
+        // Changes made while this was on its way stay queued.
+        const now = this.state;
+        const changed = (id: string) => now.marks.find((m) => m.id === id) !== marks.find((m) => m.id === id);
+        this.sent++;
+        this.put({
+          marks: now.marks,
+          save: now.save.filter((id) => !save.includes(id) || changed(id)),
+          remove: now.remove.filter((id) => !remove.includes(id)),
+        });
+        this.setSaved("database");
+        sent = true;
+      }
+    } catch {
+      this.setSaved("error");
+    } finally {
+      this.busy = false;
+    }
+    if (sent) void this.send();
+  };
+
+  add(page: number, quote: string, color: string): string {
+    const id = newId();
+    const now = this.state;
+    this.put({ ...now, marks: [...now.marks, { id, page, quote: squash(quote), color, comment: "" }], save: [...now.save, id] });
+    void this.send();
+    return id;
+  }
+
+  update(id: string, patch: Partial<Pick<PaperMark, "color" | "comment">>) {
+    const now = this.state;
+    this.put({ ...now, marks: now.marks.map((m) => (m.id === id ? { ...m, ...patch } : m)), save: now.save.includes(id) ? now.save : [...now.save, id] });
+    void this.send();
+  }
+
+  remove(id: string) {
+    const now = this.state;
+    this.put({ marks: now.marks.filter((m) => m.id !== id), save: now.save.filter((x) => x !== id), remove: [...now.remove, id] });
+    void this.send();
+  }
+}
+
+const stores = new Map<string, MarkStore>();
+function storeOf(work: string): MarkStore {
+  let s = stores.get(work);
+  if (!s) stores.set(work, (s = new MarkStore(work)));
+  return s;
+}
+
+/** The marks of several works as one list; a mark found under two of them is the first's. */
+export function joinMarks(lists: ReadonlyArray<readonly PaperMark[]>): PaperMark[] {
+  if (!lists.length) return [];
+  if (lists.length === 1) return lists[0] as PaperMark[];
+  const byId = new Map<string, PaperMark>();
+  for (const list of lists) for (const m of list) if (!byId.has(m.id)) byId.set(m.id, m);
+  return [...byId.values()];
+}
+
+/**
+ * A work's marks, with those the same paper has under its other ids (paperWorks.ts). A new mark is kept
+ * under `work`; a change goes to wherever the mark is kept.
+ */
+export function usePaperMarks(work: string | null): PaperMarks {
+  const works = usePaperWorks(work);
+  const all = useMemo(() => works.map(storeOf), [works]);
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const changed = () => redraw((n) => n + 1);
+    const off = all.map((s) => s.subscribe(changed));
+    // What changed between the first drawing and now.
+    changed();
+    return () => off.forEach((f) => f());
+  }, [all]);
+
+  // Joined again only when one of the lists is another one, so what is drawn from it is not redrawn for nothing.
+  const joined = useRef<{ lists: PaperMark[][]; marks: PaperMark[] }>({ lists: [], marks: [] });
+  const lists = all.map((s) => s.state.marks);
+  if (lists.length !== joined.current.lists.length || lists.some((l, i) => l !== joined.current.lists[i]))
+    joined.current = { lists, marks: joinMarks(lists) };
+  const marks = joined.current.marks;
+  const saved = (["passcode", "error"] as const).find((v) => all.some((s) => s.saved === v)) ?? all[0]?.saved ?? "browser";
+  const actions = useMemo(() => {
+    const keeper = (id: string) => all.find((s) => s.state.marks.some((m) => m.id === id));
+    return {
+      add: (page: number, quote: string, color: string) => all[0]?.add(page, quote, color) ?? "",
+      update: (id: string, patch: Partial<Pick<PaperMark, "color" | "comment">>) => keeper(id)?.update(id, patch),
+      remove: (id: string) => keeper(id)?.remove(id),
+      submitPasscode: (passcode: string) => all.forEach((s) => void s.send(passcode)),
     };
-  }, [work, put, send]);
-
-  const add = useCallback(
-    (page: number, quote: string, color: string) => {
-      const id = newId();
-      const now = ref.current;
-      put({
-        ...now,
-        marks: [
-          ...now.marks,
-          { id, page, quote: squash(quote), color, comment: "" },
-        ],
-        save: [...now.save, id],
-      });
-      void send();
-      return id;
-    },
-    [put, send],
-  );
-  const update = useCallback(
-    (id: string, patch: Partial<Pick<PaperMark, "color" | "comment">>) => {
-      const now = ref.current;
-      put({
-        ...now,
-        marks: now.marks.map((m) => (m.id === id ? { ...m, ...patch } : m)),
-        save: now.save.includes(id) ? now.save : [...now.save, id],
-      });
-      void send();
-    },
-    [put, send],
-  );
-  const remove = useCallback(
-    (id: string) => {
-      const now = ref.current;
-      put({
-        marks: now.marks.filter((m) => m.id !== id),
-        save: now.save.filter((x) => x !== id),
-        remove: [...now.remove, id],
-      });
-      void send();
-    },
-    [put, send],
-  );
-  const submitPasscode = useCallback(
-    (passcode: string) => void send(passcode),
-    [send],
-  );
-
-  return { work, marks: state.marks, saved, add, update, remove, submitPasscode };
+  }, [all]);
+  return useMemo(() => ({ work, marks, saved, ...actions }), [work, marks, saved, actions]);
 }

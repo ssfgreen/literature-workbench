@@ -30,6 +30,8 @@ interface Props {
   onFinish: () => void;
   onFocus: () => void;
   onBlur: () => void;
+  /** Shown after the notes, in the same box and scroll; not part of their text. */
+  after?: React.ReactNode;
 }
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -38,7 +40,7 @@ const ALT = IS_MAC ? "⌥" : "Alt+";
 const SHIFT = IS_MAC ? "⇧" : "Shift+";
 
 export const RichNotes = forwardRef<RichNotesHandle, Props>(
-  ({ value, onChange, disabled, placeholder, ariaLabel, maxLength, onEscape, onFinish, onFocus, onBlur }, ref) => {
+  ({ value, onChange, disabled, placeholder, ariaLabel, maxLength, onEscape, onFinish, onFocus, onBlur, after }, ref) => {
     // The Markdown this editor last sent, so a value that comes back unchanged is not loaded again.
     const sent = useRef(value);
     const undoing = useRef(false);
@@ -162,7 +164,10 @@ export const RichNotes = forwardRef<RichNotesHandle, Props>(
     return (
       <div className={`proj-rich-wrap ${disabled ? "is-disabled" : ""}`}>
         {editor && !disabled && <FormatMenu editor={editor} onMath={insertMath} />}
-        <EditorContent editor={editor} className="proj-rich-host" />
+        <div className="proj-rich-host">
+          <EditorContent editor={editor} className="proj-rich-doc" />
+          {after}
+        </div>
         {math && !disabled && <MathInput key={`${math.pos}:${math.latex}`} initial={math.latex} onDone={saveMath} />}
       </div>
     );

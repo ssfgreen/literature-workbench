@@ -19,6 +19,7 @@ import { citationIndex, citationsIn, referenceList, splitByCitations, type Citat
 import { citeProps, useCitedPaper } from "./CitedPaper";
 import { ownMarkProps, quoteOf, SavedWhere, useOwnMarks } from "./TextMarks";
 import { SectionTrail } from "./SectionTrail";
+import { revealMark } from "../utils/revealMark";
 import { useFadedText } from "../utils/fadedText";
 import "./fadedText.css";
 import "./focusReading.css";
@@ -132,7 +133,7 @@ function Inline({ runs, hls, bare, own, cites, index = 0 }: { runs: Run[]; hls: 
       const first = !drawn.has(mine.id);
       drawn.add(mine.id);
       return (
-        <mark key={k} {...ownMarkProps(mine, first, own?.active === mine.id)} tabIndex={first ? 0 : undefined}>
+        <mark key={k} {...ownMarkProps(mine, first, own?.active === mine.id, p.own)} tabIndex={first ? 0 : undefined}>
           {node(0)}
         </mark>
       );
@@ -945,13 +946,15 @@ export function hasFullText(paper: PaperNode | null | undefined, stored: boolean
  * paper is read from its PDF in Zotero when it is there, else from the stored Markdown text; either
  * way the owner can highlight and comment on it, and the marks are kept under the paper. With `at`
  * (&at=<offset>, a Desk card's passage) the stored text is shown, scrolled to that offset: the offset
- * counts characters of the stored text, which the PDF's pages do not share.
+ * counts characters of the stored text, which the PDF's pages do not share. With `mark` (&mark=<id>, from
+ * the Highlights in a note) it opens at that highlight of the owner's, in whichever text is shown.
  */
-export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | null; at?: number | null; backLabel: string; onBack: () => void }> = ({ paperId, paper, at, backLabel, onBack }) => {
+export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | null; at?: number | null; mark?: string | null; backLabel: string; onBack: () => void }> = ({ paperId, paper, at, mark, backLabel, onBack }) => {
   const shell = useRef<HTMLDivElement>(null);
   useEffect(() => {
     shell.current?.scrollTo?.(0, 0);
   }, [paperId]);
+  useEffect(() => (mark ? revealMark(mark) : undefined), [paperId, mark]);
   return (
     <div className="pp-shell fr-page-shell" ref={shell}>
       <header className="pp-head fr-page-head">

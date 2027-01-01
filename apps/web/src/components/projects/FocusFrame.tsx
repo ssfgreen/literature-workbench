@@ -7,6 +7,8 @@ import { useFocusIndex } from "../../utils/focusReadingStore";
 import { VenueTierBadge } from "../VenueTier";
 import type { PaperNode } from "../../types";
 import type { RichNotesHandle } from "./RichNotes";
+import type { NotedHighlight } from "../../utils/highlightNotes";
+import { drawnMark, revealMark } from "../../utils/revealMark";
 import { SpeedReader } from "./SpeedReader";
 import { WorkBadges } from "../WorkBadges";
 import { ReadingGuide } from "../ReadingGuide";
@@ -115,6 +117,10 @@ export interface FocusNotesSlot {
   onEscape: () => void;
   /** Ctrl or Cmd with Enter: the caller marks the work done, then calls this. */
   next: () => void;
+  /** Shows the passage of a highlight listed in the notes, in the abstract or the full text beside them. */
+  openMark: (h: NotedHighlight) => void;
+  /** On a phone the notes have a few lines at the foot of the screen. */
+  phone: boolean;
 }
 
 interface Props {
@@ -183,6 +189,14 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const [speedFor, setSpeedFor] = useState<string | null>(null);
   const speed = canSpeed && speedFor === id;
   const setSpeed = useCallback((on: boolean) => setSpeedFor(on ? (id ?? null) : null), [id]);
+  const openMark = useCallback(
+    (h: NotedHighlight) => {
+      if (h.source === "abstract") setSpeed(false);
+      if (!drawnMark(h.id).length) showView(h.source);
+      revealMark(h.id);
+    },
+    [setSpeed, showView]
+  );
   // Coming back from speed reading, the keyboard focus goes back to the Speed read button.
   const speedBtn = useRef<HTMLButtonElement>(null);
   const wasSpeed = useRef(false);
@@ -395,7 +409,9 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
         </article>
         <div
           className="proj-focus-notes"
-          onFocus={() => {
+          onFocus={(ev) => {
+            // The highlights under the notes are to read and follow: no keyboard comes up for them.
+            if ((ev.target as HTMLElement).closest(".hn")) return;
             window.clearTimeout(blurTimer.current);
             setWriting(true);
           }}
@@ -411,6 +427,8 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
             // Leave the focus on the page itself, so the highlight keys (1 to 8, Esc) work on a selection.
             onEscape: () => editor.current?.blur(),
             next: () => go(nextId, true),
+            openMark,
+            phone,
           })}
         </div>
       </div>

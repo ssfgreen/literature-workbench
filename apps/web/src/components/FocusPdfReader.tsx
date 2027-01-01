@@ -6,13 +6,14 @@
 //
 // Agent passages are read only here: they go to PdfPane as highlights, never into paper_marks,
 // abstract_highlights or Zotero. Without a readable PDF the Markdown reader (`fallback`) is shown.
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { FOCUS_COLOURS, type FocusColour } from "@lit-workbench/core/focusReading";
 import PaperReader, { type ReaderPaper } from "./learn/PaperReader";
 import { HighlightHead } from "./HighlightableAbstract";
 import { FOCUS_LABELS, FourDots, isTyping } from "./FocusReading";
 import { paletteOf } from "../utils/abstractHighlights";
 import { placePassages, seqOfAgentId } from "../utils/agentPassages";
+import { onReveal, revealState } from "../utils/revealMark";
 import type { PdfTextItem } from "../utils/learnAnchors";
 import { loadFocusPrefs, saveFocusPrefs, useFocusPaper, type FocusPrefs } from "../utils/focusReadingStore";
 import "./focusReading.css";
@@ -111,7 +112,13 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, 
 
   // Only the passages: while they are still being placed, and then only when some are placed and shown.
   const canCondense = shown.length > 0 || (has && !pages.done);
-  const condense = !prefs.whole && canCondense;
+  // A passage looked for from a note that is not among those: the whole text, until the reader turns it off.
+  const sought = useSyncExternalStore(onReveal, revealState)?.state === "looking";
+  const [widened, setWidened] = useState(false);
+  useEffect(() => {
+    if (sought && !keysPaused) setWidened(true);
+  }, [sought, keysPaused]);
+  const condense = !prefs.whole && !widened && canCondense;
 
   // A PDF without a text layer (a scan) has nothing to read here.
   const noText = pages.done && pages.list.length > 0 && pages.list.every((p) => !p || p.every((it) => !it.str.trim()));
@@ -161,7 +168,11 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, 
             className="fr-switch"
             aria-pressed={!condense}
             aria-disabled={!canCondense}
-            onClick={() => canCondense && setPrefs((p) => ({ ...p, whole: !p.whole }))}
+            onClick={() => {
+              if (!canCondense) return;
+              setWidened(false);
+              setPrefs((p) => ({ ...p, whole: condense }));
+            }}
             title={
               !canCondense
                 ? "No passages are placed or shown, so the whole text is shown"

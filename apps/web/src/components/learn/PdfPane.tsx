@@ -34,6 +34,7 @@ import {
   splitByCitations,
 } from "../../utils/citations";
 import {
+  findQuote,
   markRanges,
   splitByMarks,
   type PaperMarks,
@@ -1403,6 +1404,18 @@ const TextView: React.FC<TextViewProps> = ({
     },
   });
 
+  // A mark made on the stored text may have another page number than the PDF gives its words: one that is
+  // not on its page is drawn in the first block anywhere that holds it, as the stored text's reader does.
+  const ownMarks = marks?.marks;
+  const placedMarks = useMemo(() => {
+    if (!ownMarks?.length) return [];
+    const text = full.filter((b) => b.kind !== "figure").map((b) => ({ page: b.page, text: textOf(b) }));
+    return ownMarks.map((m) => {
+      if (text.some((b) => b.page === m.page && findQuote(b.text, m.quote))) return m;
+      const at = text.find((b) => findQuote(b.text, m.quote));
+      return at ? { ...m, page: at.page } : m;
+    });
+  }, [full, ownMarks]);
   // Each block's text cut at the reader's own marks; a mark belongs to the first block that holds it.
   const claimed = new Set<string>();
   // Marks already drawn: the chip goes on the first piece of each.
@@ -1414,7 +1427,7 @@ const TextView: React.FC<TextViewProps> = ({
           markRanges(
             b.segments.map((s) => s.text).join(""),
             b.page,
-            marks.marks,
+            placedMarks,
             claimed,
           ),
         )
@@ -1694,7 +1707,7 @@ const TextView: React.FC<TextViewProps> = ({
               if (mine) drawn.add(mine.id);
               const words = mine ? (
                 <mark
-                  {...ownMarkProps(mine, first, own.active === mine.id)}
+                  {...ownMarkProps(mine, first, own.active === mine.id, s.own)}
                   tabIndex={first ? 0 : undefined}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter" && e.key !== " ") return;

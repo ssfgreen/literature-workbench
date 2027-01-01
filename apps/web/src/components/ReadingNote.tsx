@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { ReadingList } from "../utils/readingListStore";
+import type { NotedHighlight } from "../utils/highlightNotes";
+import { HighlightNotes } from "./HighlightNotes";
 import { RichNotes } from "./projects/RichNotes";
 import { MAX_LIST_NOTE } from "./ReadingListFocus";
 import "./projects/projects.css";
@@ -35,13 +37,15 @@ interface Props {
   /** The paper's Zotero item, if any: the note is copied there as a child note on the next Zotero sync. */
   zoteroItemKey?: string | null;
   compact?: boolean;
+  /** Shows the passage of one of the owner's commented highlights, which are listed at the end of the note. */
+  onOpenMark: (h: NotedHighlight) => void;
 }
 
 /**
  * The owner's note on a paper in the Reading list (the one written in focus mode), shown and editable
  * on the paper's page and in the graph's side panel. Nothing is shown for a paper not on the list.
  */
-export const ReadingNote: React.FC<Props> = ({ list, paperId, title, zoteroItemKey, compact }) => {
+export const ReadingNote: React.FC<Props> = ({ list, paperId, title, zoteroItemKey, compact, onOpenMark }) => {
   const row = list.byId.get(paperId);
   // What is being typed: kept here while the list's own copy catches up.
   const [draft, setDraft] = useState<{ id: string; text: string } | null>(null);
@@ -136,6 +140,7 @@ export const ReadingNote: React.FC<Props> = ({ list, paperId, title, zoteroItemK
         onBlur={flush}
         onEscape={() => (document.activeElement as HTMLElement | null)?.blur()}
         onFinish={flush}
+        after={<HighlightNotes work={paperId} paperId={paperId} onOpen={onOpenMark} />}
       />
       <p className="reading-note-where">
         {list.mode === "browser"

@@ -31,6 +31,9 @@ import { classifyGet, describeFailure } from "../utils/storeStatus";
 import { timeoutSignal } from "../utils/timeoutSignal";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 import { hasFullText } from "./FocusReading";
+import { HighlightNotes } from "./HighlightNotes";
+import type { NotedHighlight } from "../utils/highlightNotes";
+import { revealMark } from "../utils/revealMark";
 import { ReadingNote } from "./ReadingNote";
 import { useFocusIndex } from "../utils/focusReadingStore";
 import { WorkBadges } from "./WorkBadges";
@@ -46,6 +49,10 @@ interface Props {
   onOpenPaper: (id: string) => void;
   /** Opens focus reading (the paper's full text); shown only when the paper has reader text. */
   onOpenReader?: () => void;
+  /** Opens the full text at one of the owner's highlights. */
+  onOpenMark: (markId: string) => void;
+  /** Arrive at this highlight on the abstract (&mark=). */
+  mark?: string | null;
   onOpenHighlights: () => void;
   onOpenInGraph: () => void;
   /** Present for a candidate: records a screening decision (the Screening tab's write path). */
@@ -467,6 +474,8 @@ export const PaperPage: React.FC<Props> = ({
   backLabel,
   onOpenPaper,
   onOpenReader,
+  onOpenMark,
+  mark,
   onOpenHighlights,
   onOpenInGraph,
   onDecide,
@@ -491,6 +500,8 @@ export const PaperPage: React.FC<Props> = ({
     setReveal(false);
     shellRef.current?.scrollTo?.(0, 0);
   }, [id]);
+  useEffect(() => (mark ? revealMark(mark) : undefined), [id, mark]);
+  const openNoted = (h: NotedHighlight) => (h.source === "abstract" ? void revealMark(h.id) : onOpenMark(h.id));
 
   useEffect(() => {
     let live = true;
@@ -692,10 +703,15 @@ export const PaperPage: React.FC<Props> = ({
             </Section>
           )}
 
-          {readingList?.byId.has(paper.id) && (
+          {readingList?.byId.has(paper.id) ? (
             <Section id="reading-note" title="Reading note">
-              <ReadingNote list={readingList} paperId={paper.id} title={paper.title} zoteroItemKey={paper.zotero_item_key} />
+              <ReadingNote list={readingList} paperId={paper.id} title={paper.title} zoteroItemKey={paper.zotero_item_key} onOpenMark={openNoted} />
             </Section>
+          ) : (
+            // No note to put them in: the commented highlights on their own.
+            <div className="hn-alone">
+              <HighlightNotes work={paper.id} paperId={paper.id} onOpen={openNoted} />
+            </div>
           )}
 
           {art.state === "loading" && <div className="pp-bar">Loading the extraction…</div>}

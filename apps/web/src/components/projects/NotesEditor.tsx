@@ -3,6 +3,8 @@ import { MAX_NOTES } from "../../utils/projectStore";
 import { PRIORITY_LABELS, STATUSES, STATUS_LABELS, type QueueItem } from "../../utils/projectModel";
 import type { ProjectCtx } from "./ctx";
 import { PopMenu } from "./ProjectHeader";
+import type { NotedHighlight } from "../../utils/highlightNotes";
+import { HighlightNotes } from "../HighlightNotes";
 import { shortLabel } from "./parts";
 import { RichNotes, type RichNotesHandle } from "./RichNotes";
 
@@ -24,13 +26,17 @@ interface Props {
   /** The Read view's footer row: what goes before the save line and status (Prev), and after them (Next). */
   footStart?: React.ReactNode;
   footEnd?: React.ReactNode;
+  /** Shows the passage of one of the owner's commented highlights, which are listed at the end of the notes. */
+  onOpenMark: (h: NotedHighlight) => void;
+  /** List them as one line to open (focus mode on a phone). */
+  foldMarks?: boolean;
 }
 
 /**
  * the owner's free text notes for one work: the editor, the conflict bar, and a footer row with the save
  * line and the status (with the caller's Prev and Next either side). Bare (focus mode): the save line above.
  */
-export const NotesEditor = forwardRef<RichNotesHandle, Props>(({ ctx, item, onFinish, onEscape, onFocusChange, bare, placeholder, footStart, footEnd }, ref) => {
+export const NotesEditor = forwardRef<RichNotesHandle, Props>(({ ctx, item, onFinish, onEscape, onFocusChange, bare, placeholder, footStart, footEnd, onOpenMark, foldMarks }, ref) => {
   const { store } = ctx;
   const id = item.entry.id;
   const text = store.notesFor(id);
@@ -129,6 +135,7 @@ export const NotesEditor = forwardRef<RichNotesHandle, Props>(({ ctx, item, onFi
         }}
         onEscape={onEscape}
         onFinish={onFinish}
+        after={<HighlightNotes work={id} paperId={item.link?.node.id} onOpen={onOpenMark} folded={foldMarks} />}
       />
       {text.length >= 18000 && (
         <p className="proj-faint" aria-live="polite">
