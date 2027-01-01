@@ -28,7 +28,9 @@ interface Props {
   frame?: (note: React.ReactNode) => React.ReactNode;
 }
 
-const PaperNote: React.FC<Props> = ({ title, printed, onlyWritten, frame = (note) => note, ...given }) => {
+const PaperNote: React.FC<Props> = ({ title: name, printed, onlyWritten, frame = (note) => note, ...given }) => {
+  // A reference no record was found for has no title: one that the note has already is kept.
+  const title = printed?.startsWith(name) ? "" : name;
   const [id] = useState(given.id);
   const [was] = useState(() => [...new Set(given.was)].filter((x) => x !== given.id && isCitedWorkId(x)));
   const ids = [id, ...was];
@@ -164,7 +166,7 @@ const PaperNote: React.FC<Props> = ({ title, printed, onlyWritten, frame = (note
     <div className="paper-note">
       <RichNotes
         value={value}
-        ariaLabel={`Your note on ${title}`}
+        ariaLabel={`Your note on ${name}`}
         placeholder="Add a note"
         maxLength={MAX_PAPER_NOTE}
         disabled={status === "loading" || status === "unread"}
@@ -242,11 +244,11 @@ export const CitedNote: React.FC<{ paper: Work & { id: string }; frame: (note: R
 
 /** On a cited paper's card, and where it is opened: the one note of the work, to read and write. `printed` is the
  * reference as the paper prints it, which is all there is to go by when no record was found. */
-export const CardNote: React.FC<{ printed: string; paper: (Work & { library_id: string | null; highlight_id: string | null; was_id?: string }) | null }> = ({ printed, paper }) => {
+export const CardNote: React.FC<{ printed: string; noteId?: string; paper: (Work & { library_id: string | null; highlight_id: string | null; was_id?: string }) | null }> = ({ printed, noteId, paper }) => {
   const list = useContext(ReadingListContext);
   const printedId = citedWorkId({ title: printed });
   const id = paper?.highlight_id ?? paper?.library_id ?? (paper ? citedWorkId(paper) : printedId);
-  const was = [printedId, ...(paper ? [citedWorkId(paper)] : []), ...(paper?.was_id ? [paper.was_id] : [])];
+  const was = [printedId, ...(paper ? [citedWorkId(paper)] : []), ...(paper?.was_id ? [paper.was_id] : []), ...(noteId ? [noteId] : [])];
   const title = (paper?.title ?? printed).slice(0, 500);
   // What it showed first stays: a list that loads late, or an addition, does not take the editor away.
   const listed = paper && list ? [paper.library_id, paper.highlight_id].find((x) => x && list.byId.has(x)) : undefined;

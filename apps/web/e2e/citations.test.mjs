@@ -889,3 +889,19 @@ for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
     assert.deepEqual(errors, []);
     await page.close();
   });
+
+test("a listed note whose work is not found opens with the note, and stays one", async () => {
+  const { page, db, errors, sheet } = await openReader(DESK, "markdown");
+  const id = "scr-cited:readers-and-their-notes-2019-abc";
+  db.notes = { [id]: NOTE };
+  await page.route("**/api/cited-paper?**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, found: false }) }));
+  await page.goto(`${BASE}/?tab=highlights`);
+  await page.getByRole("button", { name: "Readers and their notes" }).click();
+  await sheet.getByText(NOTE).waitFor();
+  await sheet.getByRole("textbox", { name: /^Your note on/ }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await until(() => Object.values(db.notes).join() === `${NOTE}!`, "one note, changed");
+  assert.deepEqual(errors, []);
+  await page.close();
+});

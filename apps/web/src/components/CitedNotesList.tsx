@@ -9,15 +9,17 @@ import { useCitedPaper } from "./CitedPaper";
 const NO_CITATIONS: never[] = [];
 
 /** The entry a card is looked up by: as it was printed, or else what the note's row says of the work. */
-const referenceOf = (n: ListedNote): Reference => ({ text: n.printed ?? [n.title, n.doi && `doi:${n.doi}`].filter(Boolean).join(". ") });
+const referenceOf = (n: ListedNote): Reference => ({ noteId: n.id, text: n.printed ?? [n.title, n.doi && `doi:${n.doi}`].filter(Boolean).join(". ") });
 
 export const CitedNotesList: React.FC<{ inLibrary: (id: string) => string | undefined; onOpenPaper: (id: string) => void }> = ({ inLibrary, onOpenPaper }) => {
   const [rows, setRows] = useState<ListedNote[]>([]);
   const [failed, setFailed] = useState(false);
   const live = useRef(true);
+  const asked = useRef(0);
   const load = useCallback(async () => {
+    const me = ++asked.current;
     const r = await listNotes();
-    if (!live.current) return;
+    if (!live.current || me !== asked.current) return;
     setFailed(r === null);
     if (r) setRows(r);
   }, []);
@@ -67,9 +69,7 @@ export const CitedNotesList: React.FC<{ inLibrary: (id: string) => string | unde
                   {title ?? n.title ?? n.printed ?? n.id}
                 </button>
               </div>
-              <div className="hl-comment" style={{ whiteSpace: "pre-line" }}>
-                {notesPlain(n.note)}
-              </div>
+              <div className="hl-comment">{notesPlain(n.note)}</div>
             </div>
             <div className={`hl-status hl-status-${title !== undefined ? "in_library" : "missing"}`}>{title !== undefined ? "In library" : "Not in library"}</div>
           </div>

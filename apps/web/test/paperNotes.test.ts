@@ -113,3 +113,12 @@ test("all notes are listed, the last changed first, with the reference they were
   );
   lib.client.close();
 });
+
+test("a library paper's note stays with it when its card is opened while the paper cannot be found", async () => {
+  const lib = await library();
+  const printed = citedWorkId({ title: "Sample, B. 2001. Knowing what readers know." });
+  await lib.save({ id: "sample2001knowing", was: [printed], note: "One", base: "", paper_title: work.title });
+  await lib.save({ id: printed, note: "Two", base: "One", paper_title: "" });
+  assert.deepEqual((await lib.query("SELECT paper_id, note, paper_title FROM paper_notes")).map((r) => ({ ...r })), [{ paper_id: "sample2001knowing", note: "Two", paper_title: work.title }]);
+  lib.client.close();
+});

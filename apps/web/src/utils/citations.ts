@@ -17,6 +17,8 @@ export interface Reference {
   n?: number;
   /** The entry as the paper prints it, without its number. */
   text: string;
+  /** What a note on the work is known to be under, when it is opened from that note. */
+  noteId?: string;
 }
 
 export interface ReferenceList {

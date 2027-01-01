@@ -267,7 +267,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
               )}
               {where && <p className="cite-where">{where}</p>}
               <PaperPlaces key={`places:${ref.text}`} text={ref.text} paper={p} onChange={(paper) => setGot({ text: ref.text, look: { state: "found", paper } })} onRead={() => onRead(p, ref.text)} />
-              <CardNote key={`note:${ref.text}`} printed={ref.text} paper={p} />
+              <CardNote key={`note:${ref.text}`} printed={ref.text} noteId={ref.noteId} paper={p} />
               {p.abstract ? (
                 <section aria-label="Abstract">
                   <h3>Abstract</h3>
@@ -298,7 +298,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
                   </button>
                 )}
               </p>
-              {look.state !== "loading" && <CardNote key={`printed:${ref.text}`} printed={ref.text} paper={null} />}
+              {look.state !== "loading" && <CardNote key={`printed:${ref.text}`} printed={ref.text} noteId={ref.noteId} paper={null} />}
             </>
           )}
           {look.state !== "loading" && (

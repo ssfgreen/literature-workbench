@@ -62,8 +62,8 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
   /** The note on one work, whichever of its ids it is under. Two that were written apart are read as one. */
   async function noteOf(id, was) {
     await settleTable(deps, "paper_notes", { keepBoth: true });
-    const at = await currentId(deps, id);
-    const ids = [...new Set([at, id, ...was])];
+    const now = await currentId(deps, id);
+    const ids = [...new Set([now, id, ...was])];
     const match = {
       sql: `(paper_id IN (${ids.map(() => "?").join(", ")})${ids.map(() => " OR instr(also_ids, ?) > 0").join("")})`,
       args: [...ids, ...ids.map((x) => `|${x}|`)],
@@ -73,6 +73,8 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
         WHERE ${match.sql} ORDER BY created_at, paper_id`,
       match.args,
     );
+    // A work that was not found this time, and has its note under a record's own id, keeps it there.
+    const at = isCitedWorkId(now) ? (rows.map((r) => String(r.paper_id)).find((x) => !isCitedWorkId(x)) ?? now) : now;
     return {
       at,
       match,
