@@ -11,7 +11,7 @@ import { test, before, after } from "node:test";
 import { chromium } from "playwright";
 import { CANDIDATE_PAYLOAD, CORE_PAYLOAD, VIEWER_CONFIG } from "./fixtures.mjs";
 
-const PORT = Number(process.env.HIGHLIGHT_NOTES_PORT || 4347);
+const PORT = Number(process.env.HIGHLIGHT_NOTES_PORT || 4367);
 const BASE = `http://localhost:${PORT}`;
 const PHONE = { viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true };
 const DESK = { viewport: { width: 1280, height: 900 } };
