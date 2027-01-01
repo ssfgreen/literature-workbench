@@ -353,6 +353,8 @@ interface ReaderProps {
   keysPaused?: boolean;
   /** The owner's highlighted abstract, shown before the text as its opening. */
   abstract?: React.ReactNode;
+  /** Ways to the work's other views, for the toolbar, which stays at the top while reading. */
+  hops?: React.ReactNode;
   /** The owner's own highlights and comments on the text; none, and the text cannot be marked. */
   marks?: PaperMarks;
   /** Open scrolled to the block that holds this character offset of the reader text (a Desk card's passage). */
@@ -403,7 +405,7 @@ export function withoutAbstract(blocks: Block[], body: string): Block[] {
   return [...blocks.slice(0, from), ...blocks.slice(from + 1, to).filter((b) => b.kind === "page"), ...blocks.slice(to)];
 }
 
-function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: ReaderProps) {
+function Reader({ paperId, text, set, keysPaused, abstract, hops, marks, scrollTo }: ReaderProps) {
   const [prefs, setPrefsState] = useState<FocusPrefs>(loadFocusPrefs);
   const setPrefs = useCallback((f: (p: FocusPrefs) => FocusPrefs) => {
     setPrefsState((p) => {
@@ -730,6 +732,7 @@ function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: R
   return (
     <div className={`fr-reader ${dimmed ? "fr-dimmed" : ""}`} {...handlers}>
       <div className="fr-toolbar" role="toolbar" aria-label="Focus reading">
+        {hops}
         {lastPage > 0 && page !== null && (
           <span className="fr-pageno" aria-live="off" title="The page you are reading">
             p. {page} of {lastPage}
@@ -875,11 +878,13 @@ export const FocusReadingText: React.FC<{
   paperId: string;
   keysPaused?: boolean;
   abstract?: React.ReactNode;
+  /** Ways to the work's other views, for the toolbar, which stays at the top while reading. */
+  hops?: React.ReactNode;
   /** The work the owner's own highlights on the text are kept under (as in the PDF reader); none, and the text cannot be marked. */
   workId?: string;
   /** A character offset of the reader text to open at. */
   scrollTo?: number | null;
-}> = ({ paperId, keysPaused, abstract, workId, scrollTo }) => {
+}> = ({ paperId, keysPaused, abstract, hops, workId, scrollTo }) => {
   const data = useFocusPaper(paperId);
   const marks = usePaperMarks(workId ?? null);
   if (data.state === "error")
@@ -898,7 +903,7 @@ export const FocusReadingText: React.FC<{
         <p className="fr-status">{data.state === "loading" ? "Loading the full text…" : "No full text loaded for this work."}</p>
       </>
     );
-  return <Reader key={paperId} paperId={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} abstract={abstract} marks={workId ? marks : undefined} scrollTo={scrollTo} />;
+  return <Reader key={paperId} paperId={paperId} text={data.text} set={data.highlights} keysPaused={keysPaused} abstract={abstract} hops={hops} marks={workId ? marks : undefined} scrollTo={scrollTo} />;
 };
 
 /** The four-dot glyph that marks agent highlights. */

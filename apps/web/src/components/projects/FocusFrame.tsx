@@ -85,6 +85,7 @@ export function leaveFullScreen(): void {
   if (typeof document !== "undefined" && document.fullscreenElement) void document.exitFullscreen?.().catch(() => {});
 }
 
+import { TextHops, TextTabs, useTextViews, type TextView } from "./TextViews";
 export { canReadPdf, type PdfSource } from "../../utils/pdfSource";
 import { canReadPdf, type PdfSource } from "../../utils/pdfSource";
 
@@ -167,6 +168,15 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const canRead = canReadPdf(source);
   const canFull = canRead || hasText || full;
   const showFull = full && (canRead || hasText);
+  const view: TextView = !showFull ? "abstract" : figures && canRead ? "figures" : "text";
+  const setView = useCallback((v: TextView) => {
+    setFull(v !== "abstract");
+    if (v !== "abstract") setFigures(v === "figures");
+  }, []);
+  const views = useTextViews(id, view, setView);
+  const showView = views.show;
+  /** To the abstract, or back to the text or the figures, whichever was open. */
+  const toggleFull = useCallback(() => (showFull ? showView("abstract") : setFull((f) => !f)), [showFull, showView]);
   const canSpeed = !!work?.abstract?.trim();
   // Speed reading: the abstract one word at a time, in place of the abstract. Kept per work, so moving
   // to another work leaves it at once.
@@ -285,12 +295,12 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
       } else if (k === "o") zotero.current?.click();
       else if (k === "f" && canFull) {
         e.preventDefault();
-        setFull((f) => !f);
+        toggleFull();
       } else if (k === "s" && canSpeed && !showFull) setSpeed(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, nextId, prevId, keysPaused, canFull, showFull, canSpeed, setSpeed]);
+  }, [go, nextId, prevId, keysPaused, canFull, showFull, canSpeed, setSpeed, toggleFull]);
 
   if (!work)
     return createPortal(
@@ -307,18 +317,12 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
 
   const z = work.work;
   const abstract = work.abstract && work.paperId ? <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" /> : undefined;
-  const markdown = hasText && work.paperId ? <FocusReadingText paperId={work.paperId} workId={work.id} keysPaused={keysPaused} abstract={abstract} /> : undefined;
+  const hops = <TextHops shown={view} onShow={views.show} withFigures={canRead} off={!views.headGone} />;
+  const markdown = hasText && work.paperId ? <FocusReadingText paperId={work.paperId} workId={work.id} keysPaused={keysPaused || !showFull} abstract={abstract} hops={hops} /> : undefined;
 
   // On a phone this is in the row of the ✕, which is otherwise empty: the screen is for the paper.
-  const texts = showFull && canRead && (
-    <div className={`proj-texthead ${phone ? "proj-focus-texts" : ""}`} role="group" aria-label="Show the full text or the figures">
-      <button type="button" className="proj-texttab" aria-pressed={!figures} onClick={() => setFigures(false)}>
-        Full text
-      </button>
-      <button type="button" className="proj-texttab" aria-pressed={figures} onClick={() => setFigures(true)} title="Every figure and table in the paper. Tap one to zoom in">
-        Figures and tables
-      </button>
-    </div>
+  const texts = canFull && views.open && (
+    <TextTabs shown={view} onShow={views.show} withFigures={canRead} headRef={views.headRef} className={phone ? "proj-focus-texts" : ""} />
   );
 
   return createPortal(
@@ -355,24 +359,30 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
             </button>
           )}
           {!phone && texts}
-          {showFull && canRead ? (
-            <Suspense fallback={<p className="proj-focus-none">Loading the paper...</p>}>
-              <FocusPdfReader
-                key={work.id}
-                workId={work.id}
-                paper={{ title: work.title, doi: source?.doi, zoteroPdfKey: source?.zotero_pdf_key, zoteroPdfSynced: source?.zotero_pdf_synced }}
-                paperId={hasText ? work.paperId : null}
-                promptPaper={work.paperId}
-                abstract={abstract}
-                abstractText={work.abstract}
-                keysPaused={keysPaused}
-                figures={figures}
-                fallback={markdown}
-              />
-            </Suspense>
-          ) : showFull && markdown ? (
-            markdown
-          ) : speed && work.abstract ? (
+          {(canRead || hasText) && views.open && (
+            <div ref={views.keptRef} className="proj-textkept" hidden={!showFull}>
+              {canRead ? (
+                <Suspense fallback={<p className="proj-focus-none">Loading the paper...</p>}>
+                  <FocusPdfReader
+                    key={work.id}
+                    workId={work.id}
+                    paper={{ title: work.title, doi: source?.doi, zoteroPdfKey: source?.zotero_pdf_key, zoteroPdfSynced: source?.zotero_pdf_synced }}
+                    paperId={hasText ? work.paperId : null}
+                    promptPaper={work.paperId}
+                    abstract={abstract}
+                    abstractText={work.abstract}
+                    keysPaused={keysPaused || !showFull}
+                    figures={figures}
+                    hops={hops}
+                    fallback={markdown}
+                  />
+                </Suspense>
+              ) : (
+                markdown
+              )}
+            </div>
+          )}
+          {showFull ? null : speed && work.abstract ? (
             <SpeedReader key={work.id} text={work.abstract} onExit={() => setSpeed(false)} keysPaused={keysPaused} />
           ) : (
             <>
@@ -445,7 +455,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
             type="button"
             className="proj-focus-quiet proj-focus-full"
             aria-pressed={full}
-            onClick={() => setFull((f) => !f)}
+            onClick={toggleFull}
             title={
               full
                 ? "Back to the abstract (f)"

@@ -77,5 +77,5 @@
 /* On a phone the page number's strip (projects.css) is stuck where the rows are: the number stays, at
    the right of the first row, and the strip's own background goes. */
 @media (max-width: 1000px) {
-  .proj-focus-fulltext .learn-pdf.is-embedded:has(.st-bar) .learn-pdf-page { background: none; }
+  .proj-focus-fulltext .learn-pdf.is-embedded:has(.st-bar) .learn-pdf-page { background: none; transform: translateY(5px); }
 }
