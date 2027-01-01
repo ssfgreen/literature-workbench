@@ -817,8 +817,13 @@ test("on an iPad, focus mode keeps the notes beside or under the paper, with fin
         { timeout: 5000 }
       )
       .catch(() => {});
-    const paper = await page.locator(".proj-focus-paper").boundingBox();
-    const notes = await page.locator(".proj-focus-notes").boundingBox();
+    // Both at once: measured one after the other, the layout could change in between.
+    const [paper, notes] = await page.evaluate(() =>
+      [".proj-focus-paper", ".proj-focus-notes"].map((s) => {
+        const { x, y, width, height } = document.querySelector(s).getBoundingClientRect();
+        return { x, y, width, height };
+      })
+    );
     if (size.layout === "side by side") {
       assert.ok(notes.x >= paper.x + paper.width, `${size.name}: notes beside the paper`);
     } else {
@@ -832,6 +837,30 @@ test("on an iPad, focus mode keeps the notes beside or under the paper, with fin
     assert.ok(exit.height >= 40 && exit.width >= 40, `${size.name}: exit button ${exit.width}x${exit.height}`);
     if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/focus-${size.name.replace(" ", "-")}.png` });
     assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test("on an iPad held upright no page is wider than the screen", async () => {
+  const items = [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }];
+  const width = 820;
+  for (const [tab, ready] of [
+    ["reading", '[data-reading-row="smoke-paper-one"]'],
+    ["library", "text=Smoke Test Paper One"],
+    ["screen", "text=Smoke Candidate One"],
+    ["prisma", ".discover-table-wrap, h2, h3"],
+    ["evidence", "text=Smoke Test Paper One"],
+    ["paper&paper=smoke-paper-one", "text=Smoke Test Paper One"],
+  ]) {
+    const { page } = await openPage({ viewport: { width, height: 1180 }, hasTouch: true, isMobile: true });
+    page.setDefaultTimeout(8000);
+    await page.route("**/api/reading-list", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, items }) })
+    );
+    await page.goto(`${BASE}/?tab=${tab}`);
+    await page.locator(ready).first().waitFor();
+    // Safari makes the page as wide as what sticks out of it, and shrinks or shifts everything to fit.
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, tab);
     await page.close();
   }
 });
