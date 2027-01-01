@@ -84,8 +84,8 @@ function paperPdf(lines) {
   return `${out}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 }
 
-/** The reader open on the made-up paper: from its PDF in focus mode ("pdf") or in a project's Read view ("read"), or its stored Markdown on its own page. */
-async function openReader(options, kind) {
+/** The reader open on the made-up paper: from its PDF in focus mode ("pdf") or in a project's Read view ("read"), or its stored Markdown on its own page, or in the Read view ("read-stored"). `abstract`: one of its own. */
+async function openReader(options, kind, abstract) {
   const page = await browser.newPage(options);
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -95,8 +95,9 @@ async function openReader(options, kind) {
   });
   const body = (word) => Array.from({ length: LINES_EACH }, (_, i) => line(word, i));
   const markdown = `# ${TITLE}\n\n${PARTS.map(([head, word]) => `## ${head}\n\n${body(word).join(" ")}\n`).join("\n")}`;
-  const pdf = kind !== "markdown";
-  const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" && pdf ? { ...n, doi: "10.5555/smoke.one", zotero_pdf_key: "SMOKEPDF" } : n)) };
+  const pdf = kind === "pdf" || kind === "read";
+  const inRead = kind.startsWith("read");
+  const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" ? { ...n, ...(abstract ? { abstract } : {}), ...(pdf || inRead ? { doi: "10.5555/smoke.one" } : {}), ...(pdf ? { zotero_pdf_key: "SMOKEPDF" } : {}) } : n)) };
   // A project of one work, for the Read view.
   const project = { id: "smoke-project", title: "Smoke project", file: "smoke-project.json", reading_list_tag: "smoke", works: 1 };
   const seed = {
@@ -105,7 +106,7 @@ async function openReader(options, kind) {
     themes: [{ id: "t1", code: "T1", title: "A theme", summary: "", priority_notes: {} }],
     entries: [{ id: "smoke-entry", theme: "t1", priority: "full", order: 1, source_tag: "in_library", citation: "Example 2021", authors: "Ada Example", year: 2021, title: "Smoke Test Paper One", doi: "10.5555/smoke.one", notes: [] }],
   };
-  if (kind === "read")
+  if (inRead)
     await page.addInitScript(() => localStorage.setItem("lit_project_nav_v1", JSON.stringify({ project: "smoke-project", view: "read", entry: "smoke-entry", sideClosed: true })));
   // A passage in each part, and a second in "2.2": the outline counts them.
   const items = [...PARTS.map(([, word]) => QUOTE(word)), "Sentence 9 of the kitchen part says a little more"].map((quote, seq) => {
@@ -121,7 +122,7 @@ async function openReader(options, kind) {
       case "/api/graph":
         return json(q.get("tier") === "candidates" ? CANDIDATE_PAYLOAD : payload);
       case "/api/projects":
-        if (kind !== "read") break;
+        if (!inRead) break;
         return json(q.has("index") ? { ok: true, configured: true, projects: [project] } : q.has("seed") ? seed : { ok: true, configured: true, rows: [] });
       case "/api/reading-list":
         return json({ ok: true, items: [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }] });
@@ -148,6 +149,10 @@ async function openReader(options, kind) {
     await page.locator(".learn-text .learn-key").first().waitFor();
     if ((await whole.getAttribute("aria-pressed")) !== "true") await whole.click();
     await page.locator(".learn-text-h", { hasText: "References" }).waitFor();
+  } else if (inRead) {
+    await page.goto(`${BASE}/?tab=reading`);
+    await page.locator(".proj-texttab", { hasText: "Full text" }).click();
+    await page.locator(".fr-h", { hasText: "References" }).waitFor();
   } else {
     await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one&reader=1`);
     await page.locator(".fr-h", { hasText: "References" }).waitFor();
@@ -250,6 +255,87 @@ for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
       const text = await page.locator(kind === "markdown" ? ".fr-text" : ".learn-text").boundingBox();
       await (options.hasTouch ? page.touchscreen.tap(text.x + text.width / 2, height - 200) : page.mouse.click(text.x + text.width / 2, height - 200));
       await outline.waitFor({ state: "detached" });
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+  }
+
+// The abstract, the full text and the figures stay a tap away however far the reading has gone, in the row
+// that is pinned already, and the text is where it was left on coming back.
+const TABLET = { viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true };
+const LONG_ABSTRACT = Array.from({ length: 60 }, (_, i) => `Claim ${i} of a long abstract about widgets.`).join(" ");
+for (const [where, options] of [["a phone", PHONE], ["a tablet", TABLET], ["a desktop", DESK]])
+  for (const kind of ["read", "pdf", "read-stored"]) {
+    test(`on ${where}, deep in the ${kind} text the abstract and the figures are in reach, and going back keeps the place`, async () => {
+      const { page, errors, heading, scrollPast, press, bar } = await openReader(options, kind, LONG_ABSTRACT);
+      const shot = (name) => process.env.SMOKE_SHOTS && page.screenshot({ path: `${process.env.SMOKE_SHOTS}/hops-${kind}-${options.viewport.width}-${name}.png` });
+      const { width, height } = options.viewport;
+      /** The one way in view to a view of the work: its tab, or its copy in the pinned row. */
+      const way = async (name) => {
+        const all = page.locator(".proj-texttab, .proj-texthop").and(page.getByRole("button", { name, exact: true }));
+        const seen = [];
+        for (const b of await all.all()) {
+          const box = await b.boundingBox();
+          const top = box && (await b.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+          }));
+          if (top && box.x >= 0 && box.x + box.width <= width) seen.push(b);
+        }
+        assert.equal(seen.length, 1, `${name} is in view once, not ${seen.length} times`);
+        return seen[0];
+      };
+      const settled = () => page.waitForTimeout(150);
+      const topOf = () => heading("3 Method").evaluate((el) => el.getBoundingClientRect().top);
+
+      await scrollPast("3 Method", 60);
+      await bar.waitFor();
+      await settled();
+      await shot("text");
+      const before = await topOf();
+      assert.ok(before < height / 2);
+      // No row of their own: with one section being read, one row is pinned (and a toolbar, where there is one).
+      const rowBox = await bar.boundingBox();
+      assert.ok(rowBox.height <= 34, `${rowBox.height}px`);
+      if (kind === "read" && options.hasTouch) {
+        const hop = await (await way("Abstract")).boundingBox();
+        assert.ok(hop.y >= rowBox.y - 1 && hop.y + hop.height <= rowBox.y + rowBox.height + 1, "in the section's row");
+        const title = await bar.locator(".st-t").first().evaluate((el) => {
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          return Math.min(r.getBoundingClientRect().right, el.getBoundingClientRect().right);
+        });
+        assert.ok(title < hop.x, "and not over its title");
+      }
+
+      await press(await way("Abstract"));
+      const abstract = page.locator(".proj-abstract, .proj-focus-abstract").filter({ visible: true });
+      await abstract.waitFor();
+      await settled();
+      await shot("abstract");
+      const at = await abstract.boundingBox();
+      assert.ok(at.y > 0 && at.y < height / 2, `the abstract is shown from its start: ${at.y}`);
+      // At the end of a long abstract too.
+      await abstract.evaluate((el) => el.scrollIntoView({ block: "end" }));
+      await settled();
+      await shot("abstract-end");
+      await press(await way("Full text"));
+      await heading("3 Method").waitFor();
+      await settled();
+      assert.ok(Math.abs((await topOf()) - before) < 3, `back from the abstract: from ${before} to ${await topOf()}`);
+
+      if (kind !== "read-stored") {
+        await press(await way("Figures and tables"));
+        await page.getByText("No figures or tables were found").waitFor();
+        await settled();
+        await press(await way("Abstract"));
+        await abstract.waitFor();
+        await press(await way("Full text"));
+        await heading("3 Method").waitFor();
+        await settled();
+        assert.ok(Math.abs((await topOf()) - before) < 40, `back from the figures: from ${before} to ${await topOf()}`);
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "nothing slides sideways");
       assert.deepEqual(errors, []);
       await page.close();
     });

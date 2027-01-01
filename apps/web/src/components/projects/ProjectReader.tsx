@@ -16,6 +16,7 @@ import { enterFocusMode } from "./FocusReader";
 import { canReadPdf, type PdfSource } from "./FocusFrame";
 import { FocusReadingText } from "../FocusReading";
 import { useFocusIndex } from "../../utils/focusReadingStore";
+import { TextHops, TextTabs, useTextViews, type TextView } from "./TextViews";
 import { HighlightableAbstract } from "../HighlightableAbstract";
 import { notesPlain } from "../../utils/notesText";
 
@@ -57,7 +58,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const [editing, setEditing] = useState(false);
   const wide = useWide();
   // Full text in place of the abstract, as in focus mode. The choice is kept while moving through the list.
-  const [shown, setShown] = useState<"abstract" | "text" | "figures">("abstract");
+  const [shown, setShown] = useState<TextView>("abstract");
   const [checksOpen, setChecksOpen] = useState(false);
   const focusIndex = useFocusIndex();
 
@@ -137,6 +138,18 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
     return () => window.removeEventListener("keydown", onKey);
   }, [step, current, store, help]);
 
+  const source: PdfSource | undefined = current && (current.link?.node ?? workOf(current.entry));
+  const hasText = !!current?.link && focusIndex.papers.has(current.link.node.id);
+  const canRead = canReadPdf(source);
+  const canFull = canRead || hasText;
+  // The figures and tables are pictures of the PDF's own; without one there is only the text.
+  const view: TextView = !canFull ? "abstract" : shown === "figures" && !canRead ? "text" : shown;
+  const views = useTextViews(id, view, setShown);
+  // Behind the abstract, the reader stays as it was left.
+  const textWas = useRef<TextView>("text");
+  if (view !== "abstract") textWas.current = view;
+  const lastText = textWas.current;
+
   const nodesArr = useMemo(() => [...ctx.nodes.values()], [ctx.nodes]);
 
   if (!current) return <div className="proj-empty">No works in this project.</div>;
@@ -154,16 +167,10 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
     (e.source_tag === "parked" && current.availability !== "library") ||
     (e.source_tag === "not_in_store" && current.availability === "none");
 
-  const source: PdfSource = node ?? workOf(e);
-  const hasText = !!node && focusIndex.papers.has(node.id);
-  const canRead = canReadPdf(source);
-  const canFull = canRead || hasText;
-  const showFull = shown !== "abstract" && canFull;
-  // The figures and tables are pictures of the PDF's own; without one there is only the text.
-  const showFigures = shown === "figures" && canRead;
+  const hops = <TextHops shown={view} onShow={views.show} withFigures={canRead} off={!views.headGone} />;
   const abstract = node?.abstract ? <HighlightableAbstract paperId={node.id} text={node.abstract} className="proj-abstract" /> : undefined;
   // The stored Markdown text has a d key of its own (dimming); here d marks the work done, so its keys are off.
-  const markdown = hasText && node ? <FocusReadingText paperId={node.id} workId={e.id} keysPaused abstract={abstract} /> : undefined;
+  const markdown = hasText && node ? <FocusReadingText paperId={node.id} workId={e.id} keysPaused abstract={abstract} hops={hops} /> : undefined;
 
   const pick = (nextId: string) => {
     setRailOpen(false);
@@ -242,44 +249,38 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
               </p>
             ))}
           {canFull && (
-            <div className="proj-texthead" role="group" aria-label="Show the abstract, the full text or the figures">
-              <button type="button" className="proj-texttab" aria-pressed={!showFull} onClick={() => setShown("abstract")}>
-                Abstract
-              </button>
-              <button
-                type="button"
-                className="proj-texttab"
-                aria-pressed={showFull && !showFigures}
-                onClick={() => setShown("text")}
-                title={canRead ? "Read the paper here as text from its PDF in Zotero, with the AI focus passages where there are some" : "Read the full text, with the AI focus highlights where there are some"}
-              >
-                Full text
-              </button>
-              {canRead && (
-                <button type="button" className="proj-texttab" aria-pressed={showFigures} onClick={() => setShown("figures")} title="Every figure and table in the paper. Tap one to zoom in">
-                  Figures and tables
-                </button>
+            <TextTabs
+              shown={view}
+              onShow={views.show}
+              withFigures={canRead}
+              headRef={views.headRef}
+              textTitle={canRead ? "Read the paper here as text from its PDF in Zotero, with the AI focus passages where there are some" : "Read the full text, with the AI focus highlights where there are some"}
+            />
+          )}
+          {canFull && views.open && (
+            <div ref={views.keptRef} className="proj-textkept" hidden={view === "abstract"}>
+              {canRead ? (
+                <Suspense fallback={<p className="proj-faint">Loading the paper...</p>}>
+                  <FocusPdfReader
+                    key={e.id}
+                    workId={e.id}
+                    paper={{ title: node?.title ?? e.title, doi: source?.doi, zoteroPdfKey: source?.zotero_pdf_key, zoteroPdfSynced: source?.zotero_pdf_synced }}
+                    paperId={hasText ? node?.id : null}
+                    promptPaper={node?.id}
+                    abstract={abstract}
+                    abstractText={node?.abstract}
+                    dimKey={false}
+                    figures={lastText === "figures"}
+                    hops={hops}
+                    fallback={markdown}
+                  />
+                </Suspense>
+              ) : (
+                markdown
               )}
             </div>
           )}
-          {showFull && canRead ? (
-            <Suspense fallback={<p className="proj-faint">Loading the paper...</p>}>
-              <FocusPdfReader
-                key={e.id}
-                workId={e.id}
-                paper={{ title: node?.title ?? e.title, doi: source.doi, zoteroPdfKey: source.zotero_pdf_key, zoteroPdfSynced: source.zotero_pdf_synced }}
-                paperId={hasText ? node?.id : null}
-                promptPaper={node?.id}
-                abstract={abstract}
-                abstractText={node?.abstract}
-                dimKey={false}
-                figures={showFigures}
-                fallback={markdown}
-              />
-            </Suspense>
-          ) : showFull && markdown ? (
-            markdown
-          ) : node?.abstract ? (
+          {view !== "abstract" ? null : node?.abstract ? (
             <HighlightableAbstract paperId={node.id} text={node.abstract} className="proj-abstract" showList />
           ) : node ? (
             <p className="proj-faint">No abstract held for this work.</p>

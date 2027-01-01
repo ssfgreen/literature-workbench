@@ -112,6 +112,8 @@ interface Props {
   fixedView?: "pdf" | "text" | "figures";
   /** Set into another page (focus mode): no bar, and the text sits on that page's own background. */
   embedded?: boolean;
+  /** Set into another page: shown with the page number, which stays at the top while reading. */
+  hops?: React.ReactNode;
   /** Text: leave the text around the passages at full strength. */
   undimmed?: boolean;
   /** The reader's own highlights and comments on the text, when they can be made here. */
@@ -182,6 +184,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       onError,
       plain,
       embedded,
+      hops,
       undimmed,
       marks,
       promptPaper,
@@ -763,13 +766,12 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
           )}
         </div>
         {doc && (
-          <span
-            className="learn-pdf-page"
-            role="status"
-            aria-label={`Page ${current} of ${sizes.length}`}
-          >
-            {current} / {sizes.length}
-          </span>
+          <div className="learn-pdf-page">
+            {hops}
+            <span role="status" aria-label={`Page ${current} of ${sizes.length}`}>
+              {current} / {sizes.length}
+            </span>
+          </div>
         )}
       </div>
     );

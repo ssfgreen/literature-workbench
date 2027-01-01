@@ -33,6 +33,8 @@ interface Props {
   dimKey?: boolean;
   /** Show the paper's figures and tables in place of its text. */
   figures?: boolean;
+  /** Ways to the work's other views, for the row that stays at the top while reading. */
+  hops?: React.ReactNode;
   /** Shown instead when no PDF can be read, or it has no text (a scan). */
   fallback?: React.ReactNode;
 }
@@ -44,7 +46,7 @@ interface PageTexts {
   done: boolean;
 }
 
-const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, abstract, abstractText, keysPaused, dimKey = true, figures, fallback }) => {
+const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, abstract, abstractText, keysPaused, dimKey = true, figures, hops, fallback }) => {
   const data = useFocusPaper(paperId ?? null);
   const set = data.state === "ok" ? data.highlights : null;
   const body = data.state === "ok" ? data.text.body : undefined;
@@ -209,6 +211,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, 
         key={workId}
         textOnly
         figuresOnly={figures}
+        hops={hops}
         undimmed={!prefs.dim}
         workId={workId}
         promptPaper={promptPaper ?? paperId}

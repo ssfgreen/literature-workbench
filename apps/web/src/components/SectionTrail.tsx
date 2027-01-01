@@ -146,7 +146,12 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
     window.addEventListener("touchmove", moved, how);
     const ro = typeof ResizeObserver !== "undefined" && root.current ? new ResizeObserver(resized) : null;
     if (root.current) ro?.observe(root.current);
+    // What the strip says changes its words' width, not its own.
+    const strip = beside?.() ?? null;
+    const said = strip && typeof MutationObserver !== "undefined" ? new MutationObserver(measure) : null;
+    if (strip) said?.observe(strip, { childList: true, characterData: true, subtree: true });
     return () => {
+      said?.disconnect();
       window.removeEventListener("scroll", later, how);
       window.removeEventListener("resize", resized);
       window.removeEventListener("wheel", moved, how);
@@ -154,7 +159,7 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
       ro?.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [items, worth, root, measure]);
+  }, [items, worth, root, measure, beside]);
 
   // Open, the outline shows the section being read unfolded and the others folded.
   const show = () => {
