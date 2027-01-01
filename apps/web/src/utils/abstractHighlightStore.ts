@@ -384,7 +384,16 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
     [drain, refresh, syncPending]
   );
 
-  const moved = useCallback((from: string, to: string) => void (noteMove(from, to) && refresh()), [noteMove, refresh]);
+  const moved = useCallback(
+    (from: string, to: string) => {
+      if (!noteMove(from, to)) return;
+      refresh();
+      // Asking for them is what moves them in the database, before another is made over one of them.
+      updatedAtRef.current = 0;
+      if (modeRef.current === "database") void update();
+    },
+    [noteMove, refresh, update]
+  );
 
   const save = useCallback<AbstractHighlightStore["save"]>(
     (h) => {

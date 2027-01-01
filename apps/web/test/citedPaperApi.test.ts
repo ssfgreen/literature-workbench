@@ -231,6 +231,15 @@ for (const retired of [true, false])
   lib.client.close();
 });
 
+test("a database that fails while a paper is being added is said to have failed, not that nothing is being added", async () => {
+  const lib = await library();
+  await lib.add((await lib.look()).body.paper);
+  await lib.query("ALTER TABLE screening_decisions RENAME COLUMN decided_at TO broken");
+  const a = (await lib.look()).body;
+  assert.deepEqual([a.partial, a.paper.adding], [true, undefined]);
+  lib.client.close();
+});
+
 test("a page saved to Zotero without authors is shown with them, and joins the library with them", async () => {
   const lib = await library();
   const bare = { title: "Readers and their notes", authors: [], year: null, doi: "10.1234/notes.1", abstract: "The owner's own copy of the abstract, which is long enough to be one and is kept as it is.", zotero_item_key: "ABCD2345" };

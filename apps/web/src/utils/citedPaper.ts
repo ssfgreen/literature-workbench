@@ -32,7 +32,7 @@ export interface CitedPaperDetails {
   lateWhy?: string;
 }
 
-export type Lookup = { state: "loading" } | { state: "found"; paper: CitedPaperDetails } | { state: "none" } | { state: "error" };
+export type Lookup = { state: "loading" } | { state: "found"; paper: CitedPaperDetails; /** Not all could be read: what is missing may be there. */ partial?: boolean } | { state: "none" } | { state: "error" };
 
 /** How long an answer is kept: one about a paper outside the library may soon be out of date. */
 const KEEP_MS = 5 * 60_000;
@@ -75,7 +75,7 @@ export async function lookUpReference(text: string, afresh = false): Promise<Loo
     const before = had?.answer.state === "found" ? had.answer.paper : null;
     const was = before?.highlight_id !== paper?.highlight_id ? before?.highlight_id : before?.was_id;
     if (paper && was) paper.was_id = was;
-    const answer: Lookup = paper ? { state: "found", paper } : { state: "none" };
+    const answer: Lookup = paper ? { state: "found", paper, ...(body.partial ? { partial: true } : {}) } : { state: "none" };
     if (!body.partial) known.set(text, { answer, until: paper?.library_id && paper.zotero_item_key ? Infinity : Date.now() + KEEP_MS });
     return answer;
   } catch {
@@ -86,7 +86,7 @@ export async function lookUpReference(text: string, afresh = false): Promise<Loo
 /** The paper once the library has it (or it is not being added any more), for one being added; null while nothing has changed. */
 export async function checkAdded(text: string): Promise<CitedPaperDetails | null> {
   const now = await lookUpReference(text, true);
-  return now.state === "found" && (now.paper.library_id || now.paper.late || !now.paper.adding) ? now.paper : null;
+  return now.state === "found" && !now.partial && (now.paper.library_id || now.paper.late || !now.paper.adding) ? now.paper : null;
 }
 
 export type Added = { state: "added"; paper: CitedPaperDetails } | { state: "passcode" } | { state: "failed"; why: string };

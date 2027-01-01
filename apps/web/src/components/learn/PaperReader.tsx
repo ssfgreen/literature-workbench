@@ -9,7 +9,7 @@ import "./learn.css";
 export interface ReaderPaper {
   title: string;
   doi?: string | null;
-  /** Its first author and year: with them, another paper of the same title is not taken for it. */
+  /** Its first author and year, which help tell it from another paper of the same title. */
   author?: string | null;
   year?: number | null;
   zoteroPdfKey?: string | null;

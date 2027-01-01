@@ -6,8 +6,8 @@
 //
 //   GET ?doi=<doi>&title=<title>[&author=&year=][&item=<item key>] -> { ok, configured, found, hasPdf, pdfSyncedToCloud, zoteroItemKey, zoteroPdfKey }
 //                                     where the paper is in Zotero (the same lookup the resync uses); `item`, the item
-//                                     it is linked to, is read first. With its first author and year, another
-//                                     paper of the same title is not taken for it
+//                                     it is linked to, is read first. Its first author and year help tell it
+//                                     from another paper of the same title
 //   GET ?key=<attachment key>      -> the file itself, always served as application/pdf. Range requests
 //                                     are passed through (206), so pdf.js can load a large file in parts
 //                                     and no single response nears Vercel's body limit.
