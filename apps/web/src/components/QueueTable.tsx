@@ -22,9 +22,10 @@ import { useUnifiedFilters } from "../utils/filterStore";
 import { SEARCH_PLACEHOLDER, matchesUnifiedFilters, searchTextOf } from "../utils/unifiedFilters";
 import { compareByAgentKey } from "../utils/agentScore";
 import { describeLibraryResync, triggerZoteroResync } from "../utils/zoteroResync";
-import { zoteroStateOfPaper, type ZoteroJobsState } from "../utils/zoteroJobs";
+import { isActiveJob, zoteroStateOfPaper, type ZoteroJobsState } from "../utils/zoteroJobs";
 import { ColumnLabel, hasColumnIcon } from "./ColumnLabel";
 import { ZoteroOrFindIt, sourceRank } from "./FindItLinks";
+import { StrayPdfs } from "./StrayPdfs";
 import { ZoteroJobPanel, ZoteroStateBadge } from "./ZoteroJobPanel";
 import { CheckIcon, CopyIcon, RefreshIcon } from "./ActionIcons";
 import type { ZoteroSyncPatch } from "./PaperInspector";
@@ -262,6 +263,7 @@ export const QueueTable: React.FC<Props> = ({
         </div>
       )}
       <ZoteroJobPanel job={latestJob} quiet />
+      <StrayPdfs settledJob={latestJob && !isActiveJob(latestJob) ? latestJob.id : null} />
       {needPasscode && (
         <div className="discover-passcode">
           <strong>Sync passcode:</strong>

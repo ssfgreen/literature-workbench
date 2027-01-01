@@ -1,0 +1,39 @@
+/* PDFs in Zotero with no parent item (StrayPdfs.tsx). */
+.stray { margin: 0 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); font-size: 13px; line-height: 1.5; color: var(--ink); }
+.stray-line { -webkit-tap-highlight-color: transparent; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 6px 14px; border: none; border-radius: 8px; background: none; font: inherit; color: var(--ink-muted); text-align: left; cursor: pointer; }
+.stray-line:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stray-count { color: var(--ink); font-weight: 600; }
+.stray-toggle { color: var(--accent); }
+.stray > div { padding: 0 14px 12px; }
+.stray ul { margin: 0; padding: 0; list-style: none; }
+.stray p { margin: 0; }
+.stray .discover-line { margin: 4px 0 8px; }
+.stray-card { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.stray-name { font-size: 12px; color: var(--ink-faint); }
+.stray-links { display: flex; flex-wrap: wrap; gap: 0 16px; font-size: 12px; color: var(--ink-faint); }
+.stray-links a { display: inline-flex; align-items: center; min-height: 32px; color: var(--accent); }
+.stray-links span { align-self: center; }
+.stray-says { max-width: 70ch; }
+.stray-by { color: var(--ink-muted); }
+.stray .stray-opening { max-width: 70ch; margin-bottom: 4px; color: var(--ink-muted); font-size: 12px; }
+.stray .stray-note { max-width: 70ch; margin-top: 2px; color: var(--ink-muted); font-size: 12px; }
+.stray-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.stray .discover-action { min-height: 36px; }
+.stray .discover-action.is-main { border-color: var(--ink); background: var(--ink); color: var(--panel); }
+.stray .discover-action.is-main:disabled { opacity: 0.55; }
+.stray-other { margin-top: 10px; display: grid; gap: 10px; justify-items: start; }
+.stray-find { display: flex; gap: 8px; width: 100%; max-width: 520px; }
+.stray-find .search-input { flex: 1; min-width: 0; }
+.stray-options { width: 100%; max-width: 640px; }
+.stray-options li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.stray-options .discover-action { flex: none; }
+.stray-hand { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; width: 100%; max-width: 640px; }
+.stray-hand label { display: grid; gap: 2px; flex: 1 1 100%; font-size: 12px; color: var(--ink-muted); }
+.stray-hand .stray-short { flex: 0 1 150px; }
+.stray-hand .search-input { width: 100%; box-sizing: border-box; }
+.stray-done { border-top: 1px solid var(--border); padding-top: 6px !important; }
+.stray-done li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.stray-done .bs-link { flex: none; min-height: 36px; }
+.stray-auto { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-top: 8px; color: var(--ink-muted); cursor: pointer; }
+/* Safari zooms the page into a field whose text is smaller than this. */
+@media (max-width: 640px) { .stray .search-input { font-size: 16px; } }

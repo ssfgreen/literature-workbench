@@ -75,6 +75,7 @@ import {
   countReadingChangesSince,
   fetchZoteroChildPdfs,
   fetchZoteroLibrary,
+  keepConvertedPdfs,
   normalizeDoi,
   overrideTagOf,
   resolveZoteroUserId,
@@ -439,6 +440,12 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
   ]);
   const papers = paperRows.map((r) => JSON.parse(r.data));
   const rawById = new Map(paperRows.map((r) => [r.id, r.data]));
+  try {
+    await keepConvertedPdfs({ apiKey, userId, papers, pdfByParent: library.pdfByParent, deadline });
+  } catch (err) {
+    if (!(err instanceof ZoteroTimeBudgetError)) throw err;
+    return deferLargeDelta({ save, token, incremental, sinceVersion, itemsRead: library.topItems.length, reason: err.message });
+  }
 
   // ---- 1. catalogue papers
   const itemByKey = new Map(library.topItems.map((it) => [it.key, it]));
@@ -582,8 +589,11 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
     result.readingChangesError = err instanceof Error ? err.message : String(err);
   }
 
+  // PDFs saved with no entry, new since the last sync: the worker finds out what they are.
+  result.strays = await newStrays(library.strays);
+
   // ---- 3. the job
-  if (save && (ingestPapers.length || ingestLinks.length || result.leftover || result.readingChanges > 0 || result.overrideTagChanges > 0)) {
+  if (save && (result.strays > 0 || ingestPapers.length || ingestLinks.length || result.leftover || result.readingChanges > 0 || result.overrideTagChanges > 0)) {
     if (!token) {
       result.jobError = "GITHUB_DISPATCH_TOKEN is not set on this deployment, so the import worker cannot be started.";
     } else {
@@ -598,6 +608,7 @@ export async function resyncLibrary({ apiKey, userId, save, token, full = false 
         ...(result.leftover ? { leftover_from: result.leftover.jobId } : {}),
         ...(result.readingChanges > 0 ? { reading_changes: result.readingChanges } : {}),
         ...(result.overrideTagChanges > 0 ? { override_tag_changes: result.overrideTagChanges } : {}),
+        ...(result.strays > 0 ? { strays: result.strays } : {}),
         papers: ingestPapers.slice(0, PAYLOAD_LIST_CAP).map((p) => ({ id: p.id, title: p.title })),
         // Every link, including the ones that cannot be ingested yet: the worker stores them on the records.
         screening: links.slice(0, PAYLOAD_LIST_CAP),
@@ -665,6 +676,16 @@ async function deferLargeDelta({ save, token, incremental, sinceVersion, itemsRe
   result.jobExisting = Boolean(queued.existing);
   result.jobError = queued.error ?? null;
   return result;
+}
+
+/** How many of these stray PDFs are not on the list yet (the zotero_strays table, which the worker makes). */
+async function newStrays(keys) {
+  if (!keys.length) return 0;
+  const known = await query(`SELECT attachment_key FROM zotero_strays WHERE attachment_key IN (${keys.map(() => "?").join(", ")})`, keys).catch((err) => {
+    if (/no such table/i.test(String(err?.message))) return [];
+    throw err;
+  });
+  return keys.length - known.length;
 }
 
 /** The screening record a Zotero item matches best by title and first author, if any clears the bar. */

@@ -2,6 +2,9 @@
 // persistence code in zotero-resync.js can be exercised against a stub server: set ZOTERO_API_BASE to
 // its URL. (Files starting with "_" are not exposed as Vercel routes.)
 
+import { randomBytes } from "node:crypto";
+import { hasWrongPdf } from "@lit-workbench/core/dist/schema.js";
+import { isStray } from "@lit-workbench/core/dist/zoteroStray.js";
 import { firstSurname } from "@lit-workbench/core/dist/match.js";
 import { normalizeDoi as coreNormalizeDoi, normalizeTitle } from "@lit-workbench/core/dist/normalize.js";
 import { formatCreators, isPdfAttachment, matchStrength, parseYear, zoteroCopyPreference, zoteroItemArxivId, zoteroItemDoi } from "@lit-workbench/core/dist/zoteroItem.js";
@@ -267,7 +270,41 @@ export async function fetchZoteroLibrary({ apiKey, userId, sinceVersion = 0, dea
   const pdfByParent = new Map();
   for (const a of att.items) if (a?.data?.parentItem) addPdf(pdfByParent, a.data.parentItem, a);
   const topItems = top.items.filter((it) => it?.data && !it.data.deleted && it.data.itemType !== "attachment" && it.data.itemType !== "note");
-  return { libraryVersion: Math.min(top.libraryVersion, att.libraryVersion), topItems, pdfByParent };
+  // PDFs with no entry: the worker finds out what they are (`lit zotero strays`).
+  const strays = att.items.filter((a) => a?.data && isStray(a)).map((a) => a.key);
+  return { libraryVersion: Math.min(top.libraryVersion, att.libraryVersion), topItems, pdfByParent, strays };
+}
+
+/**
+ * A second PDF under an entry does not take the place of the one a paper was converted from, while that is
+ * still there (the worker's `lit zotero sync` does the same). Changes `pdfByParent`.
+ */
+export async function keepConvertedPdfs({ apiKey, userId, papers, pdfByParent, deadline = Infinity }) {
+  const used = papers.filter((p) => p.markdown_path && p.zotero_item_key && p.zotero_pdf_key && !hasWrongPdf(p) && (pdfByParent.get(p.zotero_item_key)?.key ?? p.zotero_pdf_key) !== p.zotero_pdf_key);
+  for (let i = 0; i < used.length; i += 50) {
+    const keys = used.slice(i, i + 50).map((p) => p.zotero_pdf_key);
+    const r = await zoteroFetch(`${zoteroBase()}/users/${userId}/items?itemKey=${keys.join(",")}&limit=50`, { headers: headersFor(apiKey) }, deadline);
+    if (!r.ok) throw new Error(`Zotero API error (HTTP ${r.status})`);
+    const live = new Map((await r.json()).map((a) => [a.key, a.data]));
+    for (const p of used.slice(i, i + 50)) {
+      const d = live.get(p.zotero_pdf_key);
+      if (d && !d.deleted && d.parentItem === p.zotero_item_key && d.md5) pdfByParent.set(p.zotero_item_key, { key: p.zotero_pdf_key, md5: d.md5, filename: d.filename || null });
+    }
+  }
+}
+
+/**
+ * One request to the library for core's fileStray / undoStray (zoteroStray.ts). A POST carries a write
+ * token, so that a repeat never makes a second item.
+ */
+export function zoteroCall({ apiKey, userId, deadline = Date.now() + 40_000 }) {
+  return async (method, path, body, version) => {
+    const headers = { ...headersFor(apiKey), "Content-Type": "application/json" };
+    if (version !== undefined) headers["If-Unmodified-Since-Version"] = String(version);
+    if (method === "POST") headers["Zotero-Write-Token"] = randomBytes(16).toString("hex");
+    const r = await zoteroFetch(`${zoteroBase()}/users/${userId}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, deadline);
+    return { status: r.status, json: await r.json().catch(() => null) };
+  };
 }
 
 /**

@@ -29,6 +29,7 @@ import thesisIdea from "./_routes/thesis-idea.js";
 import zoteroPdf from "./_routes/zotero-pdf.js";
 import zoteroResync from "./_routes/zotero-resync.js";
 import zoteroState from "./_routes/zotero-state.js";
+import zoteroStrays from "./_routes/zotero-strays.js";
 
 export const ROUTES = {
   "abstract-highlights": abstractHighlights,
@@ -56,6 +57,7 @@ export const ROUTES = {
   "zotero-pdf": zoteroPdf,
   "zotero-resync": zoteroResync,
   "zotero-state": zoteroState,
+  "zotero-strays": zoteroStrays,
 };
 
 function parseRequestUrl(rawUrl) {

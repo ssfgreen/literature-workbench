@@ -24,6 +24,7 @@ import { ZoteroOrFindIt, sourceRank } from "./FindItLinks";
 import type { ZoteroSyncPatch } from "./PaperInspector";
 import { projectTagStyle, ReadingListButton } from "./ReadingListTable";
 import { RELEVANCE_PART_COLORS, RELEVANCE_PART_ORDER, RelevanceBar, RelevanceLegend } from "./RelevanceBadge";
+import { StrayPdfs } from "./StrayPdfs";
 import { ZoteroJobPanel } from "./ZoteroJobPanel";
 import { RelevanceAgentHeader, ScoreCard, ScoreStrip } from "./AgentScore";
 import { compareByAgentKey } from "../utils/agentScore";
@@ -182,6 +183,7 @@ export const LibraryTable: React.FC<Props> = ({
 
   return (
     <div className="queue-view library-table-pane browse-table-pane">
+      <StrayPdfs />
       {(resyncError || needPasscode || zoteroJobs?.latest) && (
         <div style={{ marginBottom: 10 }}>
           {resyncError && (

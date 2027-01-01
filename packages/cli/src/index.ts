@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { runPushHighlights } from "./zoteroHighlights.ts";
 import { runPushNotes } from "./zoteroNotes.ts";
+import { runStrays, undoStrayRun } from "./zoteroStrays.ts";
 import fs from "node:fs";
 import { format } from "node:util";
 import path from "node:path";
@@ -255,6 +256,12 @@ Commands:
                                           part; --force: overwrite it). The Learn view's notes go too, as
                                           one "Critical reading notes" note per lesson (tag lit-learning-note).
                                           Needs write access.
+  zotero strays [--dry-run] [--file-sure] [--only <attachmentKey>] | --undo <attachmentKey>
+                                          PDFs in Zotero with no parent item: work out what paper each is (arXiv id or DOI
+                                          on it, then title and authors; scans by OCR) and list them for the site
+                                          (table zotero_strays). --file-sure, or the site's own setting, files the sure
+                                          ones under their entry, or a new one; highlights stay on the PDF. --dry-run
+                                          writes nothing, here or in Zotero
   zotero sync [--full [--screen-all | --screen-since YYYY-MM-DD]] [--collection <name>] [--import-missing] [--no-screening] [--result-file F] [--db]
                                           Live-sync Zotero items & PDF attachments via Zotero Web API v3;
                                           items not in the catalogue go to Screening (--no-screening: don't).
@@ -739,6 +746,20 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
         console.log(JSON.stringify(res, null, 2));
         return;
       }
+      if (sub === "strays") {
+        if (flags.undo !== undefined) {
+          if (typeof flags.undo !== "string") throw new Error("Usage: lit zotero strays --undo <attachmentKey>");
+          console.log(JSON.stringify(await undoStrayRun(flags.undo), null, 2));
+          return;
+        }
+        const res = await runStrays({
+          dryRun: Boolean(flags["dry-run"]),
+          fileSure: Boolean(flags["file-sure"]),
+          only: typeof flags.only === "string" ? flags.only : undefined,
+        });
+        console.log(JSON.stringify(res, null, 2));
+        return;
+      }
       if (sub === "push-notes") {
         const res = await runPushNotes({
           dryRun: Boolean(flags["dry-run"]),
@@ -850,7 +871,7 @@ async function dispatch(cmd: string, positional: string[], flags: Record<string,
         console.log(JSON.stringify(registerConvertedMarkdowns(), null, 2));
         return;
       }
-      throw new Error("Usage: lit zotero <check|sync|fix|restore|pull-pdfs|ingest|link-markdown>");
+      throw new Error("Usage: lit zotero <check|strays|sync|fix|restore|pull-pdfs|ingest|link-markdown>");
     }
 
     case "audit-dois": {

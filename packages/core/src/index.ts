@@ -4,6 +4,7 @@
 export * from "./abstractPolicy.ts";
 export * from "./admission.ts";
 export * from "./citedWork.ts";
+export * from "./crossrefItem.ts";
 export * from "./discipline.ts";
 export * from "./evidence.ts";
 export * from "./focusReading.ts";
@@ -23,3 +24,4 @@ export * from "./relevance.ts";
 export * from "./schema.ts";
 export * from "./zoteroItem.ts";
 export * from "./zoteroLink.ts";
+export * from "./zoteroStray.ts";

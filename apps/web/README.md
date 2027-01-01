@@ -66,6 +66,15 @@ Every view answers this the same way, from `packages/core/src/zoteroLink.ts` and
 
 Not in Zotero is only said when Zotero answered that it has no such item (or, in a long list, of what the last sync found). When Zotero or the database could not be asked, the view says Zotero not checked and offers to ask again. No component builds a `zotero://` link or asks `/api/zotero-pdf` where a paper is by itself: `test/zoteroLink.test.ts` fails if one does. In the library and in Zotero are two separate facts, shown separately.
 
+## PDFs with no entry in Zotero
+
+A PDF dropped into Zotero, or saved from its own page, can stay without a parent item, and nothing that starts from the entry then sees it. `lit zotero strays` (a step of the Zotero worker, before the sync) finds these PDFs, works out what paper each is from the arXiv id or DOI printed on it, else its title and authors (a scan is read by OCR), and lists them in table `zotero_strays`. The rules are in `packages/core/src/zoteroStray.ts`.
+
+- Discover and the library show the list (`StrayPdfs.tsx`, `/api/zotero-strays`): confirm the paper, choose another, enter the details, or leave the PDF as it is.
+- A match is certain only when the PDF's own first pages name the paper, and nothing is left to choose (an entry that has a PDF already, a second published version, a book). Certain ones are filed without asking only when the owner has ticked that on the list (`meta.zotero_stray_filing`).
+- Filing changes the attachment's parent and nothing else, so its key and highlights stay. Everything done can be undone from the list for 30 days, or with `lit zotero strays --undo <key>`.
+- A second PDF filed under an entry does not replace the one a paper was converted from.
+
 ## Memory
 
 Read, then Memory, keeps what you want to remember from your reading. A prompt is a question and an answer you write yourself, attached to a paper and usually to a passage of it. The page shows how many are due, starts a review session, offers your recent highlights as material for new prompts and lists the prompts you have. The spec is [`docs/specs/memory.md`](../../docs/specs/memory.md).
