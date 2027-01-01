@@ -348,14 +348,17 @@ test("in the full text, a passage's marker is level with the line the passage st
     const whole = page.getByRole("button", { name: "Whole text" });
     await page.locator(".learn-text .learn-key").first().waitFor();
     if ((await whole.getAttribute("aria-pressed")) !== "true") await whole.click();
-    await page.locator(".learn-text .learn-rest").first().waitFor();
+    await page.locator(".learn-text", { hasText: "Readers often keep notes" }).waitFor();
 
     // The middle of the marker against the passage's first line, and the paragraph's first line.
     const measure = () =>
       page.evaluate(() => {
         const dot = document.querySelector(".learn-text-dot").getBoundingClientRect();
         const key = document.querySelector(".learn-text .learn-key");
-        const line = [...key.getClientRects()].find((r) => r.width > 1);
+        // The passage's span has no box of its own (learn.css): measure its words.
+        const words = document.createRange();
+        words.selectNodeContents(key);
+        const line = [...words.getClientRects()].find((r) => r.width > 1);
         return { middle: dot.top + dot.height / 2, top: line.top, bottom: line.bottom, blockTop: key.parentElement.getBoundingClientRect().top };
       });
     const level = (m, when) => {
@@ -497,7 +500,12 @@ for (const [device, viewport] of [
       await wholeText(page);
 
       // The pop-up of a passage at the right of its line stays on the screen.
-      const [right] = await page.locator(".learn-text .learn-key").evaluateAll((els) => els.map((el, i) => [el.getClientRects()[0].left, i]).sort((a, b) => b[0] - a[0]).map((x) => x[1]));
+      const [right] = await page.locator(".learn-text .learn-key").evaluateAll((els) => els.map((el, i) => {
+        // The span has no box of its own (learn.css): measure its words.
+        const words = document.createRange();
+        words.selectNodeContents(el);
+        return [words.getClientRects()[0].left, i];
+      }).sort((a, b) => b[0] - a[0]).map((x) => x[1]));
       await page.locator(".learn-text .learn-key").nth(right).click();
       await page.locator(".learn-passage-pop").waitFor();
       assert.deepEqual((await scrollers(page)).filter((s) => s.endsWith("sideways")), [], `${where}, a passage's pop-up`);
