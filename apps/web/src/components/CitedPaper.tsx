@@ -6,7 +6,7 @@
 // (FocusReading.tsx). The entry as the paper prints it shows at once; the details come from
 // /api/cited-paper, and where nothing is found the printed entry is what there is. The abstract takes
 // highlights as it does everywhere else, whether or not the paper is in the library, and a paper that is
-// not can be added to it from here. Open paper shows it in full over the text (CitedPaperReader.tsx).
+// not can be added to it from here. A note can be written on any of them (PaperNote.tsx). Open paper shows it in full over the text (CitedPaperReader.tsx).
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Citation, Reference } from "../utils/citations";
@@ -17,7 +17,8 @@ import CitedPaperReader from "./CitedPaperReader";
 import { FindItButtons, OpenInZoteroLink } from "./FindItLinks";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 import { ZoteroIcon } from "./ActionIcons";
-import { useComposerKeys, type ComposerKeys } from "./memory/PromptComposer";
+import { CardNote } from "./PaperNote";
+import { useComposerKeys, useKeyboardRoom, type ComposerKeys } from "./memory/PromptComposer";
 import "./citedPaper.css";
 
 const SOURCES: Record<CitedPaperDetails["source"], string> = {
@@ -113,10 +114,23 @@ export function useCitedPaper(refs: readonly Reference[], cites: ReadonlyArray<r
 
 /** Tab goes round what can be pressed inside an overlay, not to the page behind it. */
 export function tabWithin(root: HTMLElement | null, e: KeyboardEvent): void {
-  const stops = [...(root?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input, [tabindex='0']") ?? [])];
+  const stops = [...(root?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input, [contenteditable='true'], [tabindex='0']") ?? [])];
   const on = stops.indexOf(document.activeElement as HTMLElement);
   e.preventDefault();
   stops[(on + (e.shiftKey ? (on < 0 ? 0 : -1) : 1) + stops.length) % stops.length]?.focus();
+}
+
+/** Keys pressed while writing in an overlay are the field's own, but for Escape, which leaves the field and not
+ * the overlay. False when the key is for the field, undefined when it was dealt with here, null when nothing is being written. */
+export function whileWriting(root: HTMLElement | null, e: KeyboardEvent): false | undefined | null {
+  const field = e.target as HTMLElement | null;
+  if (!root?.contains(field) || !field?.closest(".proj-rich-wrap") || e.key === "Tab") return null;
+  // Its formatting menu and its maths field close by themselves.
+  if (e.key !== "Escape" || root.querySelector(".proj-fmt-menu, .proj-math-input")) return false;
+  e.preventDefault();
+  field.blur();
+  root.focus({ preventScroll: true });
+  return undefined;
 }
 
 const nameOf = (r: Reference, i: number): string => (r.n !== undefined ? String(r.n) : String(i + 1));
@@ -148,6 +162,8 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
     keys.current = (e) => {
       // A highlight's colours or editor, or a memory prompt, is open over this: the keys are its own.
       if (document.querySelector(".ah-pop, .mm-back")) return false;
+      const writing = whileWriting(panel.current, e);
+      if (writing !== null) return writing;
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
@@ -171,6 +187,13 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
     return () => window.removeEventListener("pointerdown", down, true);
   }, []);
 
+  // The phone's keyboard covers the foot of the screen, where this is: it moves up, with the note in view.
+  const room = useKeyboardRoom();
+  useEffect(() => {
+    const field = document.activeElement;
+    if (room && field?.closest(".cite-note") && panel.current?.contains(field)) field.scrollIntoView({ block: "nearest" });
+  }, [room]);
+
   const p = look.state === "found" ? look.paper : null;
   // It has come into the library since it was marked: what was marked on it is shown under its new id at once.
   const moved = useAbstractHighlights()?.moved;
@@ -190,6 +213,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
     <div
       ref={back}
       className="cite-back"
+      style={room && { paddingBottom: room.bottom }}
       onClick={(e) => {
         e.stopPropagation();
         if (e.target === e.currentTarget && beside.current) onClose();
@@ -201,7 +225,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
       onBlur={stop}
       onKeyDown={stop}
     >
-      <div ref={panel} className="cite-panel ah-scope" role="dialog" aria-modal="true" aria-labelledby={`${uid}-h`} tabIndex={-1}>
+      <div ref={panel} className="cite-panel ah-scope" style={room && { maxHeight: room.maxHeight }} role="dialog" aria-modal="true" aria-labelledby={`${uid}-h`} tabIndex={-1}>
         <header className="cite-head">
           <span className="cite-kind">{ref.n !== undefined ? `Reference ${ref.n}` : "Cited paper"}</span>
           {entries.length > 1 && (
@@ -236,6 +260,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
               )}
               {where && <p className="cite-where">{where}</p>}
               <PaperPlaces key={ref.text} text={ref.text} paper={p} onChange={(paper) => setLook({ state: "found", paper })} onRead={() => onRead(p, ref.text)} />
+              <CardNote key={ref.text} printed={ref.text} paper={p} />
               {p.abstract ? (
                 <section aria-label="Abstract">
                   <h3>Abstract</h3>
@@ -266,6 +291,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
                   </button>
                 )}
               </p>
+              {look.state !== "loading" && <CardNote key={ref.text} printed={ref.text} paper={null} />}
             </>
           )}
           {look.state !== "loading" && (

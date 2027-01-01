@@ -92,7 +92,7 @@ function textPdf(lines) {
 /** The reader open on the made-up paper: from its PDF in focus mode, or its stored Markdown on its own page. */
 async function openReader(options, kind, marks = [], details = {}) {
   /** What the made-up database holds: highlights on abstracts, and the requests to add a paper. */
-  const db = { highlights: [], adds: [], started: true, movedTo: null, pdfs: {}, lookups: [] };
+  const db = { highlights: [], adds: [], started: true, movedTo: null, pdfs: {}, lookups: [], notes: {}, noteFails: false, listed: [] };
   const page = await browser.newPage(options);
   const errors = [];
   const asked = [];
@@ -113,7 +113,7 @@ async function openReader(options, kind, marks = [], details = {}) {
       case "/api/graph":
         return json(q.get("tier") === "candidates" ? CANDIDATE_PAYLOAD : payload);
       case "/api/reading-list":
-        return json({ ok: true, items: [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }] });
+        return json({ ok: true, items: [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }, ...db.listed] });
       case "/api/focus-reading":
         return q.get("paper_id")
           ? json({ ok: true, text: { format_version: 1, sha256: `cite-${kind}`, chars: markdown.length, pages: 1, body: markdown }, highlights })
@@ -140,6 +140,18 @@ async function openReader(options, kind, marks = [], details = {}) {
           for (const id of change.delete ?? []) db.highlights = db.highlights.filter((x) => x.id !== id);
         }
         return json({ ok: true, configured: true, passcodeRequired: false, rows: db.highlights });
+      }
+      case "/api/paper-notes": {
+        const post = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+        if (db.noteFails) return json({ ok: false, error: "The database is away" }, 500);
+        const id = post?.id ?? q.get("id");
+        const ids = [id, ...(post?.was ?? (q.get("was") ?? "").split(","))];
+        const had = ids.map((x) => db.notes[x]).find(Boolean) ?? "";
+        if (!post) return json({ ok: true, configured: true, note: had });
+        if (had !== post.base && had !== post.note) return json({ ok: false, conflict: true, note: had }, 409);
+        for (const x of ids) delete db.notes[x];
+        if (post.note) db.notes[id] = post.note;
+        return json({ ok: true, note: post.note });
       }
       case "/api/cited-paper": {
         if (route.request().method() === "POST") {
@@ -453,11 +465,11 @@ test("the Tab key goes round everything in the overlay, highlights included", as
   await page.locator(".ah-pop button.ah-colour").first().click();
   await sheet.locator("mark.ah-mark").waitFor();
   const reached = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 9; i++) {
     await page.keyboard.press("Tab");
-    reached.push(await page.evaluate(() => document.activeElement.textContent.trim()));
+    reached.push(await page.evaluate(() => document.activeElement.getAttribute("aria-label")?.replace(/ on .*/, "") ?? document.activeElement.textContent.trim()));
   }
-  assert.deepEqual([...new Set(reached)].sort(), ["Add to library", "Close", "Not in Zotero", "Open by DOI", "Open paper", "keep notes"].sort());
+  assert.deepEqual([...new Set(reached)].sort(), ["Aa", "Add to library", "Close", "Not in Zotero", "Open by DOI", "Open paper", "Your note", "keep notes"].sort());
   await page.close();
 });
 
@@ -619,6 +631,105 @@ test("a library paper without a PDF in Zotero opens as its stored text, whose po
   assert.ok(await page.locator(".cite-read").isVisible());
   await page.keyboard.press("Escape");
   await page.locator(".cite-read").waitFor({ state: "detached" });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+const until = async (ok, what) => {
+  for (let i = 0; !ok(); i++) {
+    if (i > 60) assert.fail(what);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
+const NOTE = "Big textbook, worth following up";
+
+for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
+  test(`on ${where}, a note is written on a cited work without an abstract, and is there again in the opened paper`, async () => {
+    const { page, db, errors, cite, press, sheet } = await openReader(options, "pdf");
+    await press(cite("[2"));
+    await sheet.getByRole("heading", { name: "Gadgets in the library" }).waitFor();
+    await sheet.getByRole("button", { name: "Open paper" }).waitFor();
+    const note = sheet.getByRole("textbox", { name: /^Your note on/ });
+    await press(note);
+    // j and k move on and f is full screen in the reader behind: here they are letters.
+    await page.keyboard.type(`${NOTE} jkf`);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second line");
+    await sheet.getByText("Saved", { exact: true }).waitFor();
+    assert.deepEqual(Object.values(db.notes), [`${NOTE} jkf\n\nSecond line`]);
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/note-${options.viewport.width}.png` });
+    // Escape leaves the note, and the next one the card.
+    await page.keyboard.press("Escape");
+    assert.ok(await sheet.isVisible());
+    await press(sheet.getByRole("button", { name: "Open paper" }));
+    const reader = page.locator(".cite-read");
+    await reader.getByText(`${NOTE} jkf`).waitFor();
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/note-open-${options.viewport.width}.png` });
+    await press(reader.getByRole("textbox", { name: /^Your note on/ }));
+    await page.keyboard.press("End");
+    await page.keyboard.type("!");
+    await page.keyboard.press("Escape");
+    assert.ok(await reader.isVisible());
+    await until(() => Object.values(db.notes)[0]?.includes("!"), "the change made in the opened paper is saved");
+    await page.keyboard.press("Escape");
+    await reader.waitFor({ state: "detached" });
+    assert.ok(await cite("[1]").isVisible());
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+test("a note closed at once is saved, and one that could not be saved is kept and sent later", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
+  const note = sheet.getByRole("textbox", { name: /^Your note on/ });
+  // A reference no index knows takes a note as well.
+  await cite("[2").click();
+  await sheet.getByRole("button", { name: "Reference 3" }).click();
+  await sheet.getByText("No matching record was found").waitFor();
+  await note.click();
+  await page.keyboard.type(NOTE);
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await until(() => Object.values(db.notes)[0] === NOTE, "saved on closing");
+  assert.match(Object.keys(db.notes)[0], /^scr-cited:/);
+
+  await cite("[1]").click();
+  await note.click();
+  db.noteFails = true;
+  await page.keyboard.type("Kept");
+  await sheet.getByText(/Not saved/).waitFor();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  db.noteFails = false;
+  await page.reload();
+  await until(() => db.notes["scr-doi:10.1234:notes.1"] === "Kept", "sent at the next visit");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a note changed on another device meanwhile is not overwritten", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
+  const id = "scr-doi:10.1234:notes.1";
+  db.notes[id] = "First";
+  await cite("[1]").click();
+  await sheet.getByText("First", { exact: true }).waitFor();
+  db.notes[id] = "From the phone";
+  await sheet.getByRole("textbox", { name: /^Your note on/ }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" and mine");
+  await sheet.getByText("This note was changed somewhere else").waitFor();
+  assert.equal(db.notes[id], "From the phone");
+  await sheet.getByRole("button", { name: "Keep mine" }).click();
+  await until(() => db.notes[id] === "First and mine", "mine is kept when it is chosen");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("the card of a paper on the reading list shows its reading note, and a library paper's page the note from its card", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "markdown", [], { library_id: "smoke-paper-one", highlight_id: "smoke-paper-one" });
+  await cite("[1]").click();
+  await sheet.locator(".reading-note").waitFor();
+  assert.equal(await sheet.getByRole("textbox", { name: /note on/ }).count(), 1);
+  db.notes["smoke-paper-one"] = NOTE;
+  await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one`);
+  await page.locator("#pp-cited-note").getByText(NOTE).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });

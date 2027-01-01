@@ -339,3 +339,13 @@ test("highlights and prompts on a cited paper move to the paper once it is in th
   assert.equal((await lib.marks({ upsert: [{ ...mark, colour: "blue" }] })).body.rows[0].paper_id, "example2019readers");
   lib.client.close();
 });
+
+test("a book that Crossref has no authors for is shown with its editors, or with the authors another index has", async () => {
+  const bare = { message: { ...CROSSREF.message, author: undefined, subtitle: undefined, title: ["Readers and Their Notes: A Study"] } };
+  const openalex = { title: "Readers and Their Notes: A Study", authorships: [{ author: { display_name: "Synthetic Council" } }], publication_year: 2019 };
+  const a = await ask(REF, { net: (u) => (u.startsWith("https://api.crossref.org/works/10.1234") ? bare : u.startsWith("https://api.openalex.org/works/") ? openalex : undefined) });
+  assert.deepEqual([a.body.paper.authors, a.body.paper.source], [["Synthetic Council"], "crossref"]);
+  const edited = { message: { ...bare.message, editor: [{ given: "Ed", family: "Itor" }] } };
+  const b = await ask(REF, { net: (u) => (u.startsWith("https://api.crossref.org/works/10.1234") ? edited : undefined) });
+  assert.deepEqual(b.body.paper.authors, ["Ed Itor"]);
+});

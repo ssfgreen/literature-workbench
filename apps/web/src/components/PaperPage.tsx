@@ -35,6 +35,7 @@ import { HighlightNotes } from "./HighlightNotes";
 import type { NotedHighlight } from "../utils/highlightNotes";
 import { cancelReveal, revealMark } from "../utils/revealMark";
 import { ReadingNote } from "./ReadingNote";
+import { CitedNote } from "./PaperNote";
 import { useFocusIndex } from "../utils/focusReadingStore";
 import { WorkBadges } from "./WorkBadges";
 import { ReadingGuide } from "./ReadingGuide";
@@ -714,6 +715,7 @@ export const PaperPage: React.FC<Props> = ({
             // No note to put them in: the commented highlights on their own.
             <HighlightNotes work={paper.id} paperId={paper.id} onOpen={openNoted} alone />
           )}
+          <CitedNote key={paper.id} paper={paper} frame={(note) => <Section id="cited-note" title="Note">{note}</Section>} />
 
           {art.state === "loading" && <div className="pp-bar">Loading the extraction…</div>}
           {art.state === "none" && <div className="pp-bar">{art.message}</div>}
