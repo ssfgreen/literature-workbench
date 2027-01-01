@@ -85,9 +85,15 @@ export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, t
     const search = async (queries) => {
       const pages = await Promise.all(
         queries.map(async ({ q, mode }) => {
-          const r = await zoteroFetch(`${base}/items/top?q=${encodeURIComponent(q)}&qmode=${mode}&itemType=-note&limit=50`, { headers }, deadline);
-          if (!r.ok) refused = r.status;
-          return r.ok ? r.json() : [];
+          try {
+            const r = await zoteroFetch(`${base}/items/top?q=${encodeURIComponent(q)}&qmode=${mode}&itemType=-note&limit=50`, { headers }, deadline);
+            if (!r.ok) refused = r.status;
+            return r.ok ? await r.json() : [];
+          } catch {
+            // One search that cannot be made (a long pause asked for, the network) does not undo what another found.
+            refused = refused || 504;
+            return [];
+          }
         })
       );
       for (const items of pages) {
@@ -100,7 +106,7 @@ export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, t
     let best = byId.length ? await search(byId) : null;
     // (One of them refused: the other may have found only a preprint of it, so the words are searched too.)
     if (!best || best.strength < ID_MATCH || refused) {
-      // A title of short words only ("Trust"), or not in Latin letters: searched for as it is written.
+      // A title of short words only ("Trust"): searched for as it is written.
       if (!byWords.length && String(title ?? "").trim()) byWords.push({ q: String(title).trim().slice(0, 200), mode: "titleCreatorYear" });
       if (!byId.length && !byWords.length) throw new Error("There is nothing to search Zotero by: the work has no title, DOI or arXiv id.");
       if (byWords.length) best = await search(byWords);
@@ -108,6 +114,9 @@ export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, t
     matchedItem = best?.item ?? null;
     // A search Zotero refused may have been the one that had it: that is "not checked", never "not in Zotero".
     if (!matchedItem && refused) throw new Error(`Zotero could not be searched (HTTP ${refused}); try again shortly.`);
+    // Titles are compared by their Latin letters and digits: one with none (another script) cannot be told
+    // from any other, so without an identifier match the answer is not known.
+    if (!matchedItem && !normalizeTitle(title)) throw new Error("This title cannot be compared with Zotero's: it has no Latin letters or digits.");
   }
 
   if (!matchedItem) return { found: false, hasPdf: false, pdfSyncedToCloud: false };

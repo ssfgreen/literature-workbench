@@ -191,6 +191,20 @@ test("a title of short words is still searched for, and a work with nothing to s
   assert.deepEqual(qs, ["Trust"]);
   assert.equal(found.zoteroItemKey, "TRUST123");
   await assert.rejects(withZotero(() => json([]), () => checkPaperInZotero({ apiKey: "k", userId: "1", title: "  ", authors: [], year: null })), /nothing to search Zotero by/);
+  // A title in another script cannot be compared: "not checked", never "not in Zotero".
+  await assert.rejects(withZotero(() => json([]), () => checkPaperInZotero({ apiKey: "k", userId: "1", title: "機械学習と教育", authors: [], year: 2020 })), /cannot be compared/);
+});
+
+test("a search that cannot be made does not undo what another search found", async () => {
+  const found = await withFetch(
+    (url) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/children")) return json([]);
+      return u.searchParams.get("q") === WORK.doi ? new Error("network down") : json([ITEM]);
+    },
+    lookFor,
+  );
+  assert.equal(found.zoteroItemKey, "DG482FZ7");
 });
 
 test("the item a record is linked to is the answer even when the search for a better copy fails", async () => {

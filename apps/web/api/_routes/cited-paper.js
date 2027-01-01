@@ -154,11 +154,15 @@ function fromRow(row, library) {
     zotero_item_key: text(d.zotero_item_key),
     zotero_pdf_key: d.zotero_pdf_synced === false ? null : text(d.zotero_pdf_key),
     screening_id: library ? null : text(row.screening_id),
+    [ARXIV]: text(d.arxiv_id),
   };
 }
 
 /** Two records of one work: they share a DOI or arXiv id, or are titled alike. */
-const sameWork = (a, b) => loosen(a.title) === loosen(b.title) || workIdentityKeys(a).some((k) => workIdentityKeys(b).includes(k));
+const identity = (p) => workIdentityKeys({ doi: p.doi, arxiv_id: p[ARXIV] });
+const sameWork = (a, b) => loosen(a.title) === loosen(b.title) || identity(a).some((k) => identity(b).includes(k));
+/** A record's arXiv id, for `sameWork` only: it is not part of the answer. */
+const ARXIV = Symbol("arxiv_id");
 
 /** Gives a record with no Zotero item the item of another record of the same work. */
 const withLinkOf = (p, twin) => (p.zotero_item_key || !twin?.zotero_item_key || !sameWork(p, twin) ? p : { ...p, zotero_item_key: twin.zotero_item_key, zotero_pdf_key: twin.zotero_pdf_key });
