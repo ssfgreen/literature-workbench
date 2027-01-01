@@ -3,15 +3,16 @@
 // are (layoutOf, ownFeed.ts). Nothing here is an agent's words, and nothing changes a highlight or a note:
 // only what was shown and what was answered is kept (ownFeedStore.ts).
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { studyDay } from "@lit-workbench/core/memory";
+import { isReviewable, studyDay } from "@lit-workbench/core/memory";
 import { paletteOf } from "../../utils/abstractHighlights";
 import { foldAt } from "../../utils/feedModel";
-import { FEED_DEFAULTS, rankFeed, type FeedConfig, type FeedPick, type FeedProject, type FeedWeights } from "../../utils/feedRank";
+import { FEED_DEFAULTS, rankFeed, underOneId, type FeedConfig, type FeedPick, type FeedProject, type FeedWeights } from "../../utils/feedRank";
 import { composePrompt, useMemory } from "../../utils/memoryStore";
 import { parseBlocks, type Inline } from "../../utils/miniMarkdown";
 import { layoutOf, ownItems, placeOfItem, type OwnItem, type OwnNotes } from "../../utils/ownFeed";
 import { addFeedEvent, loadOwnFeed, removeFeedEvent, submitFeedPasscode, useOwnFeed } from "../../utils/ownFeedStore";
 import { rememberPassage, zoteroMarkId } from "../../utils/revealMark";
+import { useEntryPapersLoad } from "../memory/entryPapers";
 import type { ProjectCtx } from "./ctx";
 import { Svg } from "./feedParts";
 import "./ownFeed.css";
@@ -21,9 +22,11 @@ import "./ownFeed.css";
 interface Settings {
   weights: FeedWeights;
   reveal: boolean;
+  /** Keep a highlight away while the Memory prompt written from it is near its day. */
+  memory: boolean;
 }
 const SETTINGS_KEY = "lit_own_feed_settings_v1";
-const DEFAULT_SETTINGS: Settings = { weights: FEED_DEFAULTS.weights, reveal: true };
+const DEFAULT_SETTINGS: Settings = { weights: FEED_DEFAULTS.weights, reveal: true, memory: true };
 const WEIGHTS: Array<{ key: keyof FeedWeights; label: string; text: string }> = [
   { key: "relevance", label: "Importance", text: "The paper's priority in this list, the type of highlight (Use, Claim and Doubt first), whether you commented, and words in common with why the list has it." },
   { key: "timing", label: "Timing", text: "New highlights first. One you have seen comes back after about 7 days, then 21, 60 and 180." },
@@ -40,7 +43,7 @@ function readSettings(): Settings {
       const n = v?.weights?.[key];
       if (typeof n === "number" && n >= 0 && n <= 1) weights[key] = n;
     }
-    return { weights, reveal: v?.reveal !== false };
+    return { weights, reveal: v?.reveal !== false, memory: v?.memory !== false };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -67,10 +70,13 @@ export const OwnFeed: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const feed = useOwnFeed();
   const [settings, setSettings] = useState(readSettings);
   const [about, setAbout] = useState(false);
-  const today = studyDay(new Date());
+  const today = useStudyDay();
   const place = `${seed.id}|${ctx.section ?? ""}|${today}`;
-  const [batches, setBatches] = useState(() => left.get(place)?.batches ?? 1);
+  // More was asked for on this day and place only: another starts with its own set.
+  const [more, setMore] = useState({ place, batches: 0 });
+  const batches = more.place === place && more.batches ? more.batches : (left.get(place)?.batches ?? 1);
   const root = useRef<HTMLDivElement>(null);
+  const memory = useMemory();
   useEffect(() => void loadOwnFeed(), []);
 
   const change = (next: Settings) => {
@@ -82,14 +88,22 @@ export const OwnFeed: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
     }
   };
 
-  const ready = feed.status === "ready" && store.mode !== "loading" && nodes.size > 0;
+  // Marks made in another list are kept under that list's id of the work.
+  const unknown = useMemo(() => {
+    const here = new Set(seed.entries.map((e) => e.id));
+    return ctx.papersPending ? [] : feed.highlights.map((h) => h.paper_id).filter((id) => !here.has(id));
+  }, [seed, feed.highlights, ctx.papersPending]);
+  const elsewhere = useEntryPapersLoad(unknown, nodes);
+  // A set is chosen once for the day, so not before everything it is chosen from is here.
+  const ready = feed.status === "ready" && (store.mode === "database" || store.mode === "browser") && nodes.size > 0 && !ctx.papersPending && !elsewhere.loading && (!settings.memory || memory.ready || memory.unread);
   const key = `${place}|${JSON.stringify(settings)}`;
   const items = useMemo(() => {
     if (!ready) return [];
-    const notes: OwnNotes[] = seed.entries.map((e) => ({ entry: e.id, notes: store.notesFor(e.id), updated_at: store.rows.get(e.id)?.updated_at ?? "" })).filter((n) => n.notes.trim());
-    return ownItems(seed, links, nodes, feed.highlights, notes, ctx.section);
+    const notes: OwnNotes[] = seed.entries.map((e) => ({ entry: e.id, notes: store.notesFor(e.id), updated_at: store.rows.get(e.id)?.notes_updated_at ?? store.rows.get(e.id)?.updated_at ?? "" })).filter((n) => n.notes.trim());
+    const highlights = feed.highlights.map((h) => (elsewhere.papers.has(h.paper_id) ? { ...h, paper_id: elsewhere.papers.get(h.paper_id)!.paper_id } : h));
+    return ownItems(seed, links, nodes, highlights, notes, ctx.section);
     // Notes change with every key typed elsewhere: read when the feed is opened, like the highlights.
-  }, [ready, seed, links, nodes, feed.highlights, ctx.section]);
+  }, [ready, seed, links, nodes, feed.highlights, elsewhere.papers, ctx.section]);
   const rows = useMemo(() => {
     if (!items.length) return [];
     const had = kept.get(key);
@@ -103,11 +117,11 @@ export const OwnFeed: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
       priorityOf: (id) => priority.get(id),
       themes: new Map(seed.themes.map((t) => [t.id, t.title])),
       keywordsOf: (id) => nodes.get(id)?.candidate?.keywords ?? nodes.get(id)?.keywords ?? [],
+      // Only that a highlight has a prompt, and its day: never how a review went (docs/specs/memory.md, section 3).
+      memory: settings.memory ? new Map(memory.prompts.filter((p) => isReviewable(p) && p.source_ref).map((p) => [`${p.source_kind}:${p.source_ref}`, p.due_on])) : undefined,
     };
-    const all = rankFeed(items, feed.events, project, today, batches, config);
-    // What was on the page already stays as it was; only the new batches are taken from this.
-    const shown = new Set((had ?? []).flat().map((p) => p.item.id));
-    const next = had ? [...had, ...all.slice(had.length).map((b) => b.filter((p) => !shown.has(p.item.id)))] : all;
+    // What was on the page already stays as it was.
+    const next = [...(had ?? []), ...rankFeed(items, feed.events, project, today, batches, config, (had ?? []).map((b) => b.map((p) => p.item.id)))];
     kept.set(key, next);
     return next;
     // Today's own events do not change today's set, so it is not worked out again for them.
@@ -128,16 +142,16 @@ export const OwnFeed: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
 
   const onToday = useMemo(() => {
     const m = new Map<string, Set<string>>();
-    for (const [item, kind, day] of feed.events) if (day === today || kind === "hide") (m.get(item) ?? m.set(item, new Set()).get(item)!).add(kind);
+    for (const [item, kind, day] of underOneId(items, feed.events)) if (day === today || kind === "hide") (m.get(item) ?? m.set(item, new Set()).get(item)!).add(kind);
     return m;
-  }, [feed.events, today]);
+  }, [items, feed.events, today]);
 
   const flat = rows.flat();
   const ended = ready && flat.length > 0 && rows.length < batches;
   return (
     <div ref={root} className="of-root">
       <div className="of-top">
-        <p className="fd-line">{ready && flat.length > 0 ? `${flat.length} of your ${items.length} highlights and notes, chosen for today.` : feed.status === "error" ? "" : ready ? "" : "Loading your highlights..."}</p>
+        <p className="fd-line">{ready && flat.length > 0 ? `${flat.length} of your ${items.length} highlights and notes, chosen for today.` : feed.status === "error" || store.mode === "error" || ready ? "" : "Loading your highlights..."}</p>
         <button type="button" className="fd-link" aria-expanded={about} aria-controls="of-about" onClick={() => setAbout(!about)}>
           How these are chosen
         </button>
@@ -151,8 +165,14 @@ export const OwnFeed: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
           </button>
         </p>
       )}
+      {store.mode === "error" && (
+        <p className="fd-line fd-line-bad" role="alert">
+          Your notes on this list could not be loaded, so today's set is not chosen yet.
+        </p>
+      )}
       <SaveLine saved={feed.saved} />
-      {ready && items.length === 0 && <p className="fd-empty">Nothing of yours {ctx.section ? "in this section" : "on this list"} yet. Highlight something in an abstract or a full text, or write a note on a paper, and it comes up here.</p>}
+      {ready && feed.noDatabase && <p className="fd-empty">Your highlights are read from the database, and there is none here. Only your notes come up.</p>}
+      {ready && items.length === 0 && !feed.noDatabase && <p className="fd-empty">Nothing of yours {ctx.section ? "in this section" : "on this list"} yet. Highlight something in an abstract or a full text, or write a note on a paper, and it comes up here.</p>}
       {ready && items.length > 0 && flat.length === 0 && <p className="fd-empty">Nothing is due back today. What you have seen here returns after a few days.</p>}
       {group(flat).map((g) => (
         <Card key={g.map((p) => p.item.id).join("+")} picks={g} ctx={ctx} today={today} answers={onToday} />
@@ -161,7 +181,7 @@ export const OwnFeed: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
         <div className="of-end">
           <p>{ended ? "That is everything for today." : "That is today's set. You are done unless you want more."}</p>
           {!ended && (
-            <button type="button" className="tab-btn" onClick={() => setBatches(batches + 1)}>
+            <button type="button" className="tab-btn" onClick={() => setMore({ place, batches: batches + 1 })}>
               Show {FEED_DEFAULTS.moreSize} more
             </button>
           )}
@@ -170,6 +190,23 @@ export const OwnFeed: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
     </div>
   );
 };
+
+/** The study day, turned over on a page that is left open. */
+function useStudyDay(): string {
+  const [day, setDay] = useState(() => studyDay(new Date()));
+  useEffect(() => {
+    const look = () => setDay(studyDay(new Date()));
+    const timer = window.setInterval(look, 60_000);
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("focus", look);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("focus", look);
+    };
+  }, []);
+  return day;
+}
 
 /** Pairs as one, in the order they come. */
 function group(picks: readonly FeedPick[]): FeedPick[][] {
@@ -228,6 +265,10 @@ const About: React.FC<{ settings: Settings; onChange: (s: Settings) => void }> =
       <label className="of-check">
         <input type="checkbox" checked={settings.reveal} onChange={(e) => onChange({ ...settings, reveal: e.target.checked })} />
         Hide my comment (or the quotation) on ones I have seen a few times, until I tap
+      </label>
+      <label className="of-check">
+        <input type="checkbox" checked={settings.memory} onChange={(e) => onChange({ ...settings, memory: e.target.checked })} />
+        Keep a highlight away for {FEED_DEFAULTS.memoryGap} days either side of the day its Memory prompt is due
       </label>
       {changed && (
         <button type="button" className="fd-link" onClick={() => onChange({ ...settings, weights: FEED_DEFAULTS.weights })}>
@@ -382,7 +423,7 @@ function openItem(ctx: ProjectCtx, item: OwnItem): void {
   if (item.kind === "abstract" || !ctx.onOpenReader) return ctx.onOpenPage(item.paperId, item.ref);
   if (item.kind === "text") return ctx.onOpenReader(item.paperId, null, item.ref);
   const mark = zoteroMarkId(item.ref);
-  rememberPassage(mark, { quote: item.quote, page: item.page });
+  rememberPassage(mark, { quote: item.raw ?? item.quote, page: item.page });
   ctx.onOpenReader(item.paperId, null, mark);
 }
 
@@ -396,13 +437,13 @@ const Card: React.FC<{ picks: FeedPick[]; ctx: ProjectCtx; today: string; answer
   const [why, setWhy] = useState(false);
   const has = (kind: string) => picks.every((p) => answers.get(p.item.id)?.has(kind));
   const add = (kind: string) => picks.forEach((p) => addFeedEvent(p.item.id, kind, today));
-  const drop = (kind: string, day?: string) => picks.forEach((p) => removeFeedEvent(p.item.id, kind, day));
+  const drop = (kind: string, day?: string) => picks.forEach((p) => [p.item.id, ...(p.item.also ?? [])].forEach((id) => removeFeedEvent(id, kind, day)));
   useSeen(ref, has("seen"), () => add("seen"));
 
-  // A prompt asked for here: once it has been written, the highlight can rest.
+  // A prompt asked for here: once it has been written, the highlight can rest. Those it had before do not count.
   const memory = useMemory();
-  const [asked, setAsked] = useState(false);
-  const written = asked && memory.prompts.some((p) => p.source_ref === item.ref && p.source_kind === item.kind);
+  const [asked, setAsked] = useState<ReadonlySet<string> | null>(null);
+  const written = !!asked && memory.prompts.some((p) => !asked.has(p.id) && p.source_ref === item.ref && p.source_kind === item.kind);
   useEffect(() => {
     if (written) addFeedEvent(item.id, "prompt", today);
   }, [written, item.id, today]);
@@ -481,7 +522,7 @@ const Card: React.FC<{ picks: FeedPick[]; ctx: ProjectCtx; today: string; answer
               label={written || has("prompt") ? "A prompt is written from this" : "Make a Memory prompt"}
               on={written || has("prompt")}
               onClick={() => {
-                setAsked(true);
+                setAsked(new Set(memory.prompts.map((p) => p.id)));
                 composePrompt({ kind: item.kind as "abstract" | "text" | "zotero", paper_id: item.paperId, ref: item.ref, quote: item.quote, page: item.page, note: item.comment || undefined });
               }}
             >

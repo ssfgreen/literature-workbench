@@ -52,7 +52,7 @@ export const FEED_DEFAULTS = {
   maxPairs: 2,
   /** From this level an item with a comment hides one half behind a tap. */
   revealFromLevel: 2 as number | null,
-  /** Days around a Memory prompt's due day that its highlight stays away. Used only with `memory` given. */
+  /** Days around a Memory prompt's due day that its highlight stays away: seen just before, the answer would be recognised and not recalled. */
   memoryGap: 3,
 };
 export type FeedConfig = typeof FEED_DEFAULTS;
@@ -60,6 +60,12 @@ export type FeedConfig = typeof FEED_DEFAULTS;
 /** What the owner can answer. `open` is going to the passage, which counts as wanting more. */
 export const RESPONSES = ["more", "less", "prompt", "open", "forgot", "hide"] as const;
 export type FeedResponse = (typeof RESPONSES)[number];
+
+/** The record under the id each item goes by now: a passage marked twice has had two. */
+export function underOneId(items: readonly Pick<OwnItem, "id" | "also">[], events: readonly FeedEvent[]): readonly FeedEvent[] {
+  const now = new Map(items.flatMap((i) => (i.also ?? []).map((a) => [a, i.id] as const)));
+  return now.size ? events.map((e): FeedEvent => (now.has(e[0]) ? [now.get(e[0])!, e[1], e[2]] : e)) : events;
+}
 
 // ---- What happened to an item --------------------------------------------------------------------
 
@@ -149,7 +155,7 @@ export interface FeedProject {
   themes: ReadonlyMap<string, string>;
   /** A paper's keywords. */
   keywordsOf: (paperId: string) => readonly string[];
-  /** Items with an active Memory prompt, and the day it is due. Left out unless the owner allows the feed to read it. */
+  /** Items with an active Memory prompt, and the day it is due. Left out when the owner has switched that off. */
   memory?: ReadonlyMap<string, string>;
 }
 
@@ -205,9 +211,11 @@ const similarity = (shared: number, a: number, b: number): number => (shared ? s
 
 /**
  * The day's items: the first `dailySize`, then `moreSize` more for each further batch, each batch chosen
- * by the same rules. A later batch never changes an earlier one.
+ * by the same rules. A later batch never changes an earlier one. With `shown`, the item ids of the batches
+ * already on the page, only those after them are given.
  */
-export function rankFeed(items: readonly OwnItem[], events: readonly FeedEvent[], project: FeedProject, today: string, batches = 1, config: FeedConfig = FEED_DEFAULTS): FeedPick[][] {
+export function rankFeed(items: readonly OwnItem[], events: readonly FeedEvent[], project: FeedProject, today: string, batches = 1, config: FeedConfig = FEED_DEFAULTS, shown: readonly (readonly string[])[] = []): FeedPick[][] {
+  events = underOneId(items, events);
   const histories = historyOf(events, today, config);
   const words = new Map(items.map((i) => [i.id, contentWords(`${i.quote} ${i.heading} ${i.comment}`)]));
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -236,7 +244,7 @@ export function rankFeed(items: readonly OwnItem[], events: readonly FeedEvent[]
     if (h?.hidden) continue;
     const returning = !!h?.lastShown;
     if (returning && today < h!.nextDue) continue;
-    const prompt = project.memory?.get(item.id);
+    const prompt = project.memory && [item.id, ...(item.also ?? [])].map((id) => project.memory!.get(id)).find(Boolean);
     if (prompt && Math.abs(daysBetween(today, prompt)) <= config.memoryGap) continue;
     if (prompt && returning && daysBetween(h!.lastShown, today) < config.intervals[config.intervals.length - 1]) continue;
     const mine = words.get(item.id)!;
@@ -293,8 +301,14 @@ export function rankFeed(items: readonly OwnItem[], events: readonly FeedEvent[]
   const w = config.weights;
   const total = (c: Candidate): number => w.relevance * c.parts.relevance + w.timing * c.parts.timing + w.novelty * (1 - c.alike) + w.taste * c.parts.taste + w.chance * c.parts.chance;
   const gone = new Set<number>();
+  for (const id of shown.flat()) {
+    const at = pool.findIndex((c) => c.item.id === id);
+    if (at >= 0) gone.add(at);
+    const item = byId.get(id);
+    if (item) for (const i of notice({ item, words: words.get(id)! })) gone.add(i);
+  }
   const out: FeedPick[][] = [];
-  for (let b = 0; b < batches; b++) {
+  for (let b = shown.length; b < batches; b++) {
     const size = b === 0 ? config.dailySize : config.moreSize;
     const share = size / config.dailySize;
     const owed = { new: Math.round(config.minNew * share), returning: Math.round(config.minReturning * share), wild: Math.round(config.wildcards * share) };

@@ -10,7 +10,7 @@
 //   GET ?seed=example-project
 //       -> ProjectSeed JSON (or 404 / 503)
 //   GET ?project=example-project
-//       -> { ok, configured, passcodeRequired, rows: [{ entry_id, status?, priority?, notes?, notes_rev, updated_at }] }
+//       -> { ok, configured, passcodeRequired, rows: [{ entry_id, status?, priority?, notes?, notes_rev, updated_at, notes_updated_at? }] }
 //   POST { project, update: [{ entry_id, status?, priority?, notes?, base_rev? }, ...] }
 //       -> { ok, rows, conflicts: [entry_id, ...] } with every row of the project
 //
@@ -135,6 +135,7 @@ function rowOut(r) {
     ...(r.notes ? { notes: String(r.notes) } : {}),
     notes_rev: Number(r.notes_rev) || 0,
     updated_at: String(r.updated_at),
+    ...(r.notes && r.notes_updated_at ? { notes_updated_at: String(r.notes_updated_at) } : {}),
   };
 }
 
@@ -174,7 +175,7 @@ export function createProjectsHandler(deps = { dbConfigured, query, writeBatch }
 
   async function allRows(project) {
     const rows = await deps.query(
-      "SELECT entry_id, status, priority, notes, notes_rev, updated_at FROM project_entry_state WHERE project_id = ? ORDER BY entry_id",
+      "SELECT entry_id, status, priority, notes, notes_rev, updated_at, notes_updated_at FROM project_entry_state WHERE project_id = ? ORDER BY entry_id",
       [project]
     );
     return rows.map(rowOut);

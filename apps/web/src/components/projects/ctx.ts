@@ -30,6 +30,8 @@ export interface ProjectCtx {
   /** True while the owner's state is loading or could not be loaded: controls are disabled. */
   locked: boolean;
   nodes: Map<string, PaperNode>;
+  /** The catalogue's papers are still arriving: those on screen are only the first of them. */
+  papersPending: boolean;
   /** Opens a paper's page, at one of the owner's highlights on its abstract when one is given. */
   onOpenPage: (id: string, markId?: string) => void;
   onSelectPaper: (id: string) => void;

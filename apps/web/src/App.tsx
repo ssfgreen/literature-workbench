@@ -1646,6 +1646,7 @@ export const App: React.FC = () => {
           <ProjectView
             list={readingList}
             nodes={allNodesMap}
+            papersPending={data.partial === "core" && bgStatus.kind !== "error"}
             onOpenPage={openPaperPage}
             onOpenReader={openReader}
             onSelectPaper={showInGraph}

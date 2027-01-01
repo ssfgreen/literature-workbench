@@ -56,15 +56,28 @@ async function loadPassage(markId: string, paperId: string): Promise<void> {
 /** The full text's own container: a passage is not looked for in the page around it. */
 const TEXT = ".fr-page-shell .learn-text, .fr-page-shell .fr-text";
 
-/** Where a Zotero highlight's words are in the text shown, on its own page where more than one has them. */
-function passageRange({ quote, page }: Passage): Range | null {
+/** How long a match on another page than the highlight's own is held back: its page may not be drawn yet. */
+const OTHER_PAGE_MS = 8000;
+
+/**
+ * Where a Zotero highlight's words are in the text shown, on its own page where more than one has them.
+ * `settle`: take the nearest page's when its own has none.
+ */
+function passageRange({ quote, page }: Passage, settle: boolean): Range | null {
   const nodes: Text[] = [];
   const starts: number[] = [];
+  // A page is an element around its text, or a line before it.
+  const pages: Array<{ page: number; from: number }> = [];
   let text = "";
   for (const root of document.querySelectorAll<HTMLElement>(TEXT)) {
     if (!root.getClientRects().length || root.parentElement?.closest(TEXT)) continue;
-    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     while (walk.nextNode()) {
+      if (walk.currentNode instanceof Element) {
+        const at = Number((walk.currentNode as HTMLElement).dataset?.page);
+        if (at) pages.push({ page: at, from: text.length });
+        continue;
+      }
       nodes.push(walk.currentNode as Text);
       starts.push(text.length);
       text += (walk.currentNode as Text).data;
@@ -81,8 +94,11 @@ function passageRange({ quote, page }: Passage): Range | null {
   };
   const found = passagesIn(text, quote);
   if (!found.length) return null;
-  const pageOf = (offset: number) => Number(nodes[nodeAt(offset)].parentElement?.closest<HTMLElement>("[data-page]")?.dataset.page) || null;
-  const best = found.find((f) => page !== null && pageOf(f.from) === page) ?? found[0];
+  // What stands before the first page is the abstract, which is on the first.
+  const pageOf = (offset: number) => pages.filter((p) => p.from <= offset).pop()?.page ?? 1;
+  const off = (f: { from: number }) => (page === null || !pages.length ? 0 : Math.abs(pageOf(f.from) - page));
+  const best = found.reduce((a, b) => (off(b) < off(a) ? b : a));
+  if (off(best) && !settle) return null;
   const range = document.createRange();
   const a = nodeAt(best.from);
   const b = nodeAt(best.to - 1);
@@ -130,7 +146,7 @@ export function revealMark(id: string, paperId?: string): void {
   const passage = (): Range | null => {
     if (range?.startContainer.isConnected && range.getClientRects().length) return range;
     const p = passages.get(id);
-    return (range = p ? passageRange(p) : null);
+    return (range = p ? passageRange(p, Date.now() - began > OTHER_PAGE_MS) : null);
   };
   let timer = 0;
   let found = 0;

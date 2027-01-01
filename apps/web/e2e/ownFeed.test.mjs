@@ -63,7 +63,7 @@ const HIGHLIGHTS = [
 ];
 const NOTE = "## Use to me\n- Compare their rota with mine\n- Ask about the second term";
 
-async function open(options, { events = [["text:back", "seen", daysAgo(60)], ["text:back", "seen", daysAgo(40)]], highlights = HIGHLIGHTS, post = 200 } = {}) {
+async function open(options, { events = [["text:back", "seen", daysAgo(60)], ["text:back", "seen", daysAgo(40)]], highlights = HIGHLIGHTS, post = 200, refuse = null, prompts = [] } = {}) {
   const page = await browser.newPage(options);
   page.setDefaultTimeout(8000);
   const db = { add: [], remove: [] };
@@ -102,11 +102,14 @@ async function open(options, { events = [["text:back", "seen", daysAgo(60)], ["t
         return json({ ok: true, items: [] });
       case "/api/own-feed":
         if (!body) return json({ ok: true, configured: true, highlights, events });
+        if (refuse && body.add.some((e) => refuse(e))) return json({ ok: false, error: "Bad event." }, 400);
         if (post === 200) {
           db.add.push(...body.add);
           db.remove.push(...body.remove);
         }
         return json({ ok: post === 200, configured: true }, post);
+      case "/api/memory":
+        return json({ ok: true, configured: true, passcodeRequired: false, prompts, stats: {} });
       case "/api/abstract-highlights":
         return json({ ok: true, configured: true, passcodeRequired: false, rows: [{ id: "gap", paper_id: "smoke-paper-one", start: ABSTRACT.indexOf(GAP), end: ABSTRACT.indexOf(GAP) + GAP.length, quote: GAP, colour: "purple", comment: "Same gap as mine", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" }] });
       case "/api/paper-marks": {
@@ -249,6 +252,28 @@ test("an answer the database refuses stays in the browser and is sent the next t
   const { page, errors } = await open(PHONE, { post: 401 });
   await page.getByText("Enter the sync passcode so the feed remembers").waitFor();
   assert.match(await page.evaluate(() => localStorage.getItem("lit_own_feed_v1")), /"ops":\[\{"op":"add"/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("one answer the database will not take does not hold up the others", async () => {
+  const { page, db, card, errors } = await open(PHONE, { refuse: (e) => e.item === "text:plain" && e.kind === "more" });
+  await card("Those who kept").getByRole("button", { name: "More like this" }).tap();
+  await card("Half the group").getByRole("button", { name: "More like this" }).tap();
+  await until(() => db.add.some((e) => e.item === "text:margin" && e.kind === "more"), "the other answer");
+  await until(() => page.evaluate(() => JSON.parse(localStorage.getItem("lit_own_feed_v1")).ops.length === 0), "nothing is left over");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a highlight whose Memory prompt is due stays away, until that is switched off", async () => {
+  const prompt = { id: "prompt-plain-1", paper_id: "p3", paper_label: "Example 2021", paper_title: "Invented Work 3", question: "What did they put it down to?", answer: "Habit.", source_kind: "text", source_ref: "plain", quote: null, page: 2, at_offset: null, state: "active", origin: "owner", level: 0, due_on: daysAgo(-1), anchor_on: daysAgo(0), reviews: 0, lapses: 0, created_at: `${daysAgo(0)}T08:00:00Z`, updated_at: `${daysAgo(0)}T08:00:00Z` };
+  const { page, card, errors } = await open(PHONE, { prompts: [prompt] });
+  assert.equal(await card("Those who kept").count(), 0);
+  assert.equal(await card("Half the group").count(), 1);
+  await page.getByRole("button", { name: "How these are chosen" }).tap();
+  await page.getByRole("checkbox", { name: /Memory prompt is due/ }).tap();
+  await card("Those who kept").waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });

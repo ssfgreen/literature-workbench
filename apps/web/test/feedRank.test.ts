@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addDays } from "@lit-workbench/core/memory";
-import { FEED_DEFAULTS, contentWords, historyOf, rankFeed, type FeedConfig, type FeedPick, type FeedProject } from "../src/utils/feedRank.ts";
+import { FEED_DEFAULTS, contentWords, historyOf, rankFeed, underOneId, type FeedConfig, type FeedPick, type FeedProject } from "../src/utils/feedRank.ts";
 import { layoutOf, type OwnItem } from "../src/utils/ownFeed.ts";
 import type { FeedEvent } from "../src/utils/ownFeedStore.ts";
 import type { ProjectEntry } from "../src/utils/projectTypes.ts";
@@ -175,4 +175,21 @@ test("neighbours differ in paper and in layout where they can", () => {
   assert.ok(next.every(([a, b]) => a.item.paperId !== b.item.paperId));
   const repeats = next.filter(([a, b]) => layoutOf(a.item) === layoutOf(b.item)).length;
   assert.ok(repeats <= 4, `${repeats} neighbours with one layout`);
+});
+
+test("after some are hidden, asking for more gives those not shown yet", () => {
+  const items = many(25);
+  const [first] = rank(items);
+  const ids = first.map((p) => p.item.id);
+  const hides = ids.slice(0, 5).map((id): FeedEvent => [id, "hide", TODAY]);
+  const [next, ...none] = rankFeed(items, hides, PROJECT, TODAY, 2, EXACT, [ids]);
+  assert.equal(none.length, 0);
+  assert.deepEqual(next.map((p) => p.item.id).sort(), items.map((i) => i.id).filter((id) => !ids.includes(id)).sort());
+});
+
+test("a passage marked twice has one history, whichever mark it goes by now", () => {
+  const one = item("m", { id: "zotero:A/K", also: ["text:m1"] });
+  assert.deepEqual(underOneId([one], [["text:m1", "seen", ago(1)]]), [["zotero:A/K", "seen", ago(1)]]);
+  assert.deepEqual(rank([one], [["text:m1", "hide", ago(9)]]), []);
+  assert.deepEqual(rank([one], [], { project: { memory: new Map([["text:m1", TODAY]]) } }), []);
 });

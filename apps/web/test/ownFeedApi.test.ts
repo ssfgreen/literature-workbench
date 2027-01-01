@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@libsql/client";
 import { addDays } from "@lit-workbench/core/memory";
-import { createOwnFeedHandler } from "../api/_routes/own-feed.js";
+import { createOwnFeedHandler, withinSize } from "../api/_routes/own-feed.js";
 
 type Client = ReturnType<typeof createClient>;
 type Call = (method: string, body?: unknown, query?: Record<string, string>) => Promise<{ status: number; body: Record<string, any> }>;
@@ -66,4 +66,17 @@ test("highlights come from every place, each with when it was made", () =>
       INSERT INTO paper_marks VALUES ('m1','p3','A passage of a full text.','also mine','red',7,'2026-01-02','2026-01-04');`);
     const { highlights } = (await call("GET")).body;
     assert.deepEqual(highlights.map((h: any) => [h.kind, h.ref, h.comment, h.page, h.made]), [["abstract", "h1", "mine", null, "2026-01-01"], ["text", "m1", "also mine", 7, "2026-01-02"], ["zotero", "A1/K1", null, 4, "2026-01-03"]]);
+  }));
+
+test("a mark under a screening record comes under its paper, and an answer keeps to the size the host allows", () =>
+  withDb(async (client, call) => {
+    await client.executeMultiple(`
+      CREATE TABLE paper_marks (id TEXT, work_id TEXT, quote TEXT, comment TEXT, color TEXT, page INTEGER, created_at TEXT, updated_at TEXT);
+      INSERT INTO paper_marks VALUES ('m1','scr-1','A passage of a full text.','','red',7,'2026-01-02','2026-01-04'), ('m2','scr-2','Another passage of one.','','red',7,'2026-01-02','2026-01-03');
+      CREATE TABLE screening_log (id TEXT, title TEXT, decision TEXT, paper_id TEXT);
+      INSERT INTO screening_log VALUES ('scr-1','T','include','okafor2021');
+      CREATE TABLE papers (id TEXT);
+      INSERT INTO papers VALUES ('okafor2021');`);
+    assert.deepEqual((await call("GET")).body.highlights.map((h: any) => h.paper_id), ["okafor2021", "scr-2"]);
+    assert.deepEqual(withinSize([{ a: "xxxx" }, { a: "yyyy" }, { a: "zzzz" }], 28), [{ a: "xxxx" }, { a: "yyyy" }]);
   }));

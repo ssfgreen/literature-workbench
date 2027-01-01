@@ -33,6 +33,8 @@ export interface ProjectEntryState {
   notes?: string;
   notes_rev: number;
   updated_at: string;
+  /** When the note itself last changed, where the database knows. */
+  notes_updated_at?: string;
 }
 
 /** A note typed in this browser that the server has not confirmed yet. */
@@ -150,6 +152,7 @@ export function cleanRows(raw: unknown): ProjectEntryState[] {
       ...(typeof r.notes === "string" && r.notes ? { notes: r.notes } : {}),
       notes_rev: Number.isInteger(Number(r.notes_rev)) ? Number(r.notes_rev) : 0,
       updated_at: typeof r.updated_at === "string" ? r.updated_at : "",
+      ...(typeof r.notes_updated_at === "string" ? { notes_updated_at: r.notes_updated_at } : {}),
     });
   }
   return out.sort((a, b) => a.entry_id.localeCompare(b.entry_id));
@@ -207,8 +210,11 @@ export function applyRequest(
         row = { entry_id: u.entry_id, notes_rev: 0, updated_at: now };
         byId.set(u.entry_id, row);
       }
-      if (u.notes) row.notes = u.notes;
-      else delete row.notes;
+      if (u.notes) Object.assign(row, { notes: u.notes, notes_updated_at: now });
+      else {
+        delete row.notes;
+        delete row.notes_updated_at;
+      }
       row.notes_rev += 1;
       row.updated_at = now;
     }

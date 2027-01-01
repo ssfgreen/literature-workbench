@@ -23,7 +23,7 @@ test("a highlight is an item with its type, paper and place, under either id of 
 
 test("a passage marked in two places comes once: the one with a comment", () => {
   const got = items([highlight({ kind: "zotero", ref: "A/K", quote: "Recall fell, once the gadget was  removed", made: "2026-03-01" }), highlight({ comment: "mine" })]);
-  assert.deepEqual(got.map((i) => i.id), ["text:m1"]);
+  assert.deepEqual(got.map((i) => [i.id, i.also]), [["text:m1", ["zotero:A/K"]]]);
 });
 
 test("a comment from Zotero comes without its tags, and a paper without authors by its title alone", () => {
@@ -70,6 +70,7 @@ test("changes lie over the record, and the last one on a thing wins", () => {
   assert.deepEqual(applyFeedOps(base, undone), [["text:a", "seen", "2026-01-01"]]);
   const write = nextFeedWrite(ops)!;
   assert.deepEqual(write.body, { add: [{ item: "text:a", kind: "more", day: "2026-01-02" }], remove: [{ item: "text:a", kind: "hide" }] });
+  assert.equal(nextFeedWrite(ops, 1)!.sent.length, 1);
   assert.equal(nextFeedWrite([]), null);
 });
 

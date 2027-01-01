@@ -33,6 +33,8 @@ export interface FeedHighlight {
 export interface OwnItem {
   /** `<kind>:<ref>` for a highlight, `note:<notes project>:<entry>:<section>` for a note. */
   id: string;
+  /** The ids of the same passage marked elsewhere: what happened to those happened to this. */
+  also?: string[];
   kind: FeedHighlight["kind"] | "note";
   /** The highlight's own id where it is kept; for a note, its entry. */
   ref: string;
@@ -49,6 +51,8 @@ export interface OwnItem {
   type: string;
   /** The authors' words, verbatim; "" for a note. */
   quote: string;
+  /** The quotation as it was stored, with what is left out on screen: for finding it in the text. */
+  raw?: string;
   /** The owner's words: the highlight's comment, or the section of the note as Markdown. */
   comment: string;
   /** A note's section ("Use to me"); "" for a highlight. */
@@ -144,10 +148,11 @@ export function ownItems(
     const at = paperOf(h.paper_id);
     const quote = at ? readableQuote(h.quote) : "";
     if (!at || !quote) continue;
-    const item: OwnItem = { id: `${h.kind}:${h.ref}`, kind: h.kind, ref: h.ref, ...at, type: paletteOf(h.colour).cls, quote, comment: plainComment(h.comment ?? ""), heading: "", page: h.page, day: dayOf(h.made || h.when) };
+    const item: OwnItem = { id: `${h.kind}:${h.ref}`, kind: h.kind, ref: h.ref, ...at, type: paletteOf(h.colour).cls, quote, raw: h.quote, comment: plainComment(h.comment ?? ""), heading: "", page: h.page, day: dayOf(h.made || h.when) };
     const key = `${at.paperId}\n${sameWords(quote)}`;
     const had = kept.get(key);
-    if (!had || (item.comment && !had.comment) || (!!item.comment === !!had.comment && item.day > had.day)) kept.set(key, item);
+    if (!had || (item.comment && !had.comment) || (!!item.comment === !!had.comment && item.day > had.day)) kept.set(key, had ? { ...item, also: [had.id, ...(had.also ?? [])] } : item);
+    else kept.set(key, { ...had, also: [...(had.also ?? []), item.id] });
   }
   const out = [...kept.values()];
   const project = seed.notes_from ?? seed.id;

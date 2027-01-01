@@ -60,9 +60,11 @@ tap, so that there is something to recall. A switch in the page turns this off.
 
 ## Memory
 
-Write a prompt from a card opens the Memory composer as it is anywhere else. The feed does not read the state of
-any prompt (docs/specs/memory.md keeps review results to Memory). `rankFeed` takes an optional `memory` map of due
-days, so that a highlight could wait while its prompt is near; nothing passes it, and that is for the owner to decide.
+Write a prompt from a card opens the Memory composer as it is anywhere else. The feed reads two things of a prompt:
+that a highlight has an active one, and the day it is due. The highlight stays away for 3 days either side of that
+day, since seeing the passage just before would turn recall into recognition, and once shown it otherwise waits the
+longest interval. How a review went is never read, and nothing is written to Memory (docs/specs/memory.md, section 3,
+rule 4). It is on to begin with, and a switch in the page turns it off.
 
 ## What is a guess
 

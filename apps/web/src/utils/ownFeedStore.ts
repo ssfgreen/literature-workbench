@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import { isMemoryDay } from "@lit-workbench/core/memory";
 import { isLiveDataSource } from "./dataSource.ts";
 import type { FeedHighlight } from "./ownFeed.ts";
+import { isSignedOut } from "./signedOut.ts";
 import { classifyGet } from "./storeStatus.ts";
 import { syncPasscodeHeaders } from "./syncAuth.ts";
 import { timeoutSignal } from "./timeoutSignal.ts";
@@ -26,9 +27,13 @@ export interface OwnFeedData {
   events: readonly FeedEvent[];
   /** "passcode": the database wants the sync passcode before it keeps anything. */
   saved: "browser" | "database" | "passcode" | "error";
+  /** There is no database, so there are no highlights to read. */
+  noDatabase?: boolean;
 }
 
 export const OWN_FEED_KEY = "lit_own_feed_v1";
+/** Changes with every write the database took, in any tab, so that a read begun before one is known to be old. */
+const REV_KEY = "lit_own_feed_rev_v1";
 const SEND_AFTER_MS = 1500;
 const MAX_CHANGES = 500;
 
@@ -55,9 +60,9 @@ export function queueFeedOp(ops: readonly FeedOp[], next: FeedOp): FeedOp[] {
  * The next request. The server does the removals of a request before its additions, so the changes are
  * cut where a removal comes after an addition to the same item and kind.
  */
-export function nextFeedWrite(ops: readonly FeedOp[]): { body: { add: Array<Omit<FeedOp, "op">>; remove: Array<Omit<FeedOp, "op">> }; sent: FeedOp[] } | null {
+export function nextFeedWrite(ops: readonly FeedOp[], max = MAX_CHANGES): { body: { add: Array<Omit<FeedOp, "op">>; remove: Array<Omit<FeedOp, "op">> }; sent: FeedOp[] } | null {
   const sent: FeedOp[] = [];
-  for (const o of ops.slice(0, MAX_CHANGES)) {
+  for (const o of ops.slice(0, max)) {
     if (o.op === "remove" && sent.some((s) => s.op === "add" && s.item === o.item && s.kind === o.kind)) break;
     sent.push(o);
   }
@@ -96,6 +101,11 @@ let configured = false;
 let reading: Promise<void> | null = null;
 let sending = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
+/** How many changes go in one request: fewer while looking for one that the server refuses. */
+let limit = MAX_CHANGES;
+/** The browser does not take what is stored: this tab's own copy is then the one that counts. */
+let blocked = false;
+let writes = 0;
 const listeners = new Set<() => void>();
 
 const set = (patch: Partial<OwnFeedData>) => {
@@ -107,37 +117,70 @@ const keep = () => {
     localStorage.setItem(OWN_FEED_KEY, JSON.stringify({ events: base, ops }));
   } catch {
     // Storage full or blocked: what is not sent yet lives for this visit only.
+    blocked = true;
   }
 };
-const kept = () => {
+/** Takes up what another tab stored meanwhile: the browser has one record, shared by its tabs. */
+const takeStored = () => {
+  if (blocked) return;
   try {
-    return parseStoredFeed(localStorage.getItem(OWN_FEED_KEY));
+    const raw = localStorage.getItem(OWN_FEED_KEY);
+    if (raw !== null) ({ events: base, ops } = parseStoredFeed(raw));
   } catch {
-    return parseStoredFeed(null);
+    blocked = true;
   }
 };
+const revision = (): string => {
+  try {
+    return `${writes}|${localStorage.getItem(REV_KEY) ?? ""}`;
+  } catch {
+    return String(writes);
+  }
+};
+const wrote = () => {
+  writes++;
+  try {
+    localStorage.setItem(REV_KEY, Math.random().toString(36).slice(2));
+  } catch {
+    // This tab's own count is enough for its own reads.
+  }
+};
+
+async function readFeed(): Promise<void> {
+  const got = async (url: string) => {
+    const res = await fetch(url, { signal: timeoutSignal(30000) });
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const kind = classifyGet(res.status, body);
+    if (kind === "failed" || (kind === "ok" && !body)) throw new Error("failed");
+    return kind === "ok" ? body : null;
+  };
+  let rev = revision();
+  const body = await got("/api/own-feed");
+  if (!body) return set({ status: "ready", noDatabase: true });
+  let events = body.events;
+  // An answer saved while this was read may not be in it.
+  for (let i = 0; i < 3 && rev !== revision(); i++) {
+    rev = revision();
+    events = (await got("/api/own-feed?events=1"))?.events;
+  }
+  configured = true;
+  takeStored();
+  if (rev === revision()) base = listOf(events, asEvent);
+  keep();
+  set({ status: "ready", highlights: Array.isArray(body.highlights) ? (body.highlights as FeedHighlight[]) : [], events: applyFeedOps(base, ops), ...(ops.length ? {} : { saved: "database" }) });
+  if (ops.length) void send();
+}
 
 /** Reads the feed's material again. What is on screen stays until the answer is here. */
 export function loadOwnFeed(): Promise<void> {
   reading ??= (async () => {
     if (data.status !== "ready") {
-      const stored = kept();
-      base = stored.events;
-      ops = stored.ops;
+      takeStored();
       set({ status: "loading", events: applyFeedOps(base, ops) });
     }
-    if (!isLiveDataSource()) return set({ status: "ready" });
+    if (!isLiveDataSource()) return set({ status: "ready", noDatabase: true });
     try {
-      const res = await fetch("/api/own-feed", { signal: timeoutSignal(30000) });
-      const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-      const kind = classifyGet(res.status, body);
-      if (kind === "unconfigured") return set({ status: "ready" });
-      if (kind === "failed" || !body) throw new Error("failed");
-      configured = true;
-      base = listOf(body.events, asEvent);
-      keep();
-      set({ status: "ready", highlights: Array.isArray(body.highlights) ? (body.highlights as FeedHighlight[]) : [], events: applyFeedOps(base, ops), ...(ops.length ? {} : { saved: "database" }) });
-      if (ops.length) void send();
+      await readFeed();
     } catch {
       // A feed that is already on screen stays.
       if (data.status !== "ready") set({ status: "error" });
@@ -146,32 +189,46 @@ export function loadOwnFeed(): Promise<void> {
   return reading;
 }
 
+const sameOp = (a: FeedOp, b: FeedOp) => a.op === b.op && a.item === b.item && a.kind === b.kind && a.day === b.day;
+
 async function send(passcode?: string, leaving = false): Promise<void> {
   if (timer) clearTimeout(timer);
   timer = null;
   if (!configured || sending) return;
-  const write = nextFeedWrite(ops);
+  takeStored();
+  const write = nextFeedWrite(ops, limit);
   if (!write) return;
   sending = true;
-  let ok = false;
+  let again = false;
   try {
     const res = await fetch("/api/own-feed", { method: "POST", keepalive: leaving, headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcode) }, body: JSON.stringify(write.body) });
-    ok = res.ok;
-    if (ok) {
-      base = applyFeedOps(base, write.sent);
-      ops = ops.filter((o) => !write.sent.includes(o));
+    // One change it will never take must not hold up the rest: halve until it is alone, then drop it.
+    const refused = res.status === 400;
+    if (refused && write.sent.length > 1) {
+      limit = Math.ceil(write.sent.length / 2);
+      again = true;
+    } else if (res.ok || refused) {
+      takeStored();
+      if (res.ok) {
+        base = applyFeedOps(base, write.sent);
+        wrote();
+      } else limit = MAX_CHANGES;
+      ops = ops.filter((o) => !write.sent.some((s) => sameOp(s, o)));
+      if (!ops.length) limit = MAX_CHANGES;
       keep();
-    }
-    set({ saved: ok ? "database" : res.status === 401 ? "passcode" : "error" });
+      again = ops.length > 0;
+      set({ saved: "database", events: applyFeedOps(base, ops) });
+    } else set({ saved: res.status === 401 && !isSignedOut(res) ? "passcode" : "error" });
   } catch {
     set({ saved: "error" });
   } finally {
     sending = false;
   }
-  if (ok && ops.length) void send();
+  if (again) void send();
 }
 
 function change(op: FeedOp): void {
+  takeStored();
   ops = queueFeedOp(ops, op);
   if (!configured) {
     // Nothing to send to: the record is kept as it is.
@@ -193,6 +250,13 @@ export const submitFeedPasscode = (passcode: string): void => void send(passcode
 if (typeof document !== "undefined")
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden" && ops.length) void send(undefined, true);
+  });
+
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (e) => {
+    if (e.key !== OWN_FEED_KEY || data.status === "loading") return;
+    takeStored();
+    set({ events: applyFeedOps(base, ops) });
   });
 
 const subscribe = (l: () => void) => {

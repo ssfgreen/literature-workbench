@@ -22,6 +22,7 @@ import "./projects.css";
 interface Props {
   list: ReadingList;
   nodes: Map<string, PaperNode>;
+  papersPending: boolean;
   onOpenPage: (id: string, markId?: string) => void;
   onSelectPaper: (id: string) => void;
   /** Opens a paper's full text, at a character offset when one is given (the Desk's "Open in full text"). */
@@ -29,7 +30,7 @@ interface Props {
 }
 
 /** One project of the Reading List tab: its header row, and the Table, Read, Desk or Feed view (the filters are in the sidebar). */
-export const ProjectView: React.FC<Props> = ({ list, nodes, onOpenPage, onSelectPaper, onOpenReader }) => {
+export const ProjectView: React.FC<Props> = ({ list, nodes, papersPending, onOpenPage, onSelectPaper, onOpenReader }) => {
   const nav = useProjectNav();
   const [item, setItem] = useState<ProjectIndexItem | null>(null);
   const [seed, setSeed] = useState<ProjectSeed | null>(null);
@@ -79,7 +80,7 @@ export const ProjectView: React.FC<Props> = ({ list, nodes, onOpenPage, onSelect
         </p>
       </div>
     );
-  return <Loaded seed={seed} list={list} nodes={nodes} onOpenPage={onOpenPage} onSelectPaper={onSelectPaper} onOpenReader={onOpenReader} />;
+  return <Loaded seed={seed} list={list} nodes={nodes} papersPending={papersPending} onOpenPage={onOpenPage} onSelectPaper={onSelectPaper} onOpenReader={onOpenReader} />;
 };
 
 /** The way back to a closed sidebar while there is no project header to hold it (loading, or the load failed). */
@@ -89,7 +90,7 @@ const WaitingOpener: React.FC = () => {
   return side && nav.sideClosed ? <SideOpener /> : null;
 };
 
-const Loaded: React.FC<Props & { seed: ProjectSeed }> = ({ seed, list, nodes, onOpenPage, onSelectPaper, onOpenReader }) => {
+const Loaded: React.FC<Props & { seed: ProjectSeed }> = ({ seed, list, nodes, papersPending, onOpenPage, onSelectPaper, onOpenReader }) => {
   // The sidebar owns the owner's saved state and the catalogue links, so its counts and this view agree.
   const model = useModel(seed.id);
   if (!model)
@@ -101,10 +102,10 @@ const Loaded: React.FC<Props & { seed: ProjectSeed }> = ({ seed, list, nodes, on
         </p>
       </div>
     );
-  return <Shown model={model} seed={seed} list={list} nodes={nodes} onOpenPage={onOpenPage} onSelectPaper={onSelectPaper} onOpenReader={onOpenReader} />;
+  return <Shown model={model} seed={seed} list={list} nodes={nodes} papersPending={papersPending} onOpenPage={onOpenPage} onSelectPaper={onSelectPaper} onOpenReader={onOpenReader} />;
 };
 
-const Shown: React.FC<Props & { seed: ProjectSeed; model: ProjectModel }> = ({ seed, model, list, nodes, onOpenPage, onSelectPaper, onOpenReader }) => {
+const Shown: React.FC<Props & { seed: ProjectSeed; model: ProjectModel }> = ({ seed, model, list, nodes, papersPending, onOpenPage, onSelectPaper, onOpenReader }) => {
   const nav = useProjectNav();
   const { store, links, listStatuses } = model;
   const [about, setAbout] = useState(false);
@@ -124,7 +125,7 @@ const Shown: React.FC<Props & { seed: ProjectSeed; model: ProjectModel }> = ({ s
 
   const openRead = useCallback((entryId: string, focus?: boolean) => setProjectNav({ view: "read", entry: entryId, focus: focus ? "editor" : null }), []);
 
-  const ctx: ProjectCtx = { seed, store, nav, list, links, entries, state, listStatuses, filters, section, queue, all, scoped, next, locked, nodes, onOpenPage, onSelectPaper, onOpenReader, openRead };
+  const ctx: ProjectCtx = { seed, store, nav, list, links, entries, state, listStatuses, filters, section, queue, all, scoped, next, locked, nodes, papersPending, onOpenPage, onSelectPaper, onOpenReader, openRead };
 
   return (
     <div className={`proj-root ${nav.view === "read" ? "is-read" : nav.view === "desk" ? "is-desk" : ""}`}>

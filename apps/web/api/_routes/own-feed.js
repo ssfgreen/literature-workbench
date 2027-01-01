@@ -19,6 +19,7 @@
 
 import { addDays, isMemoryDay } from "@lit-workbench/core/dist/memory.js";
 import { dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
+import { currentId } from "../_settle.js";
 import { ALL_HIGHLIGHTS, readHighlights } from "../_highlights.js";
 
 const CREATE = `CREATE TABLE IF NOT EXISTS own_feed_events (
@@ -32,6 +33,13 @@ const CREATE = `CREATE TABLE IF NOT EXISTS own_feed_events (
 const ITEM = /^(?:abstract|zotero|text|note):[\w.:/-]{1,240}$/;
 const KIND = /^[a-z][a-z_]{1,23}$/;
 export const MAX_CHANGES = 500;
+/** The platform refuses an answer over 4.5 MB: past this, the oldest highlights are left out. */
+export const MAX_BYTES = 3_500_000;
+export function withinSize(highlights, max = MAX_BYTES) {
+  let size = 0;
+  const end = highlights.findIndex((h) => (size += Buffer.byteLength(JSON.stringify(h)) + 1) > max);
+  return end < 0 ? highlights : highlights.slice(0, end);
+}
 const isMissingTable = (err) => /no such table/i.test(err instanceof Error ? err.message : String(err));
 
 export function createOwnFeedHandler(deps = { dbConfigured, query, writeBatch }) {
@@ -45,6 +53,13 @@ export function createOwnFeedHandler(deps = { dbConfigured, query, writeBatch })
       if (isMissingTable(err)) return [];
       throw err;
     }
+  }
+
+  /** Marks on a full text may still be under the screening record their paper came from. */
+  async function underPapers(highlights) {
+    const old = [...new Set(highlights.filter((h) => h.paper_id.startsWith("scr-")).map((h) => h.paper_id))];
+    const now = new Map(await Promise.all(old.map(async (id) => [id, await currentId(deps, id)])));
+    return highlights.map((h) => (now.has(h.paper_id) ? { ...h, paper_id: now.get(h.paper_id) } : h));
   }
 
   async function write(req, res) {
@@ -96,7 +111,7 @@ export function createOwnFeedHandler(deps = { dbConfigured, query, writeBatch })
       }
       if (req.query?.events === "1") return res.status(200).json({ ok: true, configured: true, events: await events() });
       const [highlights, log] = await Promise.all([readHighlights(deps.query, ALL_HIGHLIGHTS, { made: true }), events()]);
-      return res.status(200).json({ ok: true, configured: true, highlights, events: log });
+      return res.status(200).json({ ok: true, configured: true, highlights: withinSize(await underPapers(highlights)), events: log });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Could not reach the database." });
     }
