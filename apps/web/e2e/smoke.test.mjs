@@ -375,23 +375,44 @@ test("in the full text, a passage's marker is level with the line the passage st
 
 /** Every box a finger could scroll around the full text, its switches or the page itself: there should be one. */
 const scrollers = (page) =>
-  page.evaluate(() => {
+  page.evaluate((width) => {
     const out = [];
-    for (let el = document.querySelector(".learn-text"); el; el = el.parentElement) {
+    const can = (v) => v === "auto" || v === "scroll";
+    const paper = document.querySelector(".proj-focus-paper") ?? document.querySelector(".proj-paper");
+    for (const el of [...paper.querySelectorAll("*"), ...ancestors(paper)]) {
       const s = getComputedStyle(el);
-      const can = (v) => v === "auto" || v === "scroll";
       const name = el.className || el.tagName;
       if (can(s.overflowY) && el.scrollHeight > el.clientHeight + 1) out.push(`${name} up and down`);
       if (can(s.overflowX) && el.scrollWidth > el.clientWidth + 1) out.push(`${name} sideways`);
     }
-    const bar = document.querySelector(".fpr-toolbar");
-    if (bar && innerWidth <= 700 && bar.scrollWidth > bar.clientWidth + 1) out.push("the switches sideways");
-    if (document.documentElement.scrollWidth > innerWidth + 1) out.push("the page sideways");
+    // The emulated phone widens its window to fit what sticks out, so this is against the screen's own width.
+    if (document.documentElement.scrollWidth > width) out.push("the page sideways");
     return out;
+    function ancestors(el) {
+      return el ? [el, ...ancestors(el.parentElement)] : [];
+    }
+  }, page.viewportSize().width);
+
+/** Fields Safari would zoom the page into, and leave it shifted sideways: text under 16px. */
+const zoomingFields = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".proj-reader, .proj-focus")].flatMap((root) =>
+      [...root.querySelectorAll("textarea, input:not([type=checkbox], [type=range]), [contenteditable=true]")]
+        .filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16)
+        .map((el) => `${el.className || el.tagName} ${getComputedStyle(el).fontSize}`)
+    )
+  );
+
+/** Scrolls whatever box holds the text until `text` is a little below its top. */
+const scrollToText = (page, text) =>
+  page.locator(".learn-text [data-page]", { hasText: text }).first().evaluate((el) => {
+    let box = el;
+    while (!/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top;
   });
 
-for (const [device, viewport] of [["phone", { width: 393, height: 852 }], ["tablet held upright", { width: 820, height: 1180 }]])
-test(`on a ${device} the full text has one scroll, up and down, in the Read view and in focus mode`, async () => {
+/** The Read view of a one-work project, with the work's full text from a made-up PDF of four pages. */
+async function openFullText(viewport) {
   // Words with nowhere to break, as in a reference list, and enough lines to scroll.
   const lines = [
     "Readers often keep notes while they work through a long paper, and they return to",
@@ -400,8 +421,15 @@ test(`on a ${device} the full text has one scroll, up and down, in the Read view
   ];
   const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" ? { ...n, doi: "10.5555/smoke.one", zotero_pdf_key: "SMOKEPDF" } : n)) };
   const body = lines.join(" ");
-  const quote = "Readers often keep notes";
-  const highlights = { model: "a test model", coverage: 0.2, stale: false, items: [{ seq: 0, start: 0, end: quote.length, colour: "yellow", quote, why: "The main claim.", page: 1 }] };
+  // Ten passages in each colour: two-digit counts make the row of colours as wide as it gets.
+  const items = ["purple", "yellow", "orange", "blue"].flatMap((colour, c) =>
+    Array.from({ length: 10 }, (_, k) => {
+      const quote = `Line ${c * 10 + k} of a paper that goes`;
+      const start = body.indexOf(quote);
+      return { seq: c * 10 + k, start, end: start + quote.length, colour, quote, why: "Why an agent picked this passage.", page: 1 };
+    })
+  );
+  const highlights = { model: "a test model", coverage: 0.2, stale: false, items };
   const project = { id: "smoke-project", title: "Smoke project", file: "smoke-project.json", reading_list_tag: "smoke", works: 1 };
   const seed = {
     schema: 1, id: project.id, title: project.title, reading_list_tag: "smoke", source: { title: "A list", pasted: "2026-01-01" },
@@ -424,41 +452,119 @@ test(`on a ${device} the full text has one scroll, up and down, in the Read view
       ? { ok: true, text: { format_version: 1, sha256: "x", chars: body.length, pages: 1, body }, highlights }
       : { ok: true, papers: [{ paper_id: "smoke-paper-one", chars: body.length, pages: 1, kept: 1, coverage: 0.2 }] }
   );
-  await page.route("**/api/zotero-pdf**", (route) => route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf(lines, 2) }));
+  await page.route("**/api/zotero-pdf**", (route) => route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf(lines, 4) }));
   await page.goto(`${BASE}/?tab=reading`);
-  const open = async (where) => {
-    await page.locator(".learn-text .learn-key").first().waitFor();
-    const whole = page.getByRole("button", { name: "Whole text" });
-    // Only the passages, with their +/- buttons in the margin: short, but nothing may slide sideways.
-    if ((await whole.getAttribute("aria-pressed")) === "true") await whole.click();
-    await page.locator(".learn-text.is-condensed .learn-more").first().waitFor();
-    const sideways = (await scrollers(page)).filter((s) => s.endsWith("sideways"));
-    assert.deepEqual(sideways, [], `${where}, only the passages`);
-    await whole.click();
-    await page.locator(".learn-text", { hasText: "Line 44" }).waitFor();
-    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/scroll-${viewport.width}-${where}.png` });
-    const found = await scrollers(page);
-    assert.equal(found.length, 1, `${where}: ${found.join(", ")}`);
-    assert.match(found[0], /up and down$/);
-    // The page number follows that one scroll, and stays in view.
-    assert.match(await page.locator(".learn-pdf-page").innerText(), /^1 \/ 2$/);
-    await page.locator(".learn-text", { hasText: "Line 44" }).evaluate((el) => {
-      let box = el;
-      while (!/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-      box.scrollTop = el.getBoundingClientRect().bottom - box.getBoundingClientRect().top;
-    });
-    const second = page.locator(".learn-pdf-page", { hasText: "2 / 2" });
-    await second.waitFor();
-    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/scroll-${viewport.width}-${where}-end.png` });
-    const at = await second.boundingBox();
-    assert.ok(at.y > 0 && at.y < 400, `${where}: page number at ${at.y}`);
-  };
   await page.locator(".proj-texttab", { hasText: "Full text" }).click();
-  await open("read");
+  await wholeText(page);
+  return { page, errors };
+}
+
+async function wholeText(page) {
+  const whole = page.getByRole("button", { name: "Whole text" });
+  await page.locator(".learn-text .learn-key").first().waitFor();
+  if ((await whole.getAttribute("aria-pressed")) !== "true") await whole.click();
+  // The last page's text is in.
+  await page.locator('.learn-text [data-page="4"]').first().waitFor();
+}
+
+async function openFocus(page) {
   await page.getByText("Focus", { exact: true }).first().click();
   await page.getByRole("dialog", { name: /^Focus mode/ }).waitFor();
   await page.keyboard.press("f");
-  await open("focus");
+  await wholeText(page);
+}
+
+for (const [device, viewport] of [
+  ["narrow phone", { width: 360, height: 740 }],
+  ["phone", { width: 393, height: 852 }],
+  ["tablet held upright", { width: 820, height: 1180 }],
+])
+  test(`on a ${device} the full text has one scroll, up and down, in the Read view and in focus mode`, async () => {
+    const { page, errors } = await openFullText(viewport);
+    const check = async (where) => {
+      const shot = (name) => process.env.SMOKE_SHOTS && page.screenshot({ path: `${process.env.SMOKE_SHOTS}/scroll-${viewport.width}-${where}-${name}.png` });
+      await shot("top");
+      const found = await scrollers(page);
+      assert.equal(found.length, 1, `${where}: ${found.join(", ")}`);
+      assert.match(found[0], /up and down$/);
+      assert.deepEqual(await zoomingFields(page), [], `${where}: fields that zoom the page`);
+
+      // Only the passages, with their +/- buttons in the margin.
+      const whole = page.getByRole("button", { name: "Whole text" });
+      await whole.click();
+      await page.locator(".learn-text.is-condensed .learn-more").first().waitFor();
+      assert.deepEqual((await scrollers(page)).filter((s) => s.endsWith("sideways")), [], `${where}, only the passages`);
+      await wholeText(page);
+
+      // The pop-up of a passage at the right of its line stays on the screen.
+      const [right] = await page.locator(".learn-text .learn-key").evaluateAll((els) => els.map((el, i) => [el.getClientRects()[0].left, i]).sort((a, b) => b[0] - a[0]).map((x) => x[1]));
+      await page.locator(".learn-text .learn-key").nth(right).click();
+      await page.locator(".learn-passage-pop").waitFor();
+      assert.deepEqual((await scrollers(page)).filter((s) => s.endsWith("sideways")), [], `${where}, a passage's pop-up`);
+      await page.keyboard.press("Escape");
+
+      // Scrolled into the paper, the heading and the switches are gone and the page number is not.
+      const number = page.locator(".learn-pdf-page", { hasText: /^[1-4] \/ 4$/ });
+      await scrollToText(page, /^p\. 3/);
+      await page.locator(".learn-pdf-page", { hasText: "3 / 4" }).waitFor();
+      const pane = await page.locator(where === "focus" ? ".proj-focus-paper" : ".proj-paper").boundingBox();
+      const at = await number.boundingBox();
+      assert.ok(Math.abs(at.y - pane.y) < 3, `${where}: page number at ${at.y}, pane at ${pane.y}`);
+      const switches = await page.locator(".fpr-toolbar").boundingBox();
+      assert.ok(switches.y + switches.height <= pane.y, `${where}: the switches are still on screen`);
+
+      // Words selected: the colours dock over the page, and most of the rest of it is still the paper.
+      await page.locator('.learn-text [data-page="3"]', { hasText: "Readers often" }).first().evaluate((el) => {
+        const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        while (!words.nextNode().data.includes("Readers often"));
+        const range = document.createRange();
+        range.setStart(words.currentNode, 0);
+        range.setEnd(words.currentNode, 13);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
+      const sheet = page.locator(".ah-sheet");
+      await sheet.waitFor();
+      await shot("colours");
+      assert.deepEqual((await scrollers(page)).filter((s) => s.endsWith("sideways")), [], `${where}, colours open`);
+      const over = await sheet.boundingBox();
+      assert.ok(over.x >= 0 && over.x + over.width <= viewport.width, `${where}: the colours fit the screen`);
+      if (viewport.width < 700) {
+        const from = Math.max(at.y + at.height, over.y < 10 ? over.y + over.height : 0);
+        const to = Math.min(pane.y + pane.height, over.y < 10 ? Infinity : over.y);
+        assert.ok(to - from > viewport.height * 0.4, `${where}: ${Math.round(to - from)}px of ${viewport.height} left to read in`);
+      }
+      await page.evaluate(() => getSelection().removeAllRanges());
+      await sheet.waitFor({ state: "detached" });
+    };
+    await check("read");
+    await openFocus(page);
+    await check("focus");
+    // At the top, the heading and the switches leave most of a phone's screen to the paper.
+    if (viewport.width < 700) {
+      const top = await page.evaluate(() => {
+        document.querySelector(".proj-focus-paper").scrollTop = 0;
+        return document.querySelector(".fpr-toolbar").getBoundingClientRect().bottom;
+      });
+      assert.ok(top < viewport.height * 0.3, `the text starts below ${Math.round(top)}px`);
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+test("turning a tablet keeps the place in the full text", async () => {
+  const { page, errors } = await openFullText({ width: 820, height: 1180 });
+  for (const where of ["read", "focus"]) {
+    if (where === "focus") await openFocus(page);
+    await scrollToText(page, /^p\. 3/);
+    const number = page.locator(".learn-pdf-page", { hasText: "3 / 4" });
+    await number.waitFor();
+    for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }]) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(300);
+      assert.equal(await number.count(), 1, `${where}, turned to ${size.width}px: ${await page.locator(".learn-pdf-page").innerText()}`);
+    }
+  }
   assert.deepEqual(errors, []);
   await page.close();
 });

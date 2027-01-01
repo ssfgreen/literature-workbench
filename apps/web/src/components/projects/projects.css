@@ -768,6 +768,9 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .proj-focus-notices:not(:empty) + .proj-focus-exit + .proj-focus-body { padding-top: 8px; }
   .proj-focus-paper { flex: 1; min-height: 0; overflow-y: auto; padding: 0 0 10px; }
   .proj-focus-cite { margin-bottom: 14px; }
+  /* Above the full text, a smaller heading: the screen is for the paper. */
+  .proj-focus-paper.is-full .proj-focus-title { margin-bottom: 4px; font-size: 17px; }
+  .proj-focus-paper.is-full .proj-focus-cite { margin-bottom: 8px; font-size: 12px; }
   .proj-focus-abstract { font-size: 16.5px; line-height: 1.6; }
   .proj-focus-notes { flex: none; padding-top: 6px; border-top: 1px solid var(--border); }
   .proj-focus-notes .proj-notes { flex: none; }
@@ -949,7 +952,7 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .sr-segbtn, .sr-wpm { min-height: 36px; }
   /* The highlight colours dock to the bottom of the screen over the abstract: room to scroll its last
      lines up above them. */
-  .proj-focus-paper:not(.is-full)::after { content: ""; display: block; height: 160px; }
+  .proj-focus-paper::after { content: ""; display: block; height: 160px; }
   /* Safari zooms the page into a field whose text is under 16px when it is tapped. */
   .proj-rich-wrap, .proj-focus-notes .proj-rich-wrap, .proj-focus.is-typing .proj-focus-notes .proj-rich-wrap { font-size: 16px; }
 }
@@ -1018,9 +1021,6 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
   .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded { margin-left: -14px; }
   /* The +/- buttons beside condensed passages need the right margin; the whole text does not. */
   .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded .learn-text:not(.is-condensed) { padding-right: 0; }
-  /* The switches wrap, as in focus mode, rather than scrolling sideways. */
-  .proj-paper .fpr-toolbar { flex-wrap: wrap; overflow: visible; row-gap: 6px; column-gap: 12px; }
-  .proj-paper .fpr-toolbar .fr-stats { display: none; }
 }
 /* Phones and tablets held upright: the full text is as long as it is and the page around it does the
    scrolling, so there is one scroll and not a second one inside it (PdfPane's scrollBox finds it). */
@@ -1271,6 +1271,11 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 }
 .proj-notes-pane .proj-rich-wrap:focus-within { outline: none; box-shadow: 0 0 0 1.5px var(--ink-muted); }
 .proj-notes-pane .proj-rich-wrap.is-disabled { background: var(--panel-alt); }
+/* As above for touch screens, for this later rule: under 16px Safari zooms the page in when the notes are
+   tapped, and leaves it zoomed and shifted sideways, in focus mode too. */
+@media (pointer: coarse) {
+  .proj-notes-pane .proj-rich-wrap { font-size: 16px; }
+}
 .proj-notes-pane .proj-rich { padding: 14px 48px 14px 16px; }
 .proj-notes-pane { padding: 4px 2px 0; }
 @media (max-width: 760px) {

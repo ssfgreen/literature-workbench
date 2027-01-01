@@ -314,6 +314,17 @@
 
 /* Focus reading on the PDF (FocusPdfReader.tsx): the same toolbar above PaperReader's text. */
 .fpr-toolbar { position: static; flex: none; margin: 0; padding: 6px 0; }
+/* Phones and tablets held upright: nothing here scrolls sideways. The switches and the colours wrap. */
+@media (max-width: 1000px) {
+  .fpr-toolbar { flex-wrap: wrap; overflow: visible; gap: 4px 12px; }
+  .fpr-toolbar .fr-legend { flex: 0 1 auto; flex-wrap: wrap; }
+}
+/* On a phone the label is short enough to share one line with both switches. */
+.fr-prov-short { display: none; }
+@media (max-width: 760px) {
+  .fpr-toolbar .fr-prov-long, .fpr-toolbar .fr-stats { display: none; }
+  .fpr-toolbar .fr-prov-short { display: inline; }
+}
 .fpr-note { margin: 8px 0; font-size: 13px; }
 .fpr-undimmed .learn-text.is-dim .learn-rest,
 .fpr-undimmed .learn-text.is-dim .learn-text-h .learn-rest { opacity: 1; }
@@ -341,7 +352,7 @@
   .proj-focus .proj-focus-paper.is-full .fr-dot:hover { transform: none; }
   .proj-focus .proj-focus-paper.is-full .fr-more { font-size: 9px; }
   .proj-focus .proj-focus-paper.is-full .fr-toolbar,
-  .proj-focus .fpr-toolbar { flex-wrap: wrap; overflow: visible; row-gap: 6px; column-gap: 12px; padding-right: 0; }
+  .proj-focus .fpr-toolbar { flex-wrap: wrap; overflow: visible; row-gap: 4px; column-gap: 12px; padding-right: 0; }
   .proj-focus .proj-focus-paper.is-full .fr-toolbar { padding-left: 8px; }
   .proj-focus .proj-focus-paper.is-full .fr-toolbar.fpr-toolbar { padding-left: 0; }
   /* The passage count is in the colour chips already: on a phone the switches and chips are enough. */

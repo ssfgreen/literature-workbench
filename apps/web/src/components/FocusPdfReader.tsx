@@ -139,7 +139,8 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, 
         <div className="fr-toolbar fpr-toolbar" role="toolbar" aria-label="Focus reading">
           <span className="fr-prov" title={`Picked by ${model ?? "an AI model"}. An agent draft: these are not your highlights and are never sent to Zotero.`}>
             <FourDots />
-            AI focus · agent draft
+            <span className="fr-prov-long">AI focus · agent draft</span>
+            <span className="fr-prov-short">AI draft</span>
           </span>
           <button type="button" className="fr-switch" aria-pressed={prefs.dim} onClick={() => setPrefs((p) => ({ ...p, dim: !p.dim }))} title={dimKey ? "Fade the text outside the passages (d)" : "Fade the text outside the passages"}>
             <span className="fr-switch-track" aria-hidden="true" />

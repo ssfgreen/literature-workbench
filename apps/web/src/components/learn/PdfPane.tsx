@@ -398,6 +398,9 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       const el = scroller.current;
       if (!el || !doc) return;
       let frame = 0;
+      // The text at the top of the view and which box scrolls it: turning a tablet can change the box.
+      let box = scrollBox(el);
+      let top: { block: HTMLElement; past: number } | null = null;
       const read = () => {
         frame = 0;
         let page = 1;
@@ -406,11 +409,17 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
           const all = topsRef.current;
           for (let i = 0; i < all.length && all[i] <= line; i++) page = i + 1;
         } else {
-          const box = scrollBox(el);
-          const line = box.getBoundingClientRect().top + box.clientHeight / 3;
+          if (!el.getClientRects().length) return; // behind the notes on a phone
+          box = scrollBox(el);
+          const edge = box.getBoundingClientRect().top;
+          const line = edge + box.clientHeight / 3;
+          top = null;
           for (const block of el.querySelectorAll<HTMLElement>("[data-page]")) {
-            if (block.getBoundingClientRect().top > line) break;
+            const r = block.getBoundingClientRect();
+            if (r.top > line) break;
             page = Number(block.dataset.page) || page;
+            // How far into the block the reading is, as a share of it: its height changes with the width.
+            if (r.top <= edge) top = { block, past: (edge - r.top) / (r.height || 1) };
           }
         }
         setCurrent(page);
@@ -420,10 +429,23 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
         if (!frame && e.target instanceof Node && e.target.contains(el))
           frame = requestAnimationFrame(read);
       };
+      // The other box starts at its own beginning: take the reading there. Resizes come before the scrolls they cause.
+      const onResize = () => {
+        if (view === "pdf" || !top || !el.getClientRects().length) return;
+        const now = scrollBox(el);
+        if (now === box) return;
+        box = now;
+        const r = top.block.getBoundingClientRect();
+        now.scrollTop +=
+          r.top + top.past * r.height - now.getBoundingClientRect().top;
+        el.scrollIntoView({ block: "nearest" });
+      };
       read();
+      window.addEventListener("resize", onResize);
       const how = { capture: true, passive: true };
       window.addEventListener("scroll", onScroll, how);
       return () => {
+        window.removeEventListener("resize", onResize);
         window.removeEventListener("scroll", onScroll, how);
         if (frame) cancelAnimationFrame(frame);
       };
@@ -1059,7 +1081,8 @@ const TextView: React.FC<TextViewProps> = ({
   const place = (r: DOMRect) => {
     const box = root.current!.getBoundingClientRect();
     return {
-      x: Math.max(8, Math.min(r.left - box.left, box.width - 300)),
+      // Its width is min(320px, all but 8px a side) in learn.css.
+      x: Math.max(8, Math.min(r.left - box.left, box.width - 328)),
       y: r.bottom - box.top + 6,
     };
   };
