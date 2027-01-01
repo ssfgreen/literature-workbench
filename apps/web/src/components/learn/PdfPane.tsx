@@ -389,11 +389,13 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
         const at = el?.querySelector<HTMLElement>(
           `[data-starts~="${CSS.escape(h.id)}"]`,
         );
-        if (el && at)
-          el.scrollTo({
-            top: Math.max(0, at.offsetTop - 60),
-            behavior: "smooth",
-          });
+        if (!el || !at) return;
+        const box = scrollBox(el);
+        const top =
+          box.scrollTop +
+          at.getBoundingClientRect().top -
+          box.getBoundingClientRect().top;
+        box.scrollTo({ top: Math.max(0, top - 60), behavior: "smooth" });
       },
       [view, scrollToAnchor],
     );
@@ -408,31 +410,68 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       const el = scroller.current;
       if (!el || !doc) return;
       let frame = 0;
+      // The text at the top of the view and which box scrolls it: turning a tablet can change the box.
+      let box = scrollBox(el);
+      let width = el.clientWidth;
+      let top: { block: HTMLElement; past: number } | null = null;
+      // Turned, the text is set to another width, and another box may scroll it: take the reading there. Resizes come before the scrolls they cause.
+      const keepPlace = () => {
+        if (view === "pdf" || !top?.block.isConnected) return;
+        if (!el.getClientRects().length) return;
+        const now = scrollBox(el);
+        if (now === box && el.clientWidth === width) return;
+        const moved = now !== box;
+        box = now;
+        width = el.clientWidth;
+        const r = top.block.getBoundingClientRect();
+        now.scrollTop +=
+          r.top + top.past * r.height - now.getBoundingClientRect().top;
+        if (moved) el.scrollIntoView({ block: "nearest" });
+      };
       const read = () => {
         frame = 0;
-        const line = el.scrollTop + el.clientHeight / 3;
         let page = 1;
         if (view === "pdf") {
+          const line = el.scrollTop + el.clientHeight / 3;
           const all = topsRef.current;
           for (let i = 0; i < all.length && all[i] <= line; i++) page = i + 1;
         } else {
+          if (!el.getClientRects().length) return; // behind the notes on a phone
+          keepPlace();
+          box = scrollBox(el);
+          width = el.clientWidth;
+          const edge = box.getBoundingClientRect().top;
+          const line = edge + box.clientHeight / 3;
+          top = null;
           for (const block of el.querySelectorAll<HTMLElement>("[data-page]")) {
-            if (block.offsetTop > line) break;
+            const r = block.getBoundingClientRect();
+            if (r.top > line) break;
             page = Number(block.dataset.page) || page;
+            // How far into the block the reading is, as a share of it: its height changes with the width.
+            if (r.top <= edge) top = { block, past: (edge - r.top) / (r.height || 1) };
           }
         }
         setCurrent(page);
       };
-      const onScroll = () => {
-        if (!frame) frame = requestAnimationFrame(read);
+      // Scroll events do not bubble: caught on the way down, since the box that scrolls may be around this one.
+      const onScroll = (e: Event) => {
+        if (!frame && e.target instanceof Node && e.target.contains(el))
+          frame = requestAnimationFrame(read);
       };
       read();
-      el.addEventListener("scroll", onScroll, { passive: true });
+      window.addEventListener("resize", keepPlace);
+      // The page around may settle a moment after the turn (a sidebar comes or goes), with no resize of the window.
+      const resized = new ResizeObserver(keepPlace);
+      resized.observe(el);
+      const how = { capture: true, passive: true };
+      window.addEventListener("scroll", onScroll, how);
       return () => {
-        el.removeEventListener("scroll", onScroll);
+        window.removeEventListener("resize", keepPlace);
+        resized.disconnect();
+        window.removeEventListener("scroll", onScroll, how);
         if (frame) cancelAnimationFrame(frame);
       };
-    }, [doc, view, tops, textReady]);
+    }, [doc, view, tops, textReady, condense, condensed]);
     const latest = useRef({ highlights, scrollTo });
     latest.current = { highlights, scrollTo };
     // A new step: bring its first passage into view (once the document, or its text, is there).
@@ -691,6 +730,16 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
 PdfPane.displayName = "PdfPane";
 
 const NONE: PdfHighlight[] = [];
+
+/**
+ * The box the paper scrolls in: this pane's own, or the page around it where the styles leave the
+ * scrolling to that (the full text on phones and tablets, projects.css).
+ */
+function scrollBox(el: HTMLElement): HTMLElement {
+  for (let box: HTMLElement | null = el; box; box = box.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box;
+  return el;
+}
 
 interface PageProps {
   doc: PDFDocumentProxy;
@@ -1075,7 +1124,8 @@ const TextView: React.FC<TextViewProps> = ({
   const place = (r: DOMRect) => {
     const box = root.current!.getBoundingClientRect();
     return {
-      x: Math.max(8, Math.min(r.left - box.left, box.width - 300)),
+      // Its width is min(320px, all but 8px a side) in learn.css.
+      x: Math.max(8, Math.min(r.left - box.left, box.width - 328)),
       y: r.bottom - box.top + 6,
     };
   };
