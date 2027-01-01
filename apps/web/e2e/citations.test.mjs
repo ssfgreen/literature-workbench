@@ -61,6 +61,12 @@ const DETAILS = {
   highlight_id: "scr-doi:10.1234:notes.1",
 };
 
+const CITED_TEXT = [
+  ...["Introduction", "", ""],
+  "The cited paper has words of its own, and it builds on gadgets [1] in the same way.",
+  ...["", "", "References", "", "", "[1] Ben Sample. 2020. Gadgets in the library. Journal of Synthetic Studies 2, 3.", "", "", ENTRIES[1], "", "", ENTRIES[2]],
+];
+
 /** A one page PDF of Helvetica lines; an empty string leaves a gap, which ends a paragraph. */
 function textPdf(lines) {
   const esc = (s) => s.replace(/[\\()]/g, "\\$&");
@@ -86,7 +92,7 @@ function textPdf(lines) {
 /** The reader open on the made-up paper: from its PDF in focus mode, or its stored Markdown on its own page. */
 async function openReader(options, kind, marks = [], details = {}) {
   /** What the made-up database holds: highlights on abstracts, and the requests to add a paper. */
-  const db = { highlights: [], adds: [], started: true, movedTo: null };
+  const db = { highlights: [], adds: [], started: true, movedTo: null, pdfs: {}, lookups: [] };
   const page = await browser.newPage(options);
   const errors = [];
   const asked = [];
@@ -115,6 +121,13 @@ async function openReader(options, kind, marks = [], details = {}) {
       case "/api/paper-marks":
         return json({ ok: true, configured: true, migrated: true, marks });
       case "/api/zotero-pdf":
+        // Where a cited paper's PDF is, by its DOI, and that PDF: one that cites a paper itself.
+        if (!q.get("key")) {
+          db.lookups.push(Object.fromEntries(q));
+          const key = db.pdfs[q.get("doi")];
+          return json({ ok: true, configured: true, found: !!key, hasPdf: !!key, pdfSyncedToCloud: !!key, zoteroItemKey: key ? "CITEITEM" : null, zoteroPdfKey: key ?? null });
+        }
+        if (q.get("key") === "CITEDPDF") return route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf(CITED_TEXT) });
         return pdf ? route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf([...PARAGRAPH, "", "", "References", "", "", ...ENTRIES.flatMap((e) => [e, "", ""])]) }) : json({ ok: true, configured: false });
       case "/api/config":
         return json({ ok: true, config: { libraryDiscoveryUrl: "https://discovery.example/search?q={query}" }, libraryDiscoveryUrl: "https://discovery.example/search?q={query}" });
@@ -135,7 +148,7 @@ async function openReader(options, kind, marks = [], details = {}) {
         }
         const ref = q.get("ref");
         asked.push(ref);
-        if (ref.startsWith("Ada Example")) return json({ ok: true, found: true, paper: { ...DETAILS, ...details } });
+        if (ref.startsWith("Ada Example")) return json({ ok: true, found: true, paper: { ...DETAILS, ...details, ...db.now } });
         if (ref.startsWith("Ben Sample")) return json({ ok: true, found: true, paper: { ...DETAILS, title: "Gadgets in the library", authors: ["Ben Sample"], abstract: null } });
         return json({ ok: true, found: false });
       }
@@ -440,10 +453,112 @@ test("the Tab key goes round everything in the overlay, highlights included", as
   await page.locator(".ah-pop button.ah-colour").first().click();
   await sheet.locator("mark.ah-mark").waitFor();
   const reached = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     await page.keyboard.press("Tab");
     reached.push(await page.evaluate(() => document.activeElement.textContent.trim()));
   }
-  assert.deepEqual([...new Set(reached)].sort(), ["Add to library", "Close", "Not in Zotero", "Open by DOI", "keep notes"].sort());
+  assert.deepEqual([...new Set(reached)].sort(), ["Add to library", "Close", "Not in Zotero", "Open by DOI", "Open paper", "keep notes"].sort());
+  await page.close();
+});
+
+for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
+  for (const kind of ["pdf", "markdown"])
+    test(`on ${where}, a cited paper that is not in the library opens in full over the ${kind} text, and Back returns to it`, async () => {
+      const { page, db, errors, cite, press, sheet } = await openReader(options, kind, [], { zotero_item_key: "CITEITEM" });
+      db.pdfs[DETAILS.doi] = "CITEDPDF";
+      const url = page.url();
+      const before = await cite("[1]").boundingBox();
+      const open = async () => {
+        await press(cite("[1]"));
+        await press(sheet.getByRole("button", { name: "Open paper" }));
+        await page.locator(".cite-read").waitFor();
+      };
+      await open();
+      const paper = page.locator(".cite-read");
+      await paper.getByText("The cited paper has words of its own").waitFor();
+      assert.deepEqual(db.lookups, [{ doi: DETAILS.doi, title: DETAILS.title, item: "CITEITEM" }]);
+      const words = await paper.innerText();
+      for (const part of ["Readers and their notes", "Ada Example, Dee Mock", "Journal of Synthetic Studies, 11 May 2019", "remember where things are"]) assert.ok(words.includes(part), `shows "${part}"`);
+      assert.equal(await page.locator(".cite-panel").count(), 0, "the card is put away");
+      const box = await paper.boundingBox();
+      assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, options.viewport.width, options.viewport.height]);
+      assert.equal(await paper.locator(".pp-shell").evaluate((el) => el.scrollWidth > el.clientWidth), false, "nothing hangs over the side");
+      if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/cited-open-${kind}-${options.viewport.width}.png` });
+
+      // A paper cited in it opens the same way, and each step back is one paper.
+      await press(paper.locator("[data-cite]", { hasText: "[1]" }).first());
+      await sheet.getByRole("heading", { name: "Gadgets in the library" }).waitFor();
+      await press(sheet.getByRole("button", { name: "Open paper" }));
+      await page.waitForFunction(() => document.querySelectorAll(".cite-read").length === 2);
+      await page.goBack();
+      await page.waitForFunction(() => document.querySelectorAll(".cite-read").length === 1);
+      assert.ok(await paper.getByText("The cited paper has words of its own").isVisible());
+
+      // Back by its button, by the phone's own gesture, and by Escape: the same place each time.
+      await press(paper.getByRole("button", { name: "Back" }));
+      await paper.waitFor({ state: "detached" });
+      await open();
+      await page.goBack();
+      await paper.waitFor({ state: "detached" });
+      await open();
+      await page.keyboard.press("Escape");
+      await paper.waitFor({ state: "detached" });
+      assert.equal(page.url(), url);
+      assert.deepEqual(await cite("[1]").boundingBox(), before);
+      assert.equal(await page.locator(".learn-passage-pop, .fr-pop").count(), 0);
+      assert.equal(db.adds.length, 0, "opening it adds nothing");
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+test("a paper being added opens all the same, and both the card and the open paper say so once it is in the library", async () => {
+  const { page, db, errors, cite, press, sheet } = await openReader(PHONE, "pdf", [], { adding: true, zotero_item_key: "CITEITEM" });
+  db.pdfs[DETAILS.doi] = "CITEDPDF";
+  await press(cite("[1]"));
+  await sheet.getByText("Being added to your library").waitFor();
+  await press(sheet.getByRole("button", { name: "Open paper" }));
+  const paper = page.locator(".cite-read");
+  await paper.getByText("The cited paper has words of its own").waitFor();
+  const lookups = db.lookups.length;
+  db.now = { adding: undefined, library_id: "smoke-paper-two", highlight_id: "smoke-paper-two" };
+  await paper.getByRole("link", { name: "Open in your library" }).waitFor({ timeout: 15000 });
+  assert.equal(db.lookups.length, lookups, "the text is not read again from the top");
+  await press(paper.getByRole("button", { name: "Back" }));
+  await press(cite("[1]"));
+  await sheet.getByRole("link", { name: "Open in your library" }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a cited paper with no PDF opens with its details and abstract, which takes highlights, and can be added from there", async () => {
+  const { page, db, errors, cite, press, sheet } = await openReader(PHONE, "pdf");
+  await press(cite("[1]"));
+  await press(sheet.getByRole("button", { name: "Open paper" }));
+  const paper = page.locator(".cite-read");
+  await paper.getByText("not in your Zotero library yet").waitFor();
+  if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/cited-open-nopdf.png` });
+  await page.evaluate(() => {
+    const walk = document.createTreeWalker(document.querySelector(".cite-read .fr-abstract-text"), NodeFilter.SHOW_TEXT);
+    const n = walk.nextNode();
+    const from = n.data.indexOf("keep notes");
+    getSelection().setBaseAndExtent(n, from, n, from + "keep notes".length);
+  });
+  await page.locator(".ah-pop button.ah-colour").first().tap();
+  await paper.locator("mark.ah-mark").waitFor();
+  for (let i = 0; i < 50 && !db.highlights.length; i++) await page.waitForTimeout(50);
+  assert.equal(db.highlights[0].paper_id, DETAILS.highlight_id);
+  await press(paper.getByRole("button", { name: "Add to library" }));
+  await paper.getByText("Being added to your library").waitFor();
+  assert.equal(db.adds.length, 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a library paper without a PDF in Zotero opens as its stored text", async () => {
+  const { page, errors, cite, press, sheet } = await openReader(PHONE, "pdf", [], { library_id: "smoke-paper-one", highlight_id: "smoke-paper-one" });
+  await press(cite("[1]"));
+  await press(sheet.getByRole("button", { name: "Open paper" }));
+  await page.locator(".cite-read .fr-text").getByText("Some of them copy whole sentences").waitFor();
+  assert.deepEqual(errors, []);
   await page.close();
 });

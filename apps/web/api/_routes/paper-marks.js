@@ -8,7 +8,8 @@
 //   POST { work, save?: [{ id, page, quote, color, comment? }], remove?: [id] }
 //                        -> upserts and deletes those marks; the answer is the work's marks as GET gives them.
 //
-// Reads are open; writes are gated by the optional SYNC_PASSCODE, like the reading list.
+// Marks made on a paper opened from a reference, before it was in the library, move to the paper's own id once the
+// database has it. Reads are open; writes are gated by the optional SYNC_PASSCODE, like the reading list.
 
 import {
   dbConfigured,
@@ -17,6 +18,7 @@ import {
   query,
   writeBatch,
 } from "../_db.js";
+import { settleTable } from "../_settle.js";
 
 const MARK_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const COLOR = /^[a-z]{3,12}$/;
@@ -85,6 +87,8 @@ export function createPaperMarksHandler(
             .status(400)
             .json({ ok: false, error: "Pass the work's id." });
         await ensureTable();
+        // A reading list entry may keep the id of its screening record: its marks are looked for under that.
+        await settleTable(deps, "paper_marks", { column: "work_id", where: " AND work_id NOT IN (SELECT item_id FROM reading_list)" });
         return res
           .status(200)
           .json({

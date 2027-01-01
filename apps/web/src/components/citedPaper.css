@@ -30,6 +30,7 @@
 .cite-places-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cite-places .ext-link { min-height: 36px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
 .cite-places .ext-link:disabled { opacity: 0.55; cursor: default; }
+.cite-places .cite-open { border-color: var(--ink); background: var(--ink); color: var(--panel); font-weight: 600; }
 .cite-places .cite-no-zotero { color: var(--ink-faint); }
 .cite-adding { color: var(--ink-muted); font-size: 13px; }
 .cite-body .cite-faint { margin-top: 12px; font-size: 13px; color: var(--ink-faint); }
@@ -49,3 +50,15 @@
   .cite-others button { min-width: 44px; min-height: 40px; }
   .cite-places .ext-link { min-height: 44px; }
 }
+
+/* A cited paper opened in full (CitedPaperReader.tsx): over the text it was opened from and focus mode (900),
+   under the pop-ups on a passage (1000) and a citation's own overlay. */
+.cite-read { position: fixed; inset: 0; z-index: 950; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); background: var(--bg); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; color: var(--ink); cursor: auto; }
+.cite-read:focus { outline: none; }
+.cite-read-bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 4px 16px 4px 8px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.cite-read-bar button { flex: none; min-height: 44px; padding: 0 10px; border: none; border-radius: 8px; background: none; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cite-read-bar span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink-faint); }
+.cite-read .pp-shell { flex: 1 1 auto; overscroll-behavior: contain; }
+.cite-read .fr-page-main { padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
+.cite-read .learn-pdf-missing { padding: 8px 4px; max-width: 68ch; }
+.cite-read .learn-pdf-missing .fr-abstract { font-size: 16px; line-height: 1.6; color: var(--ink); }

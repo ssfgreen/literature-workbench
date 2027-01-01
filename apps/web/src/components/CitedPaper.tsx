@@ -6,16 +6,19 @@
 // (FocusReading.tsx). The entry as the paper prints it shows at once; the details come from
 // /api/cited-paper, and where nothing is found the printed entry is what there is. The abstract takes
 // highlights as it does everywhere else, whether or not the paper is in the library, and a paper that is
-// not can be added to it from here.
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+// not can be added to it from here. Open paper shows it in full over the text (CitedPaperReader.tsx).
+import React, { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Citation, Reference } from "../utils/citations";
-import { addToLibrary, citedDate, lookUpReference, type CitedPaperDetails, type Lookup } from "../utils/citedPaper";
+import { addToLibrary, checkAdded, citedDate, lookUpReference, type CitedPaperDetails, type Lookup } from "../utils/citedPaper";
 import { FindItButtons, OpenInZoteroLink } from "./FindItLinks";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 import { ZoteroIcon } from "./ActionIcons";
 import { useComposerKeys, type ComposerKeys } from "./memory/PromptComposer";
 import "./citedPaper.css";
+
+// The paper itself, with pdf.js: loaded only when one is opened.
+const CitedPaperReader = lazy(() => import("./CitedPaperReader"));
 
 const SOURCES: Record<CitedPaperDetails["source"], string> = {
   library: "your library",
@@ -25,6 +28,8 @@ const SOURCES: Record<CitedPaperDetails["source"], string> = {
   arxiv: "arXiv",
 };
 const MAX_AUTHORS = 8;
+/** How often a paper being added is looked at again. */
+const CHECK_MS = 10_000;
 
 /** Attributes that make a stretch of text a citation: the host opens it from its own click handler. */
 export function citeProps(block: number, cite: number, first: boolean) {
@@ -63,6 +68,7 @@ interface Opened {
 /** The overlay and how to open it. `cites` are the citations of each block drawn, by the block's place. */
 export function useCitedPaper(refs: readonly Reference[], cites: ReadonlyArray<readonly Citation[]>): { openFrom: (target: EventTarget | null) => boolean; panel: React.ReactNode } {
   const [opened, setOpened] = useState<Opened | null>(null);
+  const [reading, setReading] = useState<{ paper: CitedPaperDetails; text: string; opener: HTMLElement | null } | null>(null);
   const keys = useComposerKeys();
   const latest = useRef(cites);
   latest.current = cites;
@@ -82,16 +88,42 @@ export function useCitedPaper(refs: readonly Reference[], cites: ReadonlyArray<r
       return null;
     });
   }, []);
+  // A history entry of its own, so that the phone's back swipe closes the paper and not the one behind it.
+  const read = (paper: CitedPaperDetails, text: string) => {
+    window.history.pushState(window.history.state, "", window.location.href);
+    setReading({ paper, text, opener: opened?.opener ?? null });
+    setOpened(null);
+  };
+  const leave = useCallback(() => {
+    setReading((was) => {
+      was?.opener?.focus?.({ preventScroll: true });
+      return null;
+    });
+  }, []);
   const entries = opened?.refs.map((i) => refs[i]).filter(Boolean) ?? [];
   return {
     openFrom,
-    panel: opened && entries.length ? <CitedPaper entries={entries} at={opened.at} onPick={(at) => setOpened((was) => was && { ...was, at })} onClose={close} keys={keys} /> : null,
+    panel: reading ? (
+      <Suspense fallback={null}>
+        <CitedPaperReader paper={reading.paper} text={reading.text} onClose={leave} keys={keys} />
+      </Suspense>
+    ) : opened && entries.length ? (
+      <CitedPaper entries={entries} at={opened.at} onPick={(at) => setOpened((was) => was && { ...was, at })} onClose={close} onRead={read} keys={keys} />
+    ) : null,
   };
+}
+
+/** Tab goes round what can be pressed inside an overlay, not to the page behind it. */
+export function tabWithin(root: HTMLElement | null, e: KeyboardEvent): void {
+  const stops = [...(root?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input, [tabindex='0']") ?? [])];
+  const on = stops.indexOf(document.activeElement as HTMLElement);
+  e.preventDefault();
+  stops[(on + (e.shiftKey ? (on < 0 ? 0 : -1) : 1) + stops.length) % stops.length]?.focus();
 }
 
 const nameOf = (r: Reference, i: number): string => (r.n !== undefined ? String(r.n) : String(i + 1));
 
-const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: number) => void; onClose: () => void; keys: ComposerKeys }> = ({ entries, at, onPick, onClose, keys }) => {
+const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: number) => void; onClose: () => void; onRead: (paper: CitedPaperDetails, text: string) => void; keys: ComposerKeys }> = ({ entries, at, onPick, onClose, onRead, keys }) => {
   const uid = useId();
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -122,10 +154,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
         e.preventDefault();
         onClose();
       } else if (e.key === "Tab") {
-        const stops = [...(panel.current?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input, [tabindex='0']") ?? [])];
-        const on = stops.indexOf(document.activeElement as HTMLElement);
-        e.preventDefault();
-        stops[(on + (e.shiftKey ? (on < 0 ? 0 : -1) : 1) + stops.length) % stops.length]?.focus();
+        tabWithin(panel.current, e);
       }
     };
     return () => {
@@ -200,7 +229,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
                 </p>
               )}
               {where && <p className="cite-where">{where}</p>}
-              <PaperPlaces key={ref.text} text={ref.text} paper={p} onChange={(paper) => setLook({ state: "found", paper })} />
+              <PaperPlaces key={ref.text} text={ref.text} paper={p} onChange={(paper) => setLook({ state: "found", paper })} onRead={() => onRead(p, ref.text)} />
               {p.abstract ? (
                 <section aria-label="Abstract">
                   <h3>Abstract</h3>
@@ -260,7 +289,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
 
 /** Where the paper is, or how to get it: the library (or a button that adds it), and Zotero (or, behind a
  * greyed button, where to find it). */
-const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onChange: (p: CitedPaperDetails) => void }> = ({ text, paper, onChange }) => {
+export const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onChange: (p: CitedPaperDetails) => void; onRead?: () => void }> = ({ text, paper, onChange, onRead }) => {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [asksPasscode, setAsksPasscode] = useState(false);
@@ -274,6 +303,27 @@ const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onChange: 
       live.current = false;
     };
   }, []);
+
+  // Adding takes a minute or so: looked at again until it is there, so that this says so by itself.
+  const changed = useRef(onChange);
+  changed.current = onChange;
+  const waiting = !!paper.adding && !paper.late && !paper.library_id;
+  useEffect(() => {
+    if (!waiting) return;
+    let on = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const look = async () => {
+      const now = document.hidden ? null : await checkAdded(text);
+      if (!on) return;
+      if (now) changed.current(now);
+      else timer = setTimeout(look, CHECK_MS);
+    };
+    void look();
+    return () => {
+      on = false;
+      clearTimeout(timer);
+    };
+  }, [waiting, text]);
 
   const add = async (passcode?: string) => {
     setBusy(true);
@@ -290,6 +340,11 @@ const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onChange: 
   return (
     <div className="cite-places">
       <div className="cite-places-row">
+        {onRead && (
+          <button type="button" className="ext-link cite-open" onClick={onRead}>
+            Open paper
+          </button>
+        )}
         {paper.library_id ? (
           <a className="ext-link" href={`/?tab=paper&paper=${encodeURIComponent(paper.library_id)}`} target="_blank" rel="noreferrer">
             Open in your library

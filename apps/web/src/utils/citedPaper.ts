@@ -18,6 +18,8 @@ export interface CitedPaperDetails {
   /** The paper's id in the owner's library, when it is there. */
   library_id: string | null;
   zotero_item_key: string | null;
+  /** Its PDF in Zotero, when that is known; else it is looked for when the paper is opened. */
+  zotero_pdf_key: string | null;
   /** What highlights on its abstract are kept under, in the library or not. */
   highlight_id: string | null;
   /** The owner has added it, and it is not in the library yet. */
@@ -53,15 +55,16 @@ export function readDetails(raw: unknown): CitedPaperDetails | null {
     source: p.source as CitedPaperDetails["source"],
     library_id: str(p.library_id),
     zotero_item_key: str(p.zotero_item_key),
+    zotero_pdf_key: str(p.zotero_pdf_key),
     highlight_id: str(p.highlight_id),
     ...(p.adding === true ? { adding: true } : {}),
     ...(p.late === true ? { late: true } : {}),
   };
 }
 
-export async function lookUpReference(text: string): Promise<Lookup> {
+export async function lookUpReference(text: string, afresh = false): Promise<Lookup> {
   const had = known.get(text);
-  if (had && Date.now() < had.until) return had.answer;
+  if (!afresh && had && Date.now() < had.until) return had.answer;
   try {
     const res = await fetch(`/api/cited-paper?ref=${encodeURIComponent(text)}`, { cache: "no-store", signal: AbortSignal.timeout(40_000) });
     const body = (await res.json()) as { ok?: boolean; found?: boolean; partial?: boolean; paper?: unknown };
@@ -73,6 +76,16 @@ export async function lookUpReference(text: string): Promise<Lookup> {
   } catch {
     return { state: "error" };
   }
+}
+
+/** The paper once the library has it (or its addition has stopped), for one being added; null while nothing has changed. */
+export async function checkAdded(text: string): Promise<CitedPaperDetails | null> {
+  const had = known.get(text);
+  const now = await lookUpReference(text, true);
+  if (now.state === "found" && (now.paper.library_id || now.paper.late)) return now.paper;
+  // An answer from before the addition was saved does not take its place.
+  if (had) known.set(text, had);
+  return null;
 }
 
 export type Added = { state: "added"; paper: CitedPaperDetails } | { state: "passcode" } | { state: "failed"; why: string };

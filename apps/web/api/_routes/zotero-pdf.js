@@ -4,8 +4,9 @@
 // sends no CORS headers, so a browser cannot fetch it directly: the file is passed through here, with
 // the Zotero API key kept on the server.
 //
-//   GET ?doi=<doi>&title=<title>   -> { ok, configured, found, hasPdf, pdfSyncedToCloud, zoteroItemKey, zoteroPdfKey }
-//                                     where the paper is in Zotero (the same lookup the resync uses)
+//   GET ?doi=<doi>&title=<title>[&item=<item key>] -> { ok, configured, found, hasPdf, pdfSyncedToCloud, zoteroItemKey, zoteroPdfKey }
+//                                     where the paper is in Zotero (the same lookup the resync uses); `item`, the item
+//                                     it is linked to, is read when that lookup has no PDF
 //   GET ?key=<attachment key>      -> the file itself, always served as application/pdf. Range requests
 //                                     are passed through (206), so pdf.js can load a large file in parts
 //                                     and no single response nears Vercel's body limit.
@@ -36,7 +37,12 @@ export default async function handler(req, res) {
       const title = typeof first(req.query?.title) === "string" ? first(req.query.title).slice(0, 400) : "";
       if (!doi && !title) return res.status(400).json({ ok: false, error: "Pass key, or doi and title." });
       res.setHeader("Cache-Control", "no-store");
-      const found = await checkPaperInZotero({ apiKey, userId, doi, title, authors: [], year: null });
+      let found = await checkPaperInZotero({ apiKey, userId, doi, title, authors: [], year: null });
+      const item = first(req.query?.item);
+      if (!found.hasPdf && typeof item === "string" && KEY_PATTERN.test(item) && item !== found.zoteroItemKey) {
+        const linked = await checkPaperInZotero({ apiKey, userId, zoteroItemKey: item, doi, title, authors: [], year: null });
+        if (linked.hasPdf || !found.found) found = linked;
+      }
       return res.status(200).json({
         ok: true,
         configured: true,

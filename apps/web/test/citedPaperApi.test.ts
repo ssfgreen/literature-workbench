@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "@libsql/client";
 import { citedWorkId, doiOfCitedWork, isCitedWorkId } from "@lit-workbench/core/citedWork";
+import { createPaperMarksHandler } from "../api/_routes/paper-marks.js";
 import { createAbstractHighlightsHandler } from "../api/_routes/abstract-highlights.js";
 import { arxivIn, createCitedPaperHandler, doisIn, namedBy, titleGuess } from "../api/_routes/cited-paper.js";
 import { citedDate, readDetails } from "../src/utils/citedPaper.ts";
@@ -55,6 +56,7 @@ test("a reference with a DOI is answered with its title, authors, venue, date an
     source: "crossref",
     library_id: null,
     zotero_item_key: null,
+    zotero_pdf_key: null,
     highlight_id: "scr-doi:10.1234:notes.1",
   });
   assert.equal(a.cache, "no-store", "an answer kept by the browser would hide that the paper was added, or is in Zotero now");
@@ -226,6 +228,43 @@ for (const retired of [true, false])
   // Details that are not those of the reference are refused.
   assert.equal((await lib.add({ ...found, title: "Something else altogether" })).status, 400);
   assert.equal((await lib.add(null)).status, 400);
+  lib.client.close();
+});
+
+test("a page saved to Zotero without authors is shown with them, and joins the library with them", async () => {
+  const lib = await library();
+  const bare = { title: "Readers and their notes", authors: [], year: null, doi: "10.1234/notes.1", abstract: "The owner's own copy of the abstract, which is long enough to be one and is kept as it is.", zotero_item_key: "ABCD2345" };
+  await lib.query("INSERT INTO works (work_id, legacy_screening_id, title, data) VALUES ('wrk_1', 'scr-zotero-1', ?, ?)", [bare.title, JSON.stringify(bare)]);
+  await lib.query("INSERT INTO screening_log (id, decision, title, has_abstract, data) VALUES ('scr-zotero-1', 'maybe', ?, 1, ?)", [bare.title, JSON.stringify(bare)]);
+  const found = (await lib.look()).body.paper;
+  assert.ok(found.authors.length && found.year && found.venue);
+  assert.deepEqual([found.abstract, found.zotero_item_key, found.source], [bare.abstract, "ABCD2345", "screening"]);
+  await lib.add(found);
+  const data = JSON.parse((await lib.query("SELECT data FROM screening_log"))[0].data);
+  assert.deepEqual([data.authors, data.year, data.venue, data.abstract], [found.authors, found.year, found.venue, bare.abstract]);
+  lib.client.close();
+});
+
+test("marks on the text of a paper opened from a reference move to it once it is in the library", async () => {
+  const lib = await library();
+  const handler = createPaperMarksHandler({ dbConfigured: () => true, query: lib.query, writeBatch: lib.client.batch.bind(lib.client) } as any);
+  const call = (method: string, query: unknown, body?: unknown) =>
+    new Promise<any>((done) => void handler({ method, query, body, headers: {} } as any, { setHeader() {}, status: () => ({ json: done }) } as any));
+  await lib.query("CREATE TABLE reading_list (item_id TEXT PRIMARY KEY)");
+  await lib.query("INSERT INTO reading_list VALUES ('scr-listed')");
+  const old = citedWorkId({ title: "Readers", doi: "10.1234/notes.1" });
+  const mark = { id: "m1", page: 1, quote: "a few words", color: "yellow" };
+  for (const work of [old, "scr-listed"]) await call("POST", {}, { work, save: [mark] });
+  assert.equal((await call("GET", { work: old })).marks.length, 1);
+  await lib.query("INSERT INTO papers VALUES ('example2019readers', 'Readers', 2019, '', '{}'), ('listed', 'Listed', 2019, '', '{}')");
+  await lib.query("INSERT INTO screening_log (id, paper_id, decision, title, data) VALUES ('scr-listed', 'listed', 'include', 'Listed', '{}')");
+  await lib.query("INSERT INTO works (work_id, legacy_paper_id, title, data) VALUES ('wrk_1', 'example2019readers', 'Readers', '{}')");
+  await lib.query("INSERT INTO work_identifiers VALUES ('doi', '10.1234/notes.1', 'wrk_1')");
+  assert.equal((await call("GET", { work: "example2019readers" })).marks.length, 1);
+  // Changed in a browser that still has the old id: the change is kept, once.
+  await call("POST", {}, { work: old, save: [{ ...mark, comment: "later" }] });
+  assert.deepEqual((await call("GET", { work: "example2019readers" })).marks.map((m: any) => m.comment), ["later"]);
+  assert.equal((await call("GET", { work: "scr-listed" })).marks.length, 1, "a reading list entry's marks stay under its id");
   lib.client.close();
 });
 
