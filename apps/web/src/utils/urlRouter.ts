@@ -176,7 +176,7 @@ export function parseUrlState(search?: string | URLSearchParams): UrlState {
     paper: sp.get("paper") || null,
     reader: tab === "paper" && sp.get("reader") === "1",
     ...(tab === "paper" && sp.get("reader") === "1" && /^\d{1,9}$/.test(sp.get("at") ?? "") ? { at: Number(sp.get("at")) } : {}),
-    ...(tab === "paper" && /^[a-z0-9-]{1,64}$/.test(sp.get("mark") ?? "") ? { mark: sp.get("mark") } : {}),
+    ...(tab === "paper" && /^(?:[a-z0-9-]{1,64}|zotero:[\w-]{1,40}\/[\w-]{1,40})$/.test(sp.get("mark") ?? "") ? { mark: sp.get("mark") } : {}),
     ...(tab === "learn" && sp.get("lesson") ? { lesson: sp.get("lesson") } : {}),
     ...(tab === "memory" && sp.get("review") === "1" ? { review: true } : {}),
     run: sp.get("run") || null,

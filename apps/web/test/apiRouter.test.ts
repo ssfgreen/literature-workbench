@@ -19,6 +19,7 @@ const EXPECTED_ROUTES = [
   "learn-notes",
   "memory",
   "note-review",
+  "own-feed",
   "paper-marks",
   "projects",
   "reading-list",
@@ -54,8 +55,8 @@ function mockRes() {
   return { res, result: () => ({ statusCode, payload, headers }) };
 }
 
-test("resolveRoute resolves all 25 routes across plain, query-string, and trailing-slash URLs", () => {
-  assert.equal(EXPECTED_ROUTES.length, 25);
+test("resolveRoute resolves all 26 routes across plain, query-string, and trailing-slash URLs", () => {
+  assert.equal(EXPECTED_ROUTES.length, 26);
   assert.deepEqual(Object.keys(ROUTES).sort(), [...EXPECTED_ROUTES].sort());
 
   for (const route of EXPECTED_ROUTES) {

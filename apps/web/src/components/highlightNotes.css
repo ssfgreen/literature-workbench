@@ -56,3 +56,5 @@
   font-size: 13px;
 }
 .reveal-status:empty { display: none; }
+/* A Zotero highlight's words, which have no element of their own in the text shown here. */
+::highlight(passage-arrived) { background-color: #ffe780; color: #1c1917; }

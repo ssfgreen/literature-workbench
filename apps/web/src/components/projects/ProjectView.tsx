@@ -22,10 +22,10 @@ import "./projects.css";
 interface Props {
   list: ReadingList;
   nodes: Map<string, PaperNode>;
-  onOpenPage: (id: string) => void;
+  onOpenPage: (id: string, markId?: string) => void;
   onSelectPaper: (id: string) => void;
   /** Opens a paper's full text, at a character offset when one is given (the Desk's "Open in full text"). */
-  onOpenReader?: (id: string, at?: number | null) => void;
+  onOpenReader?: (id: string, at?: number | null, markId?: string) => void;
 }
 
 /** One project of the Reading List tab: its header row, and the Table, Read, Desk or Feed view (the filters are in the sidebar). */
