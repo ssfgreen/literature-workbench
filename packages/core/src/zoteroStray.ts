@@ -16,7 +16,7 @@
 // entry that has a PDF already, two published versions, a book known by its title only) is not.
 import { cleanAbstract } from "./abstractPolicy.ts";
 import { clean, crossrefItem, type CrossrefFull } from "./crossrefItem.ts";
-import { firstSurname, isPreprintDoi, titleDice, titleTokens } from "./match.ts";
+import { firstSurname, isPreprintDoi, surnameMatches, titleDice, titleTokens } from "./match.ts";
 import { normalizeArxivId, normalizeDoi } from "./normalize.ts";
 import { doiFromUrl, formatCreators, isPdfAttachment, matchStrength, parseYear, zoteroCopyPreference, zoteroItemArxivId, zoteroItemDoi } from "./zoteroItem.ts";
 
@@ -150,6 +150,8 @@ const numbersIn = (t: string) => (wordsOf(t).match(/\b(\d+|i{1,3}|iv|vi{0,3}|ix|
 export const sameTitle = (a: unknown, b: unknown): boolean =>
   titleDice(String(a ?? ""), String(b ?? "")) >= 0.95 && numbersIn(String(a ?? "")) === numbersIn(String(b ?? ""));
 
+export const sameFirstAuthor = (a: ZoteroData["creators"], b: ZoteroData["creators"]): boolean => surnameMatches(firstSurname(formatCreators(b)), formatCreators(a));
+
 /** On the page the whole title is followed by its first author: no more of a longer title stands between. */
 function thenAuthor(e: StrayEvidence, item: ZoteroData): boolean {
   const plain = letters(String(item.title ?? ""));
@@ -159,11 +161,13 @@ function thenAuthor(e: StrayEvidence, item: ZoteroData): boolean {
   const initial = letters(first?.firstName ?? "")[0];
   return e.pages.slice(0, 2).some((p) => {
     const text = letters(p.slice(0, AUTHOR_ZONE));
+    const lines = p.slice(0, AUTHOR_ZONE).split("\n").map(letters);
     for (let i = text.indexOf(plain); i >= 0; i = text.indexOf(plain, i + 1)) {
       const rest = text.slice(i + plain.length);
       const at = rest.indexOf(surname);
       const between = at < 0 ? "-" : rest.slice(0, at).replace(/^\d+/, "").replace(/^by/, "");
-      if (between === "" || (between.length <= 20 && between[0] === initial)) return true;
+      // First names stand on the surname's line; a subtitle ("A replication") has its own.
+      if (between === "" || (between.length <= 20 && between[0] === initial && lines.some((l) => l.includes(between + surname)))) return true;
     }
     return false;
   });
@@ -402,6 +406,7 @@ export function planStray(stray: ZoteroEntry, e: StrayEvidence, found: StrayFoun
     const otherDoi = own && d.DOI && own.toLowerCase() !== String(d.DOI).toLowerCase();
     if (hit.strength < 2.5 && !sameTitle(hit.entry.data.title, d.title)) reasons.push("This entry's title is not quite the same.");
     else if (d !== found.records[0] || (hit.strength < 2.5 && (otherDoi || standing(hit.entry.data) !== standing(d)))) reasons.push("Zotero has another version of this paper.");
+    if (hit.strength < 2.5 && !sameFirstAuthor(hit.entry.data.creators, d.creators)) reasons.push("This entry names another author, or none.");
     if (target.hasPdf) reasons.push("This entry has another PDF already.");
     return { action: "attach", sure: found.sure && reasons.length === 0, reasons, target, options: found.records.filter((r) => r !== d) };
   }
@@ -560,14 +565,16 @@ export async function fileStray(call: ZoteroCall, key: string, action: StrayActi
 /** What `before` recorded, and the run was then cut short: what was done of it, or null when the PDF is elsewhere. */
 export async function recoverStray(call: ZoteroCall, key: string, intent: StrayDone): Promise<StrayDone | null> {
   const now = await call("GET", `/items/${key}`);
-  if (now.status !== 200) return null;
+  if (now.status === 404) return null;
+  if (now.status !== 200) throw refused("reading the PDF's record", now);
   const d = now.json.data as ZoteroData;
   if (intent.kind === "bin") return d.deleted && !d.parentItem ? intent : null;
   if (d.deleted || !d.parentItem) return null;
   if (intent.kind === "attach") return d.parentItem === intent.itemKey ? intent : null;
   const entry = await call("GET", `/items/${d.parentItem}`);
+  if (entry.status !== 200 && entry.status !== 404) throw refused("reading the entry", entry);
   // (Its version at the time is not known, so undoing keeps the entry.)
-  return entry.status === 200 && sameTitle(entry.json.data?.title, intent.title) ? { ...intent, itemKey: d.parentItem } : null;
+  return entry.status === 200 && sameTitle(entry.json.data?.title, intent.title) ? { ...intent, itemKey: d.parentItem, created: true } : null;
 }
 
 /** Puts a PDF back as it was. An entry made for it goes to the bin, unless it has been used or edited since. */

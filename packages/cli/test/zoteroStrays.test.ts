@@ -198,6 +198,25 @@ test("filed, but the run was stopped before it was written down: the next one fi
   assert.equal(items.get("STRAY001")!.data.parentItem, false);
 });
 
+test("an undo that was cut short is finished by the next run; a recovery Zotero does not answer waits", async () => {
+  await runStrays({ fileSure: true });
+  items.get("STRAY001")!.data.parentItem = false;
+  await runStrays({ fileSure: true });
+  assert.equal(items.get("MADE0001")!.data.deleted, 1);
+  assert.equal(rows().STRAY001, "left");
+
+  turso.db.prepare("UPDATE zotero_strays SET done = ? WHERE attachment_key = 'STRAY002'").run(JSON.stringify({ kind: "attach", itemKey: "ENTRY001", collections: [] }));
+  items.get("STRAY002")!.data.parentItem = "ENTRY001";
+  meanwhile = (r) => {
+    if (r === "GET /users/1/items/STRAY002") throw new Error("no answer");
+  };
+  await runStrays();
+  assert.equal(rows().STRAY002, "open");
+  meanwhile = () => undefined;
+  await runStrays();
+  assert.equal(rows().STRAY002, "filed");
+});
+
 test("when an index does not answer, the PDF is a failure to try again, not one that is not known", async () => {
   crossrefDown = true;
   add("STRAY003", attachment("three.pdf"));

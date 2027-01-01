@@ -165,9 +165,15 @@ export async function runStrays(opts: { dryRun?: boolean; fileSure?: boolean; on
       db.execute("UPDATE zotero_strays SET state = ?, done = ?, decided_by = ?, updated_at = ? WHERE attachment_key = ? AND state = ? AND updated_at = ?", [state, done ? JSON.stringify(done) : null, by, now(), key, row.state, row.updated]);
     for (const [key, row] of rows) {
       // Filed or binned here and put back in Zotero: the owner's decision, so it is left alone from now on.
-      if ((row.state === "filed" || row.state === "binned") && still.has(key)) await move(key, row, "left", null, "owner");
+      if ((row.state === "filed" || row.state === "binned") && still.has(key)) {
+        // Or an undo that was cut short: the entry made for it goes too, if nothing has been done with it.
+        const cleared = !row.done?.created || (await undoStray(call, key, row.done).then(() => true, () => false));
+        if (cleared) await move(key, row, "left", null, "owner");
+      }
       if (row.state === "open" && !still.has(key)) {
-        const done = row.done && (await recoverStray(call, key, row.done));
+        // (Undefined: Zotero did not answer, so the row waits for the next run.)
+        const done = row.done ? await recoverStray(call, key, row.done).catch(() => undefined) : null;
+        if (done === undefined) continue;
         if (done) await move(key, row, done.kind === "bin" ? "binned" : "filed", done, done.by ?? "owner");
         else await move(key, row, "gone", null, null);
       }

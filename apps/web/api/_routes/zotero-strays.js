@@ -19,7 +19,7 @@
 
 import { normalizeTitle } from "@lit-workbench/core/dist/normalize.js";
 import { formatCreators, parseYear, zoteroItemArxivId, zoteroItemDoi } from "@lit-workbench/core/dist/zoteroItem.js";
-import { STRAY_MODE_KEY, StrayGoneError, cleanItem, fileStray, findRecords, sameTitle, undoStray } from "@lit-workbench/core/dist/zoteroStray.js";
+import { STRAY_MODE_KEY, StrayGoneError, cleanItem, fileStray, findRecords, sameFirstAuthor, sameTitle, undoStray } from "@lit-workbench/core/dist/zoteroStray.js";
 import { dbConfigured, parseBody, passcodeOk, query } from "../_db.js";
 import { parseJsonSafe } from "../_http.js";
 import { checkPaperInZotero, resolveZoteroUserId, zoteroCall } from "../_zotero.js";
@@ -98,7 +98,9 @@ async function existingEntry(zotero, item) {
   // work or version: the owner has said which this is, and may just have turned that one down.
   const same = (a, b) => Boolean(a && b) && String(a).toLowerCase() === String(b).toLowerCase();
   const differ = (a, b) => Boolean(a && b) && !same(a, b);
-  const is = same(hit.doi, doi) || same(hit.arxivId, arxivId) || (sameTitle(hit.title, item.title) && !differ(hit.doi, doi) && !differ(hit.arxivId, arxivId));
+  // (Many works are called "Introduction": by title the author has to agree too, where the owner named one.)
+  const by = !item.creators?.length || sameFirstAuthor(hit.authors.map((name) => ({ creatorType: "author", name })), item.creators);
+  const is = same(hit.doi, doi) || same(hit.arxivId, arxivId) || (by && sameTitle(hit.title, item.title) && !differ(hit.doi, doi) && !differ(hit.arxivId, arxivId));
   return is ? { key: hit.zoteroItemKey, title: hit.title } : null;
 }
 

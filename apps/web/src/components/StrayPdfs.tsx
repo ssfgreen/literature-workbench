@@ -193,7 +193,7 @@ export const StrayPdfs: React.FC<{ settledJob?: string | null }> = ({ settledJob
     if (r.passcodeRequired) return false;
     if (r.ok && r.under && body.do !== "bin") setSaid({ text: `Filed under “${r.under}”${r.existing ? ", which Zotero had already" : ""}. The next Zotero sync brings it in here.`, bad: false });
     else if (r.ok && body.do === "bin") setSaid({ text: "Moved to Zotero’s bin.", bad: false });
-    else if (r.ok && body.do === "undo") setSaid({ text: r.entryKept ? "Put back. The entry was kept, as it has been used since." : "Put back as it was.", bad: false });
+    else if (r.ok && body.do === "undo") setSaid({ text: r.entryKept ? "Put back. The entry was kept in Zotero." : "Put back as it was.", bad: false });
     await load();
     return r.ok;
   };

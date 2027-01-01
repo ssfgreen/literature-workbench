@@ -116,6 +116,7 @@ test("another paper whose title this one's contains, or differs from by a number
   await unsure(pdf("Calibrated trust in library gadgets: Ten years on with students"), [older]);
   // The rest of the title is set smaller, so that only the page gives it.
   await unsure({ ...pdf("Calibrated trust in library gadgets\nTen years on with students"), headline: "Calibrated trust in library gadgets" }, [older]);
+  await unsure({ ...pdf("Calibrated trust in library gadgets\nA Replication"), headline: "Calibrated trust in library gadgets" }, [older]);
   await unsure(pdf("Calibrated trust in library gadgets: Part 1"), [work({ title: ["Calibrated trust in library gadgets: Part 2"] })]);
   // A footnote names the paper it builds on, with its DOI.
   await unsure(pdf("Calibrated trust in library gadgets: Ten years on with students", "\nExtends Example and Sample, Calibrated trust in library gadgets, doi:10.1234/old.1"), [older]);
@@ -134,7 +135,7 @@ test("an entry matched by title alone is certain only with the same title and th
   const found = await identifyStray(ev(), sources([work()]));
   const at = (over: Record<string, unknown>) => planStray(stray(), ev(), found, { entries: [entry("ENTRY001", { DOI: "", ...over })], attachments: [] });
   assert.deepEqual([at({}).action, at({}).sure], ["attach", true]);
-  for (const over of [{ title: "Why readers keep notes: Five small studies, ten years on" }, { itemType: "preprint" }]) assert.notEqual(at(over).action === "attach" && at(over).sure, true, JSON.stringify(over));
+  for (const over of [{ title: "Why readers keep notes: Five small studies, ten years on" }, { itemType: "preprint" }, { creators: [{ creatorType: "author", firstName: "Cy", lastName: "Placeholder" }] }]) assert.notEqual(at(over).action === "attach" && at(over).sure, true, JSON.stringify(over));
 });
 
 test("a comment on a paper is not the paper, though it names its DOI, title and author", async () => {
@@ -289,7 +290,9 @@ test("what is about to be done is told first, can be called off, and is recognis
   let intent: any;
   await fileStray(z.call, "STRAY001", make, async (i) => void (intent = { ...i, title: "Notes on gadgets" }));
   const back = await recoverStray(z.call, "STRAY001", intent);
-  assert.deepEqual([back?.itemKey, back?.collections, back?.created], ["NEWENTRY", ["COLL0001"], undefined]);
+  assert.deepEqual([back?.itemKey, back?.collections, back?.created], ["NEWENTRY", ["COLL0001"], true]);
+  assert.deepEqual(await undoStray(z.call, "STRAY001", back!), { entryKept: true });
+  z.at.get("STRAY001")!.data.parentItem = "NEWENTRY";
   // Filed by hand somewhere else instead: not ours to undo.
   assert.equal(await recoverStray(z.call, "STRAY001", { ...intent, title: "Another work" }), null);
 });

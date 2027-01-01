@@ -122,6 +122,13 @@ test("the owner's choice stands over an entry that is only like it", async () =>
   assert.equal(items.get("STRAY001")!.data.parentItem, "MADE0001");
 });
 
+test("a chapter called what another author's is called gets an entry of its own", async () => {
+  reset();
+  items.set("ENTRY001", { version: 1, data: { itemType: "bookSection", title: "Introduction", date: "2019", creators: [{ creatorType: "author", firstName: "Cy", lastName: "Placeholder" }] } });
+  const mine = { itemType: "bookSection", title: "Introduction", date: "2019", creators: ITEM.creators };
+  assert.equal((await ask({ do: "create", key: "STRAY001", item: mine })).body.existing, false);
+});
+
 test("it files only under the entry that was shown", async () => {
   reset({ action: "attach", sure: false, reasons: [], target: { key: "ENTRY001", title: "Notes", authors: [] }, options: [] });
   items.set("ENTRY001", { version: 1, data: { itemType: "book", title: "Notes" } });
