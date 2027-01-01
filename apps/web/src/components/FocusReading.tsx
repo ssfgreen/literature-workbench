@@ -18,6 +18,7 @@ import { findQuote, markRanges, splitByMarks, usePaperMarks, type MarkRange, typ
 import { citationIndex, citationsIn, referenceList, splitByCitations, type Citation } from "../utils/citations";
 import { citeProps, useCitedPaper } from "./CitedPaper";
 import { ownMarkProps, quoteOf, SavedWhere, useOwnMarks } from "./TextMarks";
+import { SectionTrail } from "./SectionTrail";
 import { useFadedText } from "../utils/fadedText";
 import "./fadedText.css";
 import "./focusReading.css";
@@ -358,6 +359,10 @@ interface ReaderProps {
   scrollTo?: number | null;
 }
 
+/** For the section rows (SectionTrail): a heading's level from its class, and the agent's passages. */
+const frLevelOf = (el: HTMLElement) => Number(/fr-h(\d)/.exec(el.className)?.[1]) || 3;
+const FR_PASSAGES = { selector: "mark.fr-hl[data-seq]", ids: (el: HTMLElement) => [el.dataset.seq ?? ""], label: "AI focus · agent draft" };
+
 const NO_RANGES: MarkRange[] = [];
 const NO_CITES: Citation[] = [];
 
@@ -510,6 +515,8 @@ function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: R
     };
   }, [lastPage, blocks]);
   const col = useRef<HTMLDivElement>(null);
+  // The toolbar stuck above the text, which the section rows sit under.
+  const toolbar = useCallback(() => col.current?.closest(".fr-reader")?.querySelector<HTMLElement>(".fr-toolbar") ?? null, []);
   // Arriving at an offset (?at=): bring the block that holds it to the middle and mark it for a moment.
   // Each block draws one element in the column, in order. Deferred so the page's own scroll to the top is done.
   useEffect(() => {
@@ -783,6 +790,7 @@ function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: R
         </section>
       )}
       <div className="fr-body" ref={body}>
+        <SectionTrail root={col} headings=".fr-h" levelOf={frLevelOf} passages={has ? FR_PASSAGES : undefined} drawn={blocks} below={toolbar} />
         <div className={`fr-text ${marks ? own.scope.className : ""}`} ref={col} onPointerDown={marks ? own.scope.onPointerDown : undefined}>
           {blocks.map((b, i) => (
             <BlockView
