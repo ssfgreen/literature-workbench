@@ -18,6 +18,8 @@ import {
 } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { HighlightHead } from "../HighlightableAbstract";
+import { scrollBox } from "../../utils/scrollBox";
+import { SectionTrail } from "../SectionTrail";
 import { citeProps, useCitedPaper } from "../CitedPaper";
 import { ownMarkProps, quoteOf, useOwnMarks } from "../TextMarks";
 import { dropLeadingAbstract } from "../../utils/agentPassages";
@@ -725,15 +727,13 @@ PdfPane.displayName = "PdfPane";
 
 const NONE: PdfHighlight[] = [];
 
-/**
- * The box the paper scrolls in: this pane's own, or the page around it where the styles leave the
- * scrolling to that (the full text on phones and tablets, projects.css).
- */
-function scrollBox(el: HTMLElement): HTMLElement {
-  for (let box: HTMLElement | null = el; box; box = box.parentElement)
-    if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box;
-  return el;
-}
+/** For the section rows (SectionTrail): a heading's level from its class, and where the passages start. */
+const headingLevelOf = (el: HTMLElement) =>
+  Number(/is-l(\d)/.exec(el.className)?.[1]) || 3;
+const PASSAGE_STARTS = {
+  selector: "[data-starts]",
+  ids: (el: HTMLElement) => (el.dataset.starts ?? "").split(" ").filter(Boolean),
+};
 
 interface PageProps {
   doc: PDFDocumentProxy;
@@ -1073,6 +1073,14 @@ const TextView: React.FC<TextViewProps> = ({
   describePassage,
 }) => {
   const root = useRef<HTMLElement>(null);
+  // The strip the page number is on, which the section rows share their first line with on a phone.
+  const pageStrip = useCallback(
+    () =>
+      root.current
+        ?.closest(".learn-pdf")
+        ?.querySelector<HTMLElement>(".learn-pdf-page") ?? null,
+    [],
+  );
   const pageTexts = useRef(onPageTexts);
   pageTexts.current = onPageTexts;
   // The highlight whose pop-up is open (describePassage), and where.
@@ -1273,6 +1281,19 @@ const TextView: React.FC<TextViewProps> = ({
       </>
     );
   return (
+    <>
+      {!figuresOnly && (
+        <SectionTrail
+          root={root}
+          headings=".learn-text-h"
+          levelOf={headingLevelOf}
+          semantic
+          ignore=".learn-text-page, .learn-text-dots, .learn-more"
+          passages={highlights.length ? PASSAGE_STARTS : undefined}
+          drawn={blocks}
+          beside={pageStrip}
+        />
+      )}
     <article
       ref={root}
       className={`learn-text ${dim ? "is-dim" : ""} ${marking === "highlight" ? "is-highlight" : ""} ${condensed ? "is-condensed" : ""} ${marks ? own.scope.className : ""}`}
@@ -1565,6 +1586,7 @@ const TextView: React.FC<TextViewProps> = ({
         );
       })}
     </article>
+    </>
   );
 };
 
