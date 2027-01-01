@@ -1,4 +1,5 @@
 // The pieces the Memory page, the session, the composer and the per-paper list share.
+import { doiOfCitedWork, isCitedWorkId } from "@lit-workbench/core/citedWork";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PaperNode } from "../../types";
 import { readableQuote } from "../../utils/deskLayout";
@@ -61,13 +62,19 @@ export const Passage: React.FC<{ quote: string; lines: number; card?: boolean }>
 
 /** Goes to the best place the workbench has for a prompt's passage. */
 export function openPassage(p: MemoryPrompt, { onOpenPage, onOpenReader }: OpenPaper): void {
+  // A cited paper that is not in the library has no page here.
+  if (isCitedWorkId(p.paper_id)) {
+    const doi = doiOfCitedWork(p.paper_id);
+    window.open(doi ? `https://doi.org/${doi}` : `https://scholar.google.com/scholar?q=${encodeURIComponent(p.paper_title || p.quote.slice(0, 200))}`, "_blank", "noopener");
+    return;
+  }
   const to = passageTarget(p);
   if (to.reader) onOpenReader(p.paper_id, to.at);
   else onOpenPage(p.paper_id);
 }
 
 /** The words of the way back: a prompt about the paper as a whole has no passage. */
-export const openLabel = (p: MemoryPrompt): string => (p.source_kind === "paper" ? "Open the paper" : "Open the passage");
+export const openLabel = (p: MemoryPrompt): string => (p.source_kind === "paper" || isCitedWorkId(p.paper_id) ? "Open the paper" : "Open the passage");
 
 /** Where the prompts are kept, when that is anywhere but the database, and the passcode when it is wanted. */
 export const SavedWhere: React.FC<{ memory: Pick<Memory, "saved" | "problem" | "submitPasscode"> }> = ({ memory }) => {

@@ -12,6 +12,8 @@ export interface AbstractHighlight {
   /** Made by the viewer (random), so a highlight shows before the server has it. */
   id: string;
   paper_id: string;
+  /** Its title, kept for a work the library has no record of (a cited paper). */
+  paper_title?: string;
   /** Character range of the abstract, [start, end). */
   start: number;
   end: number;

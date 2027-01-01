@@ -9,7 +9,8 @@ import { PHONE_QUERY } from "../../utils/urlRouter";
 import { Passage, SavedWhere } from "./parts";
 import "./memory.css";
 
-type KeyHandler = (e: KeyboardEvent) => void;
+/** Returns false for a key it leaves to the other listeners. */
+type KeyHandler = (e: KeyboardEvent) => void | false;
 export type ComposerKeys = React.MutableRefObject<KeyHandler | null>;
 
 /**
@@ -22,8 +23,7 @@ export function useComposerKeys(): ComposerKeys {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!handler.current) return;
-      e.stopImmediatePropagation();
-      handler.current(e);
+      if (handler.current(e) !== false) e.stopImmediatePropagation();
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);

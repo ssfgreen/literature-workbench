@@ -57,6 +57,8 @@ const DETAILS = {
   abstract: "Readers who keep notes remember where things are. ".repeat(40).trim(),
   source: "crossref",
   library_id: null,
+  zotero_item_key: null,
+  highlight_id: "scr-doi:10.1234:notes.1",
 };
 
 /** A one page PDF of Helvetica lines; an empty string leaves a gap, which ends a paragraph. */
@@ -82,7 +84,9 @@ function textPdf(lines) {
 }
 
 /** The reader open on the made-up paper: from its PDF in focus mode, or its stored Markdown on its own page. */
-async function openReader(options, kind, marks = []) {
+async function openReader(options, kind, marks = [], details = {}) {
+  /** What the made-up database holds: highlights on abstracts, and the requests to add a paper. */
+  const db = { highlights: [], adds: [], started: true, movedTo: null };
   const page = await browser.newPage(options);
   const errors = [];
   const asked = [];
@@ -112,10 +116,26 @@ async function openReader(options, kind, marks = []) {
         return json({ ok: true, configured: true, migrated: true, marks });
       case "/api/zotero-pdf":
         return pdf ? route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf([...PARAGRAPH, "", "", "References", "", "", ...ENTRIES.flatMap((e) => [e, "", ""])]) }) : json({ ok: true, configured: false });
+      case "/api/config":
+        return json({ ok: true, config: { libraryDiscoveryUrl: "https://discovery.example/search?q={query}" }, libraryDiscoveryUrl: "https://discovery.example/search?q={query}" });
+      case "/api/abstract-highlights": {
+        if (route.request().method() === "POST") {
+          const change = route.request().postDataJSON();
+          for (const h of change.upsert ?? []) db.highlights = [...db.highlights.filter((x) => x.id !== h.id), { ...h, zotero: { state: "pending" }, updated_at: h.created_at }];
+          // The paper has come into the library: its highlights are given back under its own id.
+          if (db.movedTo) db.highlights = db.highlights.map((h) => ({ ...h, paper_id: db.movedTo }));
+          for (const id of change.delete ?? []) db.highlights = db.highlights.filter((x) => x.id !== id);
+        }
+        return json({ ok: true, configured: true, passcodeRequired: false, rows: db.highlights });
+      }
       case "/api/cited-paper": {
+        if (route.request().method() === "POST") {
+          db.adds.push(route.request().postDataJSON());
+          return json({ ok: true, adding: true, started: db.started, ...(db.started ? {} : { error: "GitHub is down" }) });
+        }
         const ref = q.get("ref");
         asked.push(ref);
-        if (ref.startsWith("Ada Example")) return json({ ok: true, found: true, paper: DETAILS });
+        if (ref.startsWith("Ada Example")) return json({ ok: true, found: true, paper: { ...DETAILS, ...details } });
         if (ref.startsWith("Ben Sample")) return json({ ok: true, found: true, paper: { ...DETAILS, title: "Gadgets in the library", authors: ["Ben Sample"], abstract: null } });
         return json({ ok: true, found: false });
       }
@@ -134,7 +154,7 @@ async function openReader(options, kind, marks = []) {
   const cite = (words) => page.locator("[data-cite]", { hasText: words }).first();
   await cite("[1]").waitFor();
   const press = (at, opts) => (options.hasTouch ? at.tap(opts) : at.click(opts));
-  return { page, errors, asked, cite, press, sheet: page.getByRole("dialog", { name: /Readers and their notes|Gadgets in the library|nobody indexed/ }) };
+  return { page, db, errors, asked, cite, press, sheet: page.getByRole("dialog", { name: /Readers and their notes|Gadgets in the library|nobody indexed/ }) };
 }
 
 for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
@@ -249,3 +269,181 @@ for (const kind of ["pdf", "markdown"])
     assert.deepEqual(errors, []);
     await page.close();
   });
+
+/** Selects words of the abstract in the overlay: by dragging with a mouse, or as a long press leaves them on a phone. */
+async function selectInAbstract(page, options, words) {
+  const box = await page.evaluate((words) => {
+    const walk = document.createTreeWalker(document.querySelector(".cite-abstract"), NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const from = n.data.indexOf(words);
+      if (from < 0) continue;
+      const range = document.createRange();
+      range.setStart(n, from);
+      range.setEnd(n, from + words.length);
+      const r = range.getBoundingClientRect();
+      return { left: r.left, right: r.right, y: r.top + r.height / 2 };
+    }
+  }, words);
+  if (!options.hasTouch) {
+    await page.mouse.move(box.left + 1, box.y);
+    await page.mouse.down();
+    await page.mouse.move(box.right - 1, box.y, { steps: 5 });
+    await page.mouse.up();
+    return;
+  }
+  await page.evaluate((words) => {
+    const walk = document.createTreeWalker(document.querySelector(".cite-abstract"), NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const from = n.data.indexOf(words);
+      if (from >= 0) return getSelection().setBaseAndExtent(n, from, n, from + words.length);
+    }
+  }, words);
+}
+
+for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]]) {
+  test(`on ${where}, the cited paper's abstract takes highlights as any other, over the overlay`, async () => {
+    const { page, db, errors, cite, press, sheet } = await openReader(options, "pdf");
+    await press(cite("[1]"));
+    await sheet.getByRole("heading", { name: "Abstract" }).waitFor();
+    await selectInAbstract(page, options, "keep notes");
+    const colours = page.getByRole("dialog", { name: "Highlight the selection" });
+    await colours.waitFor();
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/cited-colours-${options.viewport.width}.png` });
+    // A press Playwright makes only when nothing covers the button.
+    await press(colours.locator("button.ah-colour").first());
+    const mark = sheet.locator("mark.ah-mark");
+    await mark.waitFor();
+    assert.equal(await mark.innerText(), "keep notes");
+    for (let i = 0; i < 50 && !db.highlights.length; i++) await page.waitForTimeout(50);
+    const [saved] = db.highlights;
+    assert.deepEqual([saved.paper_id, saved.quote, saved.paper_title], ["scr-doi:10.1234:notes.1", "keep notes", "Readers and their notes"]);
+
+    // It opens to be changed; Escape puts that away first, and the overlay only after it.
+    await press(mark);
+    const editor = page.locator(".ah-pop");
+    await editor.getByText("once the paper is in your library").waitFor();
+    await editor.locator("textarea").fill("Worth citing");
+    await page.keyboard.press("Escape");
+    await editor.waitFor({ state: "detached" });
+    assert.ok(await sheet.isVisible(), "the overlay stays");
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+    for (let i = 0; i < 50 && !db.highlights[0].comment; i++) await page.waitForTimeout(50);
+    assert.equal(db.highlights[0].comment, "Worth citing");
+
+    // And it is there the next time.
+    await press(cite("[1]"));
+    await mark.waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  test(`on ${where}, a cited paper can be added to the library, and the grey Zotero button leads to where to find it`, async () => {
+    const { page, db, errors, cite, press, sheet } = await openReader(options, "pdf");
+    await press(cite("[1]"));
+    const zotero = sheet.getByRole("button", { name: "Not in Zotero" });
+    await zotero.waitFor();
+    const find = sheet.getByRole("group", { name: "Find this paper" });
+    assert.equal(await find.isVisible(), false);
+    await press(zotero);
+    await find.waitFor();
+    const to = (name) => find.getByRole("link", { name }).getAttribute("href");
+    assert.match(await to(/discovery/i), /^https:\/\/discovery\.example\/search\?q=Readers/);
+    assert.equal(await to(/DOI/), "https://doi.org/10.1234/notes.1");
+    assert.match(await to(/Google/), /^https:\/\/(www|scholar)\.google\.com\//);
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/cited-find-${options.viewport.width}.png` });
+
+    await press(sheet.getByRole("button", { name: "Add to library" }));
+    await sheet.getByText("Being added to your library").waitFor();
+    assert.equal(db.adds.length, 1);
+    assert.match(db.adds[0].ref, /^Ada Example\. 2019\./);
+    assert.equal(db.adds[0].paper.doi, "10.1234/notes.1");
+    // Said again when it is opened again, and not offered twice.
+    await press(sheet.getByRole("button", { name: "Close" }));
+    await press(cite("[1]"));
+    await sheet.getByText("Being added to your library").waitFor();
+    assert.equal(await sheet.getByRole("button", { name: "Add to library" }).count(), 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
+
+test("a cited paper in the library and in Zotero opens in both, and its highlights are the paper's own", async () => {
+  const { page, db, cite, press, sheet } = await openReader(DESK, "markdown", [], { library_id: "smoke-paper-two", highlight_id: "smoke-paper-two", zotero_item_key: "SMOKEKEY" });
+  await press(cite("[1]"));
+  assert.match(await sheet.getByRole("link", { name: "Open in your library" }).getAttribute("href"), /paper=smoke-paper-two/);
+  assert.equal(await sheet.getByRole("link", { name: "Open in Zotero" }).getAttribute("href"), "zotero://select/library/items/SMOKEKEY");
+  assert.equal(await sheet.getByRole("button", { name: /Add to library|Not in Zotero/ }).count(), 0);
+  await selectInAbstract(page, DESK, "keep notes");
+  await page.getByRole("dialog", { name: "Highlight the selection" }).waitFor();
+  await page.keyboard.press("1");
+  await sheet.locator("mark.ah-mark").waitFor();
+  for (let i = 0; i < 50 && !db.highlights.length; i++) await page.waitForTimeout(50);
+  assert.equal(db.highlights[0].paper_id, "smoke-paper-two");
+  await page.close();
+});
+
+test("a drag over the abstract that ends beside the overlay leaves it open, with the colours up", async () => {
+  const { page, cite, press, sheet } = await openReader(DESK, "pdf");
+  await press(cite("[1]"));
+  const abstract = await sheet.locator(".cite-abstract").boundingBox();
+  await page.mouse.move(abstract.x + 40, abstract.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(20, abstract.y + 60, { steps: 6 });
+  await page.mouse.up();
+  await page.getByRole("dialog", { name: "Highlight the selection" }).waitFor();
+  assert.ok(await sheet.isVisible());
+  // The first press beside it puts the colours away; the next closes it.
+  await page.mouse.click(20, 20);
+  await page.locator(".ah-pop").waitFor({ state: "detached" });
+  assert.ok(await sheet.isVisible());
+  await page.mouse.click(20, 20);
+  await sheet.waitFor({ state: "detached" });
+  await page.close();
+});
+
+test("a highlight made just as the paper joins the library stays on the abstract", async () => {
+  const { page, db, errors, cite, press, sheet } = await openReader(PHONE, "pdf");
+  await press(cite("[1]"));
+  await sheet.getByRole("heading", { name: "Abstract" }).waitFor();
+  db.movedTo = "example2019readers";
+  await selectInAbstract(page, PHONE, "keep notes");
+  const saved = page.waitForResponse((r) => r.url().includes("/api/abstract-highlights") && r.request().method() === "POST");
+  await page.locator(".ah-pop button.ah-colour").first().tap();
+  await saved;
+  await page.waitForTimeout(200);
+  assert.equal(await sheet.locator("mark.ah-mark").innerText(), "keep notes");
+  assert.equal(db.highlights[0].paper_id, "example2019readers");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("when the step that adds a paper does not start, it says so and can be tried again", async () => {
+  const { page, db, cite, press, sheet } = await openReader(PHONE, "pdf");
+  db.started = false;
+  await press(cite("[1]"));
+  await press(sheet.getByRole("button", { name: "Add to library" }));
+  await sheet.getByText("Saved, but not in your library yet").waitFor();
+  await sheet.getByText("GitHub is down").waitFor();
+  db.started = true;
+  await press(sheet.getByRole("button", { name: "Try again" }));
+  await sheet.getByText("Being added to your library").waitFor();
+  assert.equal(db.adds.length, 2);
+  await page.close();
+});
+
+test("the Tab key goes round everything in the overlay, highlights included", async () => {
+  const { page, cite, press, sheet } = await openReader(DESK, "pdf");
+  await press(cite("[1]"));
+  await sheet.getByRole("heading", { name: "Abstract" }).waitFor();
+  await selectInAbstract(page, DESK, "keep notes");
+  await page.locator(".ah-pop button.ah-colour").first().click();
+  await sheet.locator("mark.ah-mark").waitFor();
+  const reached = [];
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    reached.push(await page.evaluate(() => document.activeElement.textContent.trim()));
+  }
+  assert.deepEqual([...new Set(reached)].sort(), ["Add to library", "Close", "Not in Zotero", "Open by DOI", "keep notes"].sort());
+  await page.close();
+});

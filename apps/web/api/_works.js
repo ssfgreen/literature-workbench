@@ -37,6 +37,18 @@ export async function worksReadable(queryFn) {
   return Boolean(row) && Number(row.papers) > 0 && Number(row.unmatched) === 0 && Number(row.live) === Number(row.papers);
 }
 
+const retiredColumn = new WeakMap();
+
+/** The condition that leaves retired works out; empty on a database whose works have no such column yet. */
+export async function liveWorksOnly(queryFn) {
+  if (!retiredColumn.get(queryFn)) {
+    const cols = await queryFn("PRAGMA table_info(works)");
+    if (!cols.some((c) => String(c.name) === "retired_at")) return "";
+    retiredColumn.set(queryFn, true);
+  }
+  return " AND retired_at IS NULL";
+}
+
 /** Keyset-pageable source of catalogue papers: `{ table, columns, where }` for `queryKeyset`. */
 export function paperSource(fromWorks) {
   return fromWorks

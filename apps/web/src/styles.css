@@ -2368,7 +2368,8 @@ button.pp-chip {
 
 .ah-pop {
   position: fixed;
-  z-index: 1000;
+  /* With the cited paper's overlay, and after it in the page: a highlight's panel opens over it. */
+  z-index: 1100;
   max-width: min(440px, calc(100vw - 16px));
   background: var(--panel);
   border: 1px solid var(--border);

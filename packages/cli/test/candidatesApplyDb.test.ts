@@ -595,3 +595,25 @@ test("reading-list rows under an included candidate's id move even when no decis
   assert.deepEqual(retried.reading_list_renamed, [{ from: "cand-inc", to: incPaperId, merged: false }]);
   assert.equal(queryAll("SELECT count(*) AS n FROM reading_list WHERE item_id = 'cand-inc'")[0].n, 0);
 });
+
+test("a work added from a reference list becomes a paper found by backward citation, and keeps the ids its highlights are found by", async () => {
+  // As /api/cited-paper writes it: a record with no lens, no hit in its run and no candidate link.
+  const id = "scr-doi:10.1145:200099.7";
+  const rec = { id, title: "Notes in the Margin", authors: ["Cy Placeholder"], year: 2019, venue: "Journal of Synthetic Studies", doi: "10.1145/200099.7", source: "CITED", run_id: "run-cited-20270101", stage: "title_abstract", decision: "maybe", decided_by: "agent_draft", date: "2027-01-01" };
+  const run = { id: rec.run_id, date: rec.date, channel: "citation_snowball", source: "Reference lists", query: "Works added one at a time", records_returned: 1, duplicates_removed: 0, new_records_added: 1 };
+  await db.execute("INSERT INTO search_runs (id, date, channel, source, query, data) VALUES (?, ?, ?, ?, ?, ?)", [run.id, run.date, run.channel, run.source, run.query, JSON.stringify(run)]);
+  await db.execute(
+    "INSERT INTO screening_log (id, run_id, stage, decision, decided_by, date, title, doi, has_abstract, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+    [id, rec.run_id, rec.stage, rec.decision, rec.decided_by, rec.date, rec.title, rec.doi, JSON.stringify(rec)]
+  );
+  await db.execute("INSERT INTO screening_decisions (id, decision, decided_at) VALUES (?, 'include', '2027-01-01T10:00:00.000Z')", [id]);
+
+  const res = await applyCandidateDecisionsDb(db);
+  assert.deepEqual([res.included.length, res.marked_applied, res.skipped.length], [1, 1, 0]);
+  const made = JSON.parse(String(queryAll("SELECT data FROM papers WHERE id = ?", res.included[0])[0].data));
+  assert.equal(made.title, rec.title);
+  assert.equal(made.discovery_events[0].method, "citation_backward");
+  const [work] = queryAll("SELECT w.legacy_paper_id, w.legacy_screening_id FROM works w JOIN work_identifiers i ON i.work_id = w.work_id WHERE i.scheme = 'doi' AND i.value = ?", rec.doi);
+  assert.deepEqual({ ...work }, { legacy_paper_id: made.id, legacy_screening_id: id });
+  assertForeignKeysOk();
+});

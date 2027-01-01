@@ -9,7 +9,7 @@
 }
 
 /* Above focus mode (900) and the passage pop-ups (1000). */
-.cite-back { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 20px; background: color-mix(in srgb, var(--ink) 38%, transparent); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; color: var(--ink); cursor: pointer; }
+.cite-back { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 20px; background: color-mix(in srgb, var(--ink) 38%, transparent); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; color: var(--ink); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .cite-panel { display: flex; flex-direction: column; width: 100%; max-width: 600px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); background: var(--panel); border-radius: 14px; box-shadow: 0 16px 48px color-mix(in srgb, var(--ink) 26%, transparent); overflow: hidden; cursor: auto; }
 .cite-panel:focus { outline: none; }
 .cite-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 22px; border-bottom: 1px solid var(--border); }
@@ -17,14 +17,21 @@
 .cite-others { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .cite-others button { flex: none; min-width: 36px; min-height: 32px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: none; font: inherit; color: var(--ink-muted); cursor: pointer; }
 .cite-others button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); font-weight: 600; }
-.cite-close { flex: none; margin-left: auto; min-width: 64px; min-height: 44px; padding: 0 12px; border: none; border-radius: 8px; background: none; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; }
+.cite-close { flex: none; margin-left: auto; min-width: 64px; min-height: 44px; padding: 0 12px; border: none; border-radius: 8px; background: none; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .cite-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 22px 20px; overflow-wrap: anywhere; user-select: text; }
 .cite-body p { margin: 0; }
 .cite-body h2 { margin: 0 0 6px; font-size: 18px; line-height: 1.35; }
 .cite-body h2.cite-printed-only { font-size: 15px; line-height: 1.5; font-weight: 500; }
 .cite-body h3 { margin: 16px 0 4px; font-size: 13px; color: var(--ink-muted); }
 .cite-where { color: var(--ink-muted); }
-.cite-abstract { font-size: 15px; line-height: 1.6; }
+/* Long enough to scroll, so a press in it may begin a selection: Safari needs to be told that it can. */
+.cite-abstract { -webkit-user-select: text; user-select: text; font-size: 15px; line-height: 1.6; }
+.cite-places { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.cite-places-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cite-places .ext-link { min-height: 36px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.cite-places .ext-link:disabled { opacity: 0.55; cursor: default; }
+.cite-places .cite-no-zotero { color: var(--ink-faint); }
+.cite-adding { color: var(--ink-muted); font-size: 13px; }
 .cite-body .cite-faint { margin-top: 12px; font-size: 13px; color: var(--ink-faint); }
 .cite-body .cite-links { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 10px; }
 .cite-links a { display: inline-flex; align-items: center; min-height: 40px; color: var(--accent); }
@@ -40,4 +47,5 @@
 }
 @media (pointer: coarse) {
   .cite-others button { min-width: 44px; min-height: 40px; }
+  .cite-places .ext-link { min-height: 44px; }
 }

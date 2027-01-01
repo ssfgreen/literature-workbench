@@ -4,11 +4,16 @@
 //
 // Used by the full text read from the PDF (learn/PdfPane.tsx) and by the stored Markdown text
 // (FocusReading.tsx). The entry as the paper prints it shows at once; the details come from
-// /api/cited-paper, and where nothing is found the printed entry is what there is.
+// /api/cited-paper, and where nothing is found the printed entry is what there is. The abstract takes
+// highlights as it does everywhere else, whether or not the paper is in the library, and a paper that is
+// not can be added to it from here.
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Citation, Reference } from "../utils/citations";
-import { citedDate, lookUpReference, type CitedPaperDetails, type Lookup } from "../utils/citedPaper";
+import { addToLibrary, citedDate, lookUpReference, type CitedPaperDetails, type Lookup } from "../utils/citedPaper";
+import { FindItButtons, OpenInZoteroLink } from "./FindItLinks";
+import { HighlightableAbstract } from "./HighlightableAbstract";
+import { ZoteroIcon } from "./ActionIcons";
 import { useComposerKeys, type ComposerKeys } from "./memory/PromptComposer";
 import "./citedPaper.css";
 
@@ -111,11 +116,13 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
   // The reader and focus mode have keys of their own (Escape leaves, j and k move on): none act while this is open.
   useLayoutEffect(() => {
     keys.current = (e) => {
+      // A highlight's colours or editor, or a memory prompt, is open over this: the keys are its own.
+      if (document.querySelector(".ah-pop, .mm-back")) return false;
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
       } else if (e.key === "Tab") {
-        const stops = [...(panel.current?.querySelectorAll<HTMLElement>("button, a[href]") ?? [])];
+        const stops = [...(panel.current?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input, [tabindex='0']") ?? [])];
         const on = stops.indexOf(document.activeElement as HTMLElement);
         e.preventDefault();
         stops[(on + (e.shiftKey ? (on < 0 ? 0 : -1) : 1) + stops.length) % stops.length]?.focus();
@@ -126,6 +133,17 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
     };
   }, [keys, onClose]);
 
+  // A press that only puts away the colours, or ends a drag that began on the words, does not close this.
+  const back = useRef<HTMLDivElement>(null);
+  const beside = useRef(false);
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      beside.current = e.target === back.current && !document.querySelector(".ah-pop");
+    };
+    window.addEventListener("pointerdown", down, true);
+    return () => window.removeEventListener("pointerdown", down, true);
+  }, []);
+
   const p = look.state === "found" ? look.paper : null;
   const authors = p?.authors ?? [];
   const shown = allAuthors ? authors : authors.slice(0, MAX_AUTHORS);
@@ -135,10 +153,11 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
 
   return createPortal(
     <div
+      ref={back}
       className="cite-back"
       onClick={(e) => {
         e.stopPropagation();
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && beside.current) onClose();
       }}
       onPointerDown={stop}
       onMouseUp={stop}
@@ -147,7 +166,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
       onBlur={stop}
       onKeyDown={stop}
     >
-      <div ref={panel} className="cite-panel" role="dialog" aria-modal="true" aria-labelledby={`${uid}-h`} tabIndex={-1}>
+      <div ref={panel} className="cite-panel ah-scope" role="dialog" aria-modal="true" aria-labelledby={`${uid}-h`} tabIndex={-1}>
         <header className="cite-head">
           <span className="cite-kind">{ref.n !== undefined ? `Reference ${ref.n}` : "Cited paper"}</span>
           {entries.length > 1 && (
@@ -181,10 +200,15 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
                 </p>
               )}
               {where && <p className="cite-where">{where}</p>}
+              <PaperPlaces key={ref.text} text={ref.text} paper={p} onChange={(paper) => setLook({ state: "found", paper })} />
               {p.abstract ? (
                 <section aria-label="Abstract">
                   <h3>Abstract</h3>
-                  <p className="cite-abstract">{p.abstract}</p>
+                  {p.highlight_id ? (
+                    <HighlightableAbstract key={p.highlight_id} paperId={p.highlight_id} paperTitle={p.library_id ? undefined : p.title.slice(0, 500)} text={p.abstract} className="cite-abstract" />
+                  ) : (
+                    <p className="cite-abstract">{p.abstract}</p>
+                  )}
                 </section>
               ) : (
                 <p className="cite-faint">No abstract was found for this work.</p>
@@ -211,11 +235,6 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
           )}
           {look.state !== "loading" && (
             <p className="cite-links">
-              {p?.library_id && (
-                <a href={`/?tab=paper&paper=${encodeURIComponent(p.library_id)}`} target="_blank" rel="noreferrer">
-                  Open in your library
-                </a>
-              )}
               {p?.doi || p?.url ? (
                 <a href={p.doi ? `https://doi.org/${p.doi}` : p.url!} target="_blank" rel="noreferrer">
                   {p.doi ? "Open by DOI" : "Open the source"}
@@ -236,5 +255,95 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
       </div>
     </div>,
     document.body,
+  );
+};
+
+/** Where the paper is, or how to get it: the library (or a button that adds it), and Zotero (or, behind a
+ * greyed button, where to find it). */
+const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onChange: (p: CitedPaperDetails) => void }> = ({ text, paper, onChange }) => {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [asksPasscode, setAsksPasscode] = useState(false);
+  const [code, setCode] = useState("");
+  const [finding, setFinding] = useState(false);
+  const findId = useId();
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  const add = async (passcode?: string) => {
+    setBusy(true);
+    setProblem(null);
+    const r = await addToLibrary(text, paper, passcode);
+    if (!live.current) return;
+    setBusy(false);
+    setAsksPasscode(r.state === "passcode");
+    if (r.state === "failed") setProblem(`Not added: ${r.why}`);
+    if (r.state === "added") onChange(r.paper);
+  };
+
+  const work = { title: paper.title, authors: paper.authors, year: paper.year, doi: paper.doi ?? undefined, zotero_item_key: paper.zotero_item_key ?? undefined };
+  return (
+    <div className="cite-places">
+      <div className="cite-places-row">
+        {paper.library_id ? (
+          <a className="ext-link" href={`/?tab=paper&paper=${encodeURIComponent(paper.library_id)}`} target="_blank" rel="noreferrer">
+            Open in your library
+          </a>
+        ) : paper.adding ? (
+          <>
+            <span className="cite-adding" role="status">
+              {paper.late ? "Saved, but not in your library yet" : "Being added to your library"}
+            </span>
+            {paper.late && (
+              <button type="button" className="ext-link" disabled={busy} onClick={() => void add()}>
+                {busy ? "Trying..." : "Try again"}
+              </button>
+            )}
+          </>
+        ) : (
+          <button type="button" className="ext-link" disabled={busy} onClick={() => void add()}>
+            {busy ? "Adding..." : "Add to library"}
+          </button>
+        )}
+        {paper.zotero_item_key ? (
+          <OpenInZoteroLink work={work} />
+        ) : (
+          <button type="button" className="ext-link cite-no-zotero" aria-expanded={finding} aria-controls={finding ? findId : undefined} title="Not in Zotero: where to find it" onClick={() => setFinding(!finding)}>
+            <ZoteroIcon /> Not in Zotero
+          </button>
+        )}
+      </div>
+      {finding && !paper.zotero_item_key && (
+        <div id={findId} role="group" aria-label="Find this paper">
+          <FindItButtons work={work} all />
+        </div>
+      )}
+      {asksPasscode && (
+        <form
+          className="ah-problem"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (code) void add(code);
+          }}
+        >
+          <span>Passcode needed to add it.</span>
+          <input type="password" aria-label="Sync passcode" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Passcode" />
+          <button type="submit" className="tab-btn">
+            Add
+          </button>
+        </form>
+      )}
+      {paper.late && paper.lateWhy && !busy && <p className="ah-problem">{paper.lateWhy}</p>}
+      {problem && (
+        <p className="ah-problem" role="status">
+          {problem}
+        </p>
+      )}
+    </div>
   );
 };

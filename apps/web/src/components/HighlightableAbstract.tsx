@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { isCitedWorkId } from "@lit-workbench/core/citedWork";
 import { MEMORY_LIMITS } from "@lit-workbench/core/memory";
 import {
   ABSTRACT_PALETTE,
@@ -33,6 +34,8 @@ import { PaperPrompts } from "./memory/PaperPrompts";
 
 interface Props {
   paperId: string;
+  /** Kept with the highlights and prompts, for a work the library has no record of. */
+  paperTitle?: string;
   text: string;
   /** Class of the paragraph, so each view keeps its own type style. */
   className?: string;
@@ -112,13 +115,13 @@ const shortcutTarget = (t: EventTarget | null) => {
   return Boolean(at && el.contains(at) && !el.matches("button, a, select, summary, [role=button], [role=menuitem], [role=option]"));
 };
 
-export function HighlightableAbstract({ paperId, text, className, style, showList }: Props) {
+export function HighlightableAbstract({ paperId, paperTitle, text, className, style, showList }: Props) {
   const store = useAbstractHighlights();
   if (!store) return <p className={className} style={style}>{text}</p>;
-  return <Highlightable store={store} paperId={paperId} text={text} className={className} style={style} showList={showList} />;
+  return <Highlightable store={store} paperId={paperId} paperTitle={paperTitle} text={text} className={className} style={style} showList={showList} />;
 }
 
-function Highlightable({ store, paperId, text, className, style, showList }: Props & { store: AbstractHighlightStore }) {
+function Highlightable({ store, paperId, paperTitle, text, className, style, showList }: Props & { store: AbstractHighlightStore }) {
   const highlights = store.forPaper(paperId);
   const { anchored, detached } = useMemo(() => anchor(text, highlights), [text, highlights]);
   const segs = useMemo(() => segments(text, anchored), [text, anchored]);
@@ -234,7 +237,7 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
 
   const create = (p: PaletteEntry, start: number, end: number) => {
     const id = newHighlightId();
-    store.save({ id, paper_id: paperId, start, end, quote: text.slice(start, end), colour: p.cls });
+    store.save({ id, paper_id: paperId, ...(paperTitle ? { paper_title: paperTitle } : {}), start, end, quote: text.slice(start, end), colour: p.cls });
     // Measured now: the abstract may have scrolled since the selection was read.
     const sel = window.getSelection();
     const live = sel && sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
@@ -246,7 +249,7 @@ function Highlightable({ store, paperId, text, className, style, showList }: Pro
   /** A memory prompt about the selected words. No highlight is made. */
   const prompt = (start: number, end: number) => {
     window.getSelection()?.removeAllRanges();
-    promptAfter(() => setPop(null), { kind: "abstract", paper_id: paperId, quote: text.slice(start, end) });
+    promptAfter(() => setPop(null), { kind: "abstract", paper_id: paperId, paper_title: paperTitle, quote: text.slice(start, end) });
   };
 
   const open = (h: AbstractHighlight, el: HTMLElement, others: AbstractHighlight[], keyboard: boolean) =>
@@ -577,7 +580,7 @@ function Editor({
       onClose={onClose}
       onPrompt={
         promptable(h.quote)
-          ? (note) => promptAfter(onClose, { kind: "abstract", paper_id: h.paper_id, ref: h.id, quote: h.quote, note: note || undefined })
+          ? (note) => promptAfter(onClose, { kind: "abstract", paper_id: h.paper_id, paper_title: h.paper_title, ref: h.id, quote: h.quote, note: note || undefined })
           : undefined
       }
       under={
@@ -594,7 +597,7 @@ function Editor({
       }
       foot={
         <>
-          {store.mode === "browser" ? <p className="ah-faint">Kept in this browser only.</p> : h.zotero && <p className="ah-faint ah-zotero">{zoteroText(h.zotero)}</p>}
+          {store.mode === "browser" ? <p className="ah-faint">Kept in this browser only.</p> : h.zotero && <p className="ah-faint ah-zotero">{isCitedWorkId(h.paper_id) ? "Kept here. It goes to Zotero once the paper is in your library with its PDF in Zotero" : zoteroText(h.zotero)}</p>}
           {(store.error || store.needPasscode) && <SaveProblem store={store} />}
         </>
       }
