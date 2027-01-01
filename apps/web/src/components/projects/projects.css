@@ -690,6 +690,7 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 
 /* Rich notes: the editor inside the box, its formatting and the "Aa" menu. */
 .proj-rich-host { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.proj-rich-doc { display: contents; }
 .proj-rich { flex: 1; min-height: 100%; padding: 10px 44px 12px 12px; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .proj-focus-notes .proj-rich { padding: 14px 48px 14px 16px; }
 .proj-rich > :first-child { margin-top: 0; }

@@ -24,6 +24,7 @@ import { ZoteroStateBadge } from "./ZoteroJobPanel";
 import { sourceLabel } from "../utils/sourceLabel";
 import { VenueTierBadge } from "./VenueTier";
 import { HighlightableAbstract } from "./HighlightableAbstract";
+import { cancelReveal, revealMark } from "../utils/revealMark";
 import { ReadingNote } from "./ReadingNote";
 import { WorkBadges } from "./WorkBadges";
 import { ReadingGuide } from "./ReadingGuide";
@@ -56,6 +57,8 @@ interface Props {
   onOpenHighlights?: () => void;
   /** Open the full paper page (abstract, tags and the broken-down extraction). */
   onOpenPage?: () => void;
+  /** Opens the full text at one of the owner's highlights. */
+  onOpenMark: (markId: string) => void;
 }
 
 export const PaperInspector: React.FC<Props> = ({
@@ -72,7 +75,9 @@ export const PaperInspector: React.FC<Props> = ({
   onResynced,
   onOpenHighlights,
   onOpenPage,
+  onOpenMark,
 }) => {
+  useEffect(() => cancelReveal, [paper.id]);
   const viewerConfig = useViewerConfig();
   const [copied, setCopied] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -672,7 +677,7 @@ export const PaperInspector: React.FC<Props> = ({
       {readingList?.byId.has(paper.id) && (
         <div className="section-block">
           <h4>Reading note</h4>
-          <ReadingNote list={readingList} paperId={paper.id} title={paper.title} zoteroItemKey={paper.zotero_item_key} compact />
+          <ReadingNote list={readingList} paperId={paper.id} title={paper.title} zoteroItemKey={paper.zotero_item_key} compact onOpenMark={(h) => (h.source === "abstract" ? void revealMark(h.id) : onOpenMark(h.id))} />
         </div>
       )}
 

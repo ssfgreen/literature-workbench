@@ -19,6 +19,7 @@ import { citationIndex, citationsIn, referenceList, splitByCitations, type Citat
 import { citeProps, useCitedPaper } from "./CitedPaper";
 import { ownMarkProps, quoteOf, SavedWhere, useOwnMarks } from "./TextMarks";
 import { SectionTrail } from "./SectionTrail";
+import { cancelReveal, revealMark } from "../utils/revealMark";
 import { useFadedText } from "../utils/fadedText";
 import "./fadedText.css";
 import "./focusReading.css";
@@ -132,7 +133,7 @@ function Inline({ runs, hls, bare, own, cites, index = 0 }: { runs: Run[]; hls: 
       const first = !drawn.has(mine.id);
       drawn.add(mine.id);
       return (
-        <mark key={k} {...ownMarkProps(mine, first, own?.active === mine.id)} tabIndex={first ? 0 : undefined}>
+        <mark key={k} {...ownMarkProps(mine, first, own?.active === mine.id, p.own)} tabIndex={first ? 0 : undefined}>
           {node(0)}
         </mark>
       );
@@ -467,21 +468,36 @@ function Reader({ paperId, text, set, keysPaused, abstract, hops, marks, scrollT
   }, [blocks, shown, markers]);
   const citation = useCitedPaper(cited.refs, cited.cites);
   const ownMarks = marks?.marks;
+  // The text's own abstract, where it is left out: marks on it belong to the abstract shown in its place.
+  const leftOut = useMemo(() => {
+    if (!hasAbstract) return [];
+    const drawn = new Set(blocks);
+    let page = 1;
+    return parseReaderBlocksCached(text.sha256, text.body).flatMap((b) => {
+      if (b.kind === "page") page = b.page;
+      return drawn.has(b) || !markable(b) ? [] : [{ page, text: shownText(b) }];
+    });
+  }, [hasAbstract, blocks, text.sha256, text.body]);
   // Where each of the owner's marks sits: in the first block of its page that holds its words, else (the
   // Markdown's page markers differ from the PDF's, or it has none) in the first block anywhere that does.
   const ownRanges = useMemo(() => {
     if (!ownMarks?.length) return blocks.map(() => NO_RANGES);
     const claimed = new Set<string>();
     const out = blocks.map((b, i) => (markable(b) ? markRanges(shown[i], blockPages[i], ownMarks, claimed) : NO_RANGES));
-    const rest = ownMarks.filter((m) => !claimed.has(m.id));
+    const rest = ownMarks.filter((m) => !claimed.has(m.id) && !leftOut.some((b) => b.page === m.page && findQuote(b.text, m.quote)));
     if (rest.length)
       blocks.forEach((b, i) => {
-        if (!markable(b) || claimed.size === ownMarks.length) return;
+        if (!markable(b) || rest.every((m) => claimed.has(m.id))) return;
         const more = markRanges(shown[i], blockPages[i], rest.map((m) => ({ ...m, page: blockPages[i] })), claimed);
         if (more.length) out[i] = [...out[i], ...more].sort((x, y) => x.from - y.from);
       });
     return out;
-  }, [blocks, shown, blockPages, ownMarks]);
+  }, [blocks, shown, blockPages, ownMarks, leftOut]);
+  const leadMarks = useMemo(() => {
+    if (!leftOut.length || !ownMarks?.length) return undefined;
+    const drawn = new Set(ownRanges.flatMap((r) => r.map((x) => x.id)));
+    return ownMarks.filter((m) => !drawn.has(m.id) && leftOut.some((b) => findQuote(b.text, m.quote))).map((m) => m.id).join(" ") || undefined;
+  }, [leftOut, ownMarks, ownRanges]);
   const ownById = useMemo(() => new Map((ownMarks ?? []).map((m) => [m.id, m])), [ownMarks]);
 
   const coarse = useMedia(COARSE);
@@ -787,7 +803,7 @@ function Reader({ paperId, text, set, keysPaused, abstract, hops, marks, scrollT
         )}
       </div>
       {abstract && (
-        <section className="fr-abstract" aria-label="Abstract">
+        <section className="fr-abstract" aria-label="Abstract" data-marks={leadMarks}>
           <h3 className="fr-abstract-head">Abstract</h3>
           {abstract}
         </section>
@@ -945,13 +961,18 @@ export function hasFullText(paper: PaperNode | null | undefined, stored: boolean
  * paper is read from its PDF in Zotero when it is there, else from the stored Markdown text; either
  * way the owner can highlight and comment on it, and the marks are kept under the paper. With `at`
  * (&at=<offset>, a Desk card's passage) the stored text is shown, scrolled to that offset: the offset
- * counts characters of the stored text, which the PDF's pages do not share.
+ * counts characters of the stored text, which the PDF's pages do not share. With `mark` (&mark=<id>, from
+ * the Highlights in a note) it opens at that highlight of the owner's, in whichever text is shown.
  */
-export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | null; at?: number | null; backLabel: string; onBack: () => void }> = ({ paperId, paper, at, backLabel, onBack }) => {
+export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | null; at?: number | null; mark?: string | null; backLabel: string; onBack: () => void }> = ({ paperId, paper, at, mark, backLabel, onBack }) => {
   const shell = useRef<HTMLDivElement>(null);
   useEffect(() => {
     shell.current?.scrollTo?.(0, 0);
   }, [paperId]);
+  useEffect(() => {
+    if (mark) revealMark(mark);
+    return cancelReveal;
+  }, [paperId, mark]);
   return (
     <div className="pp-shell fr-page-shell" ref={shell}>
       <header className="pp-head fr-page-head">

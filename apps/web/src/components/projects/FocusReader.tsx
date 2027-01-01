@@ -98,6 +98,8 @@ export const FocusReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
             placeholder="Notes. Saved as you type."
             onFocusChange={() => {}}
             onEscape={slot.onEscape}
+            onOpenMark={slot.openMark}
+            foldMarks={slot.phone}
             onFinish={() => {
               store.flushNotes(current.entry.id);
               store.setStatus(current.entry.id, "done");

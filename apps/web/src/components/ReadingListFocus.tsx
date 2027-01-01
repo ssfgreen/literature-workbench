@@ -3,6 +3,7 @@ import type { PaperNode } from "../types";
 import { focusStep } from "../utils/projectModel";
 import type { ReadingList, ReadingListItem } from "../utils/readingListStore";
 import { FocusFrame } from "./projects/FocusFrame";
+import { HighlightNotes } from "./HighlightNotes";
 import { RichNotes } from "./projects/RichNotes";
 import { ReadingListNotice } from "./ReadingListTable";
 import { useDropStaleDraft } from "../utils/staleDraft";
@@ -145,6 +146,7 @@ export const ReadingListFocus: React.FC<Props> = ({ list, nodes, rows, startId, 
               onFocus={() => {}}
               onBlur={flush}
               onEscape={slot.onEscape}
+              after={<HighlightNotes work={current.entry.id} paperId={node?.id} onOpen={slot.openMark} folded={slot.phone} />}
               onFinish={() => {
                 flush();
                 list.setStatus(current.entry.id, "done");

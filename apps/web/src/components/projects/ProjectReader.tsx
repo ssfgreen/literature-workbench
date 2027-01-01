@@ -18,6 +18,8 @@ import { FocusReadingText } from "../FocusReading";
 import { useFocusIndex } from "../../utils/focusReadingStore";
 import { TextHops, TextTabs, useTextViews, type TextView } from "./TextViews";
 import { HighlightableAbstract } from "../HighlightableAbstract";
+import type { NotedHighlight } from "../../utils/highlightNotes";
+import { cancelReveal, drawnMark, revealMark } from "../../utils/revealMark";
 import { notesPlain } from "../../utils/notesText";
 
 // The paper as text from its PDF in Zotero, with the agent's passages: loaded only when it is asked for.
@@ -69,6 +71,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const id = current?.entry.id;
   // The checks open per work.
   useEffect(() => setChecksOpen(false), [id]);
+  useEffect(() => cancelReveal, [id]);
 
   // Send a waiting note when leaving the Read view.
   useEffect(() => () => store.flushNotes(), [store.flushNotes]);
@@ -172,6 +175,12 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   // The stored Markdown text has a d key of its own (dimming); here d marks the work done, so its keys are off.
   const markdown = hasText && node ? <FocusReadingText paperId={node.id} workId={e.id} keysPaused abstract={abstract} hops={hops} /> : undefined;
 
+  const openMark = (h: NotedHighlight) => {
+    // On a phone the paper is behind the notes.
+    setSide("paper");
+    if (!drawnMark(h.id).length) views.show(h.source);
+    revealMark(h.id);
+  };
   const pick = (nextId: string) => {
     setRailOpen(false);
     go(nextId);
@@ -270,6 +279,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
                     abstract={abstract}
                     abstractText={node?.abstract}
                     dimKey={false}
+                    shown={view !== "abstract"}
                     figures={lastText === "figures"}
                     hops={hops}
                     fallback={markdown}
@@ -330,6 +340,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
             ctx={ctx}
             item={current}
             onFocusChange={setEditing}
+            onOpenMark={openMark}
             onEscape={() => {
               editor.current?.blur();
               // On a phone the paper is hidden behind the notes: show it before moving there.

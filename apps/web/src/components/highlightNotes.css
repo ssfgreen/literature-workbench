@@ -1,0 +1,58 @@
+/* The Highlights section at the end of a paper's note (HighlightNotes.tsx), set as the note's own text is. */
+.hn { flex: none; padding: 4px 16px 16px; overflow-wrap: anywhere; }
+.hn summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; list-style: none; }
+.hn summary::-webkit-details-marker { display: none; }
+.hn summary::after { content: "▸"; color: var(--ink-faint); font-size: 0.8em; }
+.hn[open] summary::after { content: "▾"; }
+.hn summary:focus-visible, .hn a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.hn summary h3 { margin: 0.5em 0 0.35em; font-family: inherit; font-size: 1.45em; line-height: 1.25; color: var(--ink); }
+.hn .hn-group h4 { margin: 0.8em 0 0.35em; font-family: inherit; font-size: 1.25em; font-weight: 700; line-height: 1.25; letter-spacing: normal; text-transform: none; color: var(--ink); }
+.hn-count { font-size: 12px; color: var(--ink-faint); }
+.hn-item { margin: 0 0 0.9em; }
+.hn blockquote { margin: 0 0 0.35em; padding: 0 0 0 12px; border-left: 3px solid var(--ah); }
+.hn blockquote a { display: block; color: var(--ink-muted); text-decoration: none; }
+.hn blockquote a:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ah); }
+.hn-place { font-size: 12px; white-space: nowrap; color: var(--accent); }
+.hn ul { margin: 0; padding-left: 1.4em; list-style: disc; }
+.hn li { white-space: pre-wrap; }
+.reading-note.is-compact .hn { font-size: 13px; padding: 4px 12px 12px; }
+
+/* With the section under it, the editor takes only the room its words need and the two scroll as one note. */
+.proj-rich-host:has(> .hn) .proj-rich { flex: none; min-height: 0; }
+.hn-alone { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+
+/* Focus mode on a phone: one line under the note until it is opened, and out of the keyboard's way. */
+@media (max-width: 700px) {
+  .proj-focus-notes .hn { padding: 0 10px 8px; }
+  .proj-focus-notes .hn summary h3 { font-size: 1em; margin: 4px 0; }
+  .proj-focus-notes .hn summary { min-height: 32px; align-items: center; }
+  .proj-focus-notes .proj-rich-host:has(> .hn) { max-height: calc(4 * 1.5em + 46px); }
+  .proj-focus-notes .proj-rich-host:has(> .hn[open]) { max-height: 45dvh; }
+  .proj-focus.is-typing .hn { display: none; }
+}
+
+/* Arriving at a passage from a note: its highlight is lit for a moment. */
+.ah-mark.mark-arrived { animation: mark-arrived 2.4s ease-out; }
+@keyframes mark-arrived {
+  0%, 60% { background: color-mix(in srgb, var(--ah) 85%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ah) 45%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ah-mark.mark-arrived { animation: none; outline: 2px solid var(--ah); outline-offset: 2px; }
+}
+/* The abstract shown for the paper's own copy of it, when the highlight is on that copy. */
+:not(mark).mark-arrived { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 2px; }
+.reveal-status {
+  position: fixed;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 1200;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--panel);
+  font-size: 13px;
+}
+.reveal-status:empty { display: none; }
