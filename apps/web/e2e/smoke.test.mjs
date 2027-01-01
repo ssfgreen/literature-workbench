@@ -280,12 +280,12 @@ test("the Browse filters keep only works with a chosen reading list tag, and the
 });
 
 /** A one-page PDF with a line of text per entry, 14pt apart, made here so no paper is kept in the repo. */
-function textPdf(lines) {
+function textPdf(lines, pages = 1) {
   const text = lines.map((l) => `(${l}) Tj T*`).join("\n");
   const stream = `BT /F1 11 Tf 14 TL 72 720 Td\n${text}\nET`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Pages /Kids [${Array(pages).fill("3 0 R").join(" ")}] /Count ${pages} >>`,
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
     `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
@@ -371,6 +371,88 @@ test("in the full text, a passage's marker is level with the line the passage st
     assert.deepEqual(errors, []);
     await page.close();
   }
+});
+
+/** Every box around `.learn-text` that a finger could scroll, and how far the text runs past the screen. */
+const scrollers = (page) =>
+  page.evaluate(() => {
+    const out = [];
+    for (let el = document.querySelector(".learn-text"); el; el = el.parentElement) {
+      const s = getComputedStyle(el);
+      const can = (v) => v === "auto" || v === "scroll";
+      const name = el.className || el.tagName;
+      if (can(s.overflowY) && el.scrollHeight > el.clientHeight + 1) out.push(`${name} up and down`);
+      if (can(s.overflowX) && el.scrollWidth > el.clientWidth + 1) out.push(`${name} sideways`);
+    }
+    return out;
+  });
+
+for (const [device, viewport] of [["phone", { width: 393, height: 852 }], ["tablet held upright", { width: 820, height: 1180 }]])
+test(`on a ${device} the full text has one scroll, up and down, in the Read view and in focus mode`, async () => {
+  // Words with nowhere to break, as in a reference list, and enough lines to scroll.
+  const lines = [
+    "Readers often keep notes while they work through a long paper, and they return to",
+    "https://example.org/a/very/long/address/that/has/no/spaces/in/it/and/runs/past/the/edge/of/a/phone",
+    ...Array.from({ length: 45 }, (_, i) => `Line ${i} of a paper that goes on for long enough to need scrolling on a phone.`),
+  ];
+  const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" ? { ...n, doi: "10.5555/smoke.one", zotero_pdf_key: "SMOKEPDF" } : n)) };
+  const body = lines.join(" ");
+  const quote = "Readers often keep notes";
+  const highlights = { model: "a test model", coverage: 0.2, stale: false, items: [{ seq: 0, start: 0, end: quote.length, colour: "yellow", quote, why: "The main claim.", page: 1 }] };
+  const project = { id: "smoke-project", title: "Smoke project", file: "smoke-project.json", reading_list_tag: "smoke", works: 1 };
+  const seed = {
+    schema: 1, id: project.id, title: project.title, reading_list_tag: "smoke", source: { title: "A list", pasted: "2026-01-01" },
+    brief: "", reading_order: "", tag_legend: "", caveat: "", changes: [], verification: { intro: [], rows: [], truncated: false },
+    themes: [{ id: "t1", code: "T1", title: "A theme", summary: "", priority_notes: {} }],
+    entries: [{ id: "smoke-entry", theme: "t1", priority: "full", order: 1, source_tag: "in_library", citation: "Example 2021", authors: "Ada Example", year: 2021, title: "Smoke Test Paper One", doi: "10.5555/smoke.one", notes: [] }],
+  };
+  const { page, errors } = await openPage({ viewport, hasTouch: true, isMobile: true });
+  page.setDefaultTimeout(8000);
+  await page.addInitScript(() => {
+    Element.prototype.requestFullscreen = () => Promise.reject(new Error("No full screen in this test"));
+    localStorage.setItem("lit_project_nav_v1", JSON.stringify({ project: "smoke-project", view: "read", entry: "smoke-entry", sideClosed: true }));
+  });
+  const answer = (pattern, f) =>
+    page.route(pattern, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(f(new URL(route.request().url()).searchParams)) }));
+  await answer("**/api/graph**", (q) => (q.get("tier") === "candidates" ? CANDIDATE_PAYLOAD : payload));
+  await answer("**/api/projects?**", (q) => (q.has("index") ? { ok: true, configured: true, projects: [project] } : q.has("seed") ? seed : { ok: true, configured: true, rows: [] }));
+  await answer("**/api/focus-reading**", (q) =>
+    q.get("paper_id")
+      ? { ok: true, text: { format_version: 1, sha256: "x", chars: body.length, pages: 1, body }, highlights }
+      : { ok: true, papers: [{ paper_id: "smoke-paper-one", chars: body.length, pages: 1, kept: 1, coverage: 0.2 }] }
+  );
+  await page.route("**/api/zotero-pdf**", (route) => route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf(lines, 2) }));
+  await page.goto(`${BASE}/?tab=reading`);
+  const open = async (where) => {
+    await page.locator(".learn-text .learn-key").first().waitFor();
+    const whole = page.getByRole("button", { name: "Whole text" });
+    if ((await whole.getAttribute("aria-pressed")) !== "true") await whole.click();
+    await page.locator(".learn-text", { hasText: "Line 44" }).waitFor();
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/scroll-${viewport.width}-${where}.png` });
+    const found = await scrollers(page);
+    assert.equal(found.length, 1, `${where}: ${found.join(", ")}`);
+    assert.match(found[0], /up and down$/);
+    // The page number follows that one scroll, and stays in view.
+    assert.match(await page.locator(".learn-pdf-page").innerText(), /^1 \/ 2$/);
+    await page.locator(".learn-text", { hasText: "Line 44" }).evaluate((el) => {
+      let box = el;
+      while (!/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      box.scrollTop = el.getBoundingClientRect().bottom - box.getBoundingClientRect().top;
+    });
+    const second = page.locator(".learn-pdf-page", { hasText: "2 / 2" });
+    await second.waitFor();
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/scroll-${viewport.width}-${where}-end.png` });
+    const at = await second.boundingBox();
+    assert.ok(at.y > 0 && at.y < 400, `${where}: page number at ${at.y}`);
+  };
+  await page.locator(".proj-texttab", { hasText: "Full text" }).click();
+  await open("read");
+  await page.getByText("Focus", { exact: true }).first().click();
+  await page.getByRole("dialog", { name: /^Focus mode/ }).waitFor();
+  await page.keyboard.press("f");
+  await open("focus");
+  assert.deepEqual(errors, []);
+  await page.close();
 });
 
 test("the Evidence Table shows configured facets, filters by value and exports", async () => {

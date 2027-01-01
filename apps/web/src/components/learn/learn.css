@@ -223,6 +223,8 @@
 .learn-pdf.is-embedded .learn-pdf-page { position: static; order: -1; align-self: flex-end; flex: none; margin: 0 14px 2px 0; padding: 1px 0; font-size: 11px; line-height: 1.4; color: var(--ink-faint); background: none; border-radius: 0; }
 .learn-pdf.is-embedded .learn-pdf-scroll { scrollbar-width: thin; }
 .learn-pdf.is-embedded .learn-text { max-width: none; margin: 0; padding: 6px 30px 60px 28px; background: transparent; box-shadow: none; min-height: 0; color: inherit; font-family: var(--focus-font, var(--serif, Georgia, serif)); font-size: clamp(16px, 1.4vw, 18.5px) !important; line-height: 1.7; }
+/* A web address or other unbroken string wraps, rather than making the text scroll sideways. */
+.learn-pdf.is-embedded .learn-text { overflow-wrap: anywhere; }
 .learn-pdf.is-embedded .learn-text-page { position: static; display: block; margin: 0 0 0.3em; }
 .learn-pdf.is-embedded .learn-figure { background: #fff; }
 

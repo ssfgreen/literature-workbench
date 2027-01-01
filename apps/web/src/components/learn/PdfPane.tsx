@@ -377,11 +377,13 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
         const at = el?.querySelector<HTMLElement>(
           `[data-starts~="${CSS.escape(h.id)}"]`,
         );
-        if (el && at)
-          el.scrollTo({
-            top: Math.max(0, at.offsetTop - 60),
-            behavior: "smooth",
-          });
+        if (!el || !at) return;
+        const box = scrollBox(el);
+        const top =
+          box.scrollTop +
+          at.getBoundingClientRect().top -
+          box.getBoundingClientRect().top;
+        box.scrollTo({ top: Math.max(0, top - 60), behavior: "smooth" });
       },
       [view, scrollToAnchor],
     );
@@ -398,26 +400,31 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       let frame = 0;
       const read = () => {
         frame = 0;
-        const line = el.scrollTop + el.clientHeight / 3;
         let page = 1;
         if (view === "pdf") {
+          const line = el.scrollTop + el.clientHeight / 3;
           const all = topsRef.current;
           for (let i = 0; i < all.length && all[i] <= line; i++) page = i + 1;
         } else {
+          const box = scrollBox(el);
+          const line = box.getBoundingClientRect().top + box.clientHeight / 3;
           for (const block of el.querySelectorAll<HTMLElement>("[data-page]")) {
-            if (block.offsetTop > line) break;
+            if (block.getBoundingClientRect().top > line) break;
             page = Number(block.dataset.page) || page;
           }
         }
         setCurrent(page);
       };
-      const onScroll = () => {
-        if (!frame) frame = requestAnimationFrame(read);
+      // Scroll events do not bubble: caught on the way down, since the box that scrolls may be around this one.
+      const onScroll = (e: Event) => {
+        if (!frame && e.target instanceof Node && e.target.contains(el))
+          frame = requestAnimationFrame(read);
       };
       read();
-      el.addEventListener("scroll", onScroll, { passive: true });
+      const how = { capture: true, passive: true };
+      window.addEventListener("scroll", onScroll, how);
       return () => {
-        el.removeEventListener("scroll", onScroll);
+        window.removeEventListener("scroll", onScroll, how);
         if (frame) cancelAnimationFrame(frame);
       };
     }, [doc, view, tops, textReady]);
@@ -678,6 +685,16 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
 PdfPane.displayName = "PdfPane";
 
 const NONE: PdfHighlight[] = [];
+
+/**
+ * The box the paper scrolls in: this pane's own, or the page around it where the styles leave the
+ * scrolling to that (the full text on phones and tablets, projects.css).
+ */
+function scrollBox(el: HTMLElement): HTMLElement {
+  for (let box: HTMLElement | null = el; box; box = box.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(box).overflowY)) return box;
+  return el;
+}
 
 interface PageProps {
   doc: PDFDocumentProxy;

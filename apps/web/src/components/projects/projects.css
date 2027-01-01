@@ -1016,6 +1016,24 @@ button.ext-link { cursor: pointer; font-family: inherit; background: transparent
 .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded .learn-text { padding-left: 22px; font-family: var(--font-serif); font-size: 17px !important; line-height: 1.7; max-width: calc(68ch + 22px); }
 @media (max-width: 760px) {
   .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded { margin-left: -14px; }
+  /* The +/- buttons beside condensed passages need the right margin; the whole text does not. */
+  .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded .learn-text:not(.is-condensed) { padding-right: 0; }
+  /* The switches wrap, as in focus mode, rather than scrolling sideways. */
+  .proj-paper .fpr-toolbar { flex-wrap: wrap; overflow: visible; row-gap: 6px; column-gap: 12px; }
+  .proj-paper .fpr-toolbar .fr-stats { display: none; }
+}
+/* Phones and tablets held upright: the full text is as long as it is and the page around it does the
+   scrolling, so there is one scroll and not a second one inside it (PdfPane's scrollBox finds it). */
+@media (max-width: 1000px) {
+  .proj-focus-fulltext, .proj-paper .proj-focus-fulltext { height: auto; min-height: 0; }
+  .proj-focus-fulltext .learn-pdf.is-embedded .learn-pdf-scroll { overflow: visible; }
+  /* The page number stays in view, on a strip as wide as the text, which goes under it. */
+  .proj-focus-fulltext .learn-pdf.is-embedded .learn-pdf-page { position: sticky; top: 0; z-index: 5; align-self: stretch; margin-right: 0; padding: 2px 0; text-align: right; background: var(--bg); }
+  /* Flush with the top of the pane, whose own padding would otherwise hold it lower, over a line of text. */
+  .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded .learn-pdf-page { top: -4px; }
+}
+@media (max-width: 760px) {
+  .proj-paper .proj-focus-fulltext .learn-pdf.is-embedded .learn-pdf-page { top: -12px; }
 }
 
 /* Table view, revised: one table in a hairline box, a quiet header of small capitals, hairlines between
