@@ -44,6 +44,8 @@ const LIST_HEADING = new RegExp(`^(?:\\d+(?:\\.\\d+)*\\.?\\s*)?${LIST_NAME}\\s*:
 /** A heading the PDF's text runs into the first entry ("REFERENCES 1. Alexander, C. ..."). */
 const RUN_IN = /^(?:REFERENCES|References|BIBLIOGRAPHY|Bibliography)\s+(?=[[\d\p{Lu}])/u;
 const YEAR = /\b(?:19|20)\d\d[a-z]?\b/;
+/** A year, or what stands in its place. */
+const DATED = /\b(?:19|20)\d\d[a-z]?\b|\((?:in press|forthcoming|n\.\s?d\.)\)/i;
 /** Entries a list must have before its numbers are believed. */
 const MIN_ENTRIES = 3;
 const MAX_ENTRY = 1500;
@@ -60,7 +62,7 @@ const AT_ITS_YEAR = /(?:\.\s|\()(?:19|20)\d\d[a-z]?\)?\.?$/;
 /** Whether an entry could end where it does: it has its year, and something besides. */
 const complete = (s: string): boolean => {
   const t = s.trim();
-  return t.length >= 60 && YEAR.test(t) && /[.?!\d/)\]]$/.test(t) && !AT_ITS_YEAR.test(t);
+  return t.length >= 60 && DATED.test(t) && /[.?!\d/)\]]$/.test(t) && !AT_ITS_YEAR.test(t);
 };
 
 /** Entries numbered "[1]" or "1.", in order; the numbers must run on from 1, a few may be missing. */
@@ -125,7 +127,7 @@ function unnumbered(blocks: PlainBlock[], headed: boolean): { refs: Reference[];
     const starts = ENTRY_START.test(text);
     // Without a heading to say where the list is, an entry must look like one: a year near its authors.
     const sure = starts && YEAR.test(text) && (headed || (text.length < 900 && /^[^()]{3,300}\((?:19|20)\d\d[a-z]?\)[.,]?(?:\s|$)/.test(text)));
-    if (sure && !(open && headed && !YEAR.test(open.text))) refs.push({ text: text.slice(0, MAX_ENTRY) });
+    if (sure && !(open && headed && !DATED.test(open.text))) refs.push({ text: text.slice(0, MAX_ENTRY) });
     else if ((headed || running) && open && !complete(open.text)) open.text = `${open.text} ${text}`.slice(0, MAX_ENTRY);
     else if (headed && starts) refs.push({ text: text.slice(0, MAX_ENTRY) });
     else {
@@ -174,10 +176,25 @@ export function firstSurnameOf(entry: string): string {
   return fold(words[words.length - 1] ?? "").replace(/[^a-z']/g, "");
 }
 
+/** The years an entry has: `own`, where its date is printed, and `any` elsewhere in it. Links, DOIs and
+ * the day a page was read have years of their own, which are not the entry's. */
+function yearsOf(entry: string): { own: string[]; any: string[] } {
+  const clean = entry.replace(/https?:\s?\/\/\S+|\b10\.\d{4,9}\/\S+|\(?\b(?:accessed|retrieved|last visited)\b.{0,40}?(?:19|20)\d\d\)?/gi, " ");
+  const any = clean.match(/\b(?:19|20)\d\d[a-z]?\b/g) ?? [];
+  const own = /\(((?:19|20)\d\d[a-z]?)\b[^)]{0,20}\)|\.\s((?:19|20)\d\d[a-z]?)\.\s/.exec(clean);
+  // ("... Computational Linguistics, 50(1):237–291, 2024.": with no year after the authors, the last one.)
+  const date = own?.[1] ?? own?.[2] ?? any[any.length - 1];
+  return { own: date ? [date] : [], any };
+}
+
+/** A name as surnames are filed: folded, letters only, without a possessive. */
+const nameKey = (s: string): string => fold(s).replace(/'s?$/, "").replace(/[^a-z']/g, "");
+
 export interface CitationIndex {
   byNumber: ReadonlyMap<number, number>;
   bySurname: ReadonlyMap<string, number[]>;
   refs: readonly Reference[];
+  years: ReadonlyArray<{ own: string[]; any: string[] }>;
   listed: ReadonlySet<string>;
 }
 
@@ -191,12 +208,13 @@ export function citationIndex(list: ReferenceList): CitationIndex {
       if (s.length > 1) bySurname.set(s, [...(bySurname.get(s) ?? []), i]);
     }
   });
-  return { byNumber, bySurname, refs: list.refs, listed: list.listed };
+  return { byNumber, bySurname, refs: list.refs, years: list.refs.map((r) => yearsOf(r.text)), listed: list.listed };
 }
 
 /** "[55]", "[62, 64]", "[12–15]", "[e.g., 7, 27]", "[55, p. 20]". */
 const BRACKET = /\[((?:(?:see|also|e\.g\.|i\.e\.|cf\.)[\s,]*)*)(\d{1,3}(?:\s*[,;–—-]\s*\d{1,3})*)((?:,\s*(?:pp?\.|§|ch\.|sec\.)[^\]]{1,20})?)\]/gi;
 const NAME = "\\p{Lu}[\\p{L}\\u0300-\\u036f'’‐-]+";
+const ONE_NAME = new RegExp(NAME, "gu");
 const PARTICLES = "(?:(?:van|von|de|der|den|di|da|la|le|del|dos|ten|ter)\\s){0,3}";
 /** "Risko & Gilbert, 2016", "Risko and Gilbert (2016)", "Cheng et al., 2025a, 2026". */
 const AUTHOR_YEAR = new RegExp(
@@ -246,18 +264,21 @@ function numberCitations(text: string, index: CitationIndex): Citation[] {
 function authorCitations(text: string, index: CitationIndex): Citation[] {
   const out: Citation[] = [];
   for (const m of text.matchAll(AUTHOR_YEAR)) {
-    const own = index.bySurname.get(fold(m[1]).replace(/[^a-z']/g, ""));
+    const own = index.bySurname.get(nameKey(m[1]));
     if (!own) continue;
-    const second = /(?:and|&)\s.*?(\S+)$/.exec(m[2] ?? "")?.[1];
-    const named = second && !m[2].includes(",") ? own.filter((i) => fold(index.refs[i].text).includes(fold(second))) : own;
+    // Every author named has to be in the entry: "Boldt, Schiffer, & Yeung, 2019" is not another Boldt 2019.
+    const others = (m[2]?.match(ONE_NAME) ?? []).map(nameKey);
+    const named = others.length ? own.filter((i) => others.every((o) => fold(index.refs[i].text).replace(/[^a-z']/g, "").includes(o))) : own;
     const refs: number[] = [];
     let year = "";
     for (const y of m[3].split(/\s*,\s*/)) {
       // "2019a, b": the letter belongs to the year before it.
       year = y.length === 1 ? `${year.slice(0, 4)}${y}` : y;
-      const has = (want: string) => named.filter((i) => new RegExp(`\\b${want}\\b`).test(index.refs[i].text));
-      const exact = has(year);
-      for (const i of exact.length ? exact : has(year.slice(0, 4))) if (!refs.includes(i)) refs.push(i);
+      // Where the entry's date is first, then a year anywhere in it; the letter too, then without it.
+      const has = (want: string, where: "own" | "any") =>
+        named.filter((i) => index.years[i][where].some((have) => (want.length === 4 ? have.slice(0, 4) : have) === want));
+      const fits = [has(year, "own"), has(year, "any"), has(year.slice(0, 4), "own"), has(year.slice(0, 4), "any")].find((f) => f.length);
+      for (const i of fits ?? []) if (!refs.includes(i)) refs.push(i);
     }
     if (refs.length) out.push({ from: m.index, to: m.index + m[0].length, refs, group: refs });
   }

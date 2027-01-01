@@ -82,6 +82,26 @@ test("authors and years: in brackets, in the sentence, several years, a second a
   assert.equal(c.refs.length, 1);
 });
 
+test("the right one of several entries by the same first author", () => {
+  const blocks = [
+    h("References"),
+    p("Filler, G., Fake, F., & Stub, E. (2019). The wrong one of that year. Journal of Nothing, 1, 1–2."),
+    p("Filler, G., Mock, D., Sample, B., & Dummy, F. (2019). The right one. Journal of Nothing, 1, 3–4."),
+    p("Filler, G. (2016). Its DOI has another year. Journal of Nothing. https://doi.org/10.1234/j.non.2017.07.002"),
+    p("Filler, G. (2017). That year's own. Journal of Nothing, 3, 1–2."),
+    p("Solo, H. Read on the web. 2023. Accessed 3 May 2025."),
+    p("Solo, H. Out that year. Nowhere Press, 2025."),
+    p("Later, I. (in press). Not out yet, and a long enough entry to be one. Journal of Nothing."),
+    p("Next, J. (2018). The entry after it. Journal of Nothing, 5, 6–7."),
+  ];
+  const { refs } = referenceList(blocks);
+  const named = (text: string) => citationsIn(text, citationIndex(referenceList(blocks))).map((c) => c.refs.map((i) => /\)?\. ([^.]+)\./.exec(refs[i].text.replace(/^.*?(?:\)|H)(?=\.)/, ""))![1]));
+  assert.deepEqual(named("So it is (Filler, Mock, Sample, & Dummy, 2019)."), [["The right one"]]);
+  assert.deepEqual(named("So it is (Filler, 2017)."), [["That year's own"]]);
+  assert.deepEqual(named("So it is (Solo, 2025)."), [["Out that year"]]);
+  assert.deepEqual(named("Filler's (2017) view and Next (2018)."), [["That year's own"], ["The entry after it"]]);
+});
+
 test("a year with no entry behind it is left as text", () => {
   assert.deepEqual(found("In March 2019 we asked (Nobody, 2016) and Sample Size 2020.", DATED), []);
 });

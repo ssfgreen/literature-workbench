@@ -82,7 +82,7 @@ function textPdf(lines) {
 }
 
 /** The reader open on the made-up paper: from its PDF in focus mode, or its stored Markdown on its own page. */
-async function openReader(options, kind) {
+async function openReader(options, kind, marks = []) {
   const page = await browser.newPage(options);
   const errors = [];
   const asked = [];
@@ -108,6 +108,8 @@ async function openReader(options, kind) {
         return q.get("paper_id")
           ? json({ ok: true, text: { format_version: 1, sha256: `cite-${kind}`, chars: markdown.length, pages: 1, body: markdown }, highlights })
           : json({ ok: true, papers: [{ paper_id: "smoke-paper-one", chars: markdown.length, pages: 1, kept: 1, coverage: 0.2 }] });
+      case "/api/paper-marks":
+        return json({ ok: true, configured: true, migrated: true, marks });
       case "/api/zotero-pdf":
         return pdf ? route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf([...PARAGRAPH, "", "", "References", "", "", ...ENTRIES.flatMap((e) => [e, "", ""])]) }) : json({ ok: true, configured: false });
       case "/api/cited-paper": {
@@ -231,3 +233,19 @@ test("words selected across a citation stay selected: the click that ends it ope
   assert.equal(await sheet.count(), 0);
   await page.close();
 });
+
+for (const kind of ["pdf", "markdown"])
+  test(`your own highlight on the ${kind} text: on a citation alone a tap opens the highlight, in a longer one the citation`, async () => {
+    const mark = (id, quote) => ({ id, page: 1, quote, color: "#ffd400", comment: "" });
+    const { page, errors, cite, press, sheet } = await openReader(PHONE, kind, [mark("m-only", "[1]"), mark("m-long", "monitors [2, 3] during")]);
+    await page.locator('[data-mark="m-only"]').first().waitFor();
+    await press(page.locator('[data-mark="m-only"]').first());
+    await page.locator(".ah-pop").waitFor();
+    assert.equal(await sheet.count(), 0);
+    await page.keyboard.press("Escape");
+    await page.locator(".ah-pop").waitFor({ state: "detached" });
+    await press(cite("[2,"));
+    await sheet.waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+  });

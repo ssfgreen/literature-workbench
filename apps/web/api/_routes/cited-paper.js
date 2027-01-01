@@ -6,6 +6,8 @@
 //   GET ?ref=<the entry as printed>  -> { ok, found: true, paper: { title, authors, year, date, venue, doi, url,
 //                                         abstract, source, library_id } }
 //                                     | { ok, found: false }
+//                                       (`partial: true` when a service failed and the abstract may be there;
+//                                        503 when nothing was found and a service failed)
 //
 // Looked up in the owner's own records first (papers, then screened works), then by the entry's DOI or
 // arXiv id, then by its words, in Crossref, OpenAlex, arXiv and Semantic Scholar. Whatever is found must
@@ -21,6 +23,8 @@ import { parseJsonSafe } from "../_http.js";
 
 export const MAX_REF = 1500;
 const TIMEOUT_MS = 7000;
+/** For the whole answer: well inside the browser's own 40 seconds. */
+const BUDGET_MS = 25_000;
 
 const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 const decode = (s) =>
@@ -86,8 +90,11 @@ function nearlyQuotes(ref, tokens) {
 export function namedBy(ref, paper, byId = false) {
   const tokens = [...new Set(titleTokens(paper.title))];
   if (!tokens.length) return false;
-  // A broken record in an index: the entry's authors given as the title.
-  if (!paper.authors?.length && loosen(ref).startsWith(loosen(paper.title))) return false;
+  // A record with no authors may have them as its title (a broken one): it must be where the title is.
+  if (!paper.authors?.length) {
+    const [guess, title] = [loosen(titleGuess(ref)), loosen(paper.title)];
+    if (!guess || !(guess.startsWith(title) || title.startsWith(guess))) return false;
+  }
   const whole = loosen(ref).includes(loosen(paper.title));
   if (byId) {
     // Papers print wrong DOIs: the title still has to be the one printed, give or take a subtitle.
@@ -248,19 +255,27 @@ export function titleGuess(ref) {
   return sentence(rest[1] ?? rest[0] ?? "");
 }
 
-/** The handler, with its database and network calls passed in so that tests can answer them. */
-export function createCitedPaperHandler(deps = { dbConfigured, query, fetch: (...a) => fetch(...a) }) {
+/** The indexes, for one request: they share its time, and it knows afterwards whether one of them failed. */
+function indexes(deps, until) {
+  let failed = false;
   /** A service's answer, or null when it is down, slow or has nothing: the others may still know. */
   async function get(url, kind = "json", headers = {}) {
-    const ask = () => deps.fetch(url, { headers: { Accept: kind === "json" ? "application/json" : "*/*", ...headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const left = () => Math.min(TIMEOUT_MS, until - Date.now());
+    if (left() <= 0) {
+      failed = true;
+      return null;
+    }
+    const ask = () => deps.fetch(url, { headers: { Accept: kind === "json" ? "application/json" : "*/*", ...headers }, signal: AbortSignal.timeout(Math.max(1, left())) });
     try {
       let r = await ask();
       if (r.status === 429) {
         await new Promise((go) => setTimeout(go, 700));
         r = await ask();
       }
+      if (r.status === 429 || r.status >= 500) failed = true;
       return r.ok ? await r[kind]() : null;
     } catch {
+      failed = true;
       return null;
     }
   }
@@ -309,6 +324,17 @@ export function createCitedPaperHandler(deps = { dbConfigured, query, fetch: (..
     return { ...hit, abstract: hit.abstract ?? twin?.abstract ?? null };
   }
 
+  return { byId, byWords, openAlexDoi, semanticScholar, failed: () => failed };
+}
+
+const within = (promise, ms) => {
+  let timer;
+  const late = new Promise((_, no) => (timer = setTimeout(() => no(new Error("The database took too long.")), ms)));
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
+
+/** The handler, with its database and network calls passed in so that tests can answer them. */
+export function createCitedPaperHandler(deps = { dbConfigured, query, fetch: (...a) => fetch(...a) }) {
   return async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
     if (req.method !== "GET") {
@@ -318,11 +344,12 @@ export function createCitedPaperHandler(deps = { dbConfigured, query, fetch: (..
     const raw = req.query?.ref;
     const ref = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
     if (ref.length < 12 || ref.length > MAX_REF) return res.status(400).json({ ok: false, error: `Pass ref, the reference as printed (12 to ${MAX_REF} characters).` });
+    const { byId, byWords, openAlexDoi, semanticScholar, failed } = indexes(deps, Date.now() + BUDGET_MS);
     try {
       const dois = doisIn(ref);
       const arxiv = arxivIn(ref) ?? normalizeArxivId(dois.find((d) => /^10\.48550\//.test(d))) ?? null;
       // A database that cannot be reached is not a reason to show nothing.
-      const own = deps.dbConfigured() ? await inRecords(deps, ref, dois, arxiv).catch(() => null) : null;
+      const own = deps.dbConfigured() ? await within(inRecords(deps, ref, dois, arxiv), TIMEOUT_MS).catch(() => null) : null;
       let paper = own;
       if (!own?.abstract) {
         const ids = own?.doi && !dois.includes(own.doi) ? [own.doi, ...dois] : dois;
@@ -332,6 +359,9 @@ export function createCitedPaperHandler(deps = { dbConfigured, query, fetch: (..
           : found;
         if (paper && !paper.abstract && paper.doi) paper.abstract = (await openAlexDoi(paper.doi))?.abstract ?? (await semanticScholar(paper.doi));
       }
+      // A service that failed may have had it: that is not "no such paper", nor "no abstract" for good.
+      if (!paper && failed()) return res.status(503).json({ ok: false, error: "The paper indexes could not be reached." });
+      if (paper && !paper.abstract && failed()) return res.status(200).json({ ok: true, found: true, partial: true, paper });
       if (paper) res.setHeader("Cache-Control", "private, max-age=86400");
       return res.status(200).json(paper ? { ok: true, found: true, paper } : { ok: true, found: false });
     } catch (err) {

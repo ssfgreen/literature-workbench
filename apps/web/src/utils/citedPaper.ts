@@ -45,11 +45,11 @@ export async function lookUpReference(text: string): Promise<Lookup> {
   if (had) return had;
   try {
     const res = await fetch(`/api/cited-paper?ref=${encodeURIComponent(text)}`, { signal: AbortSignal.timeout(40_000) });
-    const body = (await res.json()) as { ok?: boolean; found?: boolean; paper?: unknown };
+    const body = (await res.json()) as { ok?: boolean; found?: boolean; partial?: boolean; paper?: unknown };
     if (!res.ok || !body.ok) return { state: "error" };
     const paper = body.found ? readDetails(body.paper) : null;
     const answer: Lookup = paper ? { state: "found", paper } : { state: "none" };
-    known.set(text, answer);
+    if (!body.partial) known.set(text, answer);
     return answer;
   } catch {
     return { state: "error" };

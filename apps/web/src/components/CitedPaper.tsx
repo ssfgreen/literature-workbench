@@ -39,6 +39,16 @@ export function citeProps(block: number, cite: number, first: boolean) {
   };
 }
 
+/** The element is in one of the owner's highlights that covers nothing but this citation: a tap has to open
+ * that, or it could not be changed or removed. */
+function onlyMark(target: HTMLElement, cite: string): boolean {
+  const id = target.closest<HTMLElement>("[data-mark]")?.dataset.mark;
+  if (!id) return false;
+  return [...document.querySelectorAll<HTMLElement>(`[data-mark="${CSS.escape(id)}"]`)].every(
+    (m) => m.closest<HTMLElement>("[data-cite]")?.dataset.cite === cite || [...m.querySelectorAll<HTMLElement>("[data-cite]")].some((c) => c.dataset.cite === cite && c.textContent === m.textContent),
+  );
+}
+
 interface Opened {
   refs: number[];
   at: number;
@@ -57,7 +67,7 @@ export function useCitedPaper(refs: readonly Reference[], cites: ReadonlyArray<r
     if (!el) return false;
     const [block, cite] = el.dataset.cite!.split(":").map(Number);
     const c = latest.current[block]?.[cite];
-    if (!c) return false;
+    if (!c || onlyMark(target as HTMLElement, el.dataset.cite!)) return false;
     setOpened({ refs: c.group, at: Math.max(0, c.group.indexOf(c.refs[0])), opener: el });
     return true;
   }, []);

@@ -81,12 +81,29 @@ test("a wrong paper is never shown: what the DOI or the search finds must be the
   assert.ok(!namedBy(REF, paper("Ada Example and Ben Sample", [], 2019)), "a record whose title is the authors");
 });
 
-test("one index being down or slow does not hide what another has, and none at all is not an error", async () => {
+test("one index being down or slow does not hide what another has, and a missing database is not an error", async () => {
   const openalex = { title: "Readers and Their Notes: A Study", authorships: [{ author: { display_name: "Ada Example" } }], publication_year: 2019, abstract_inverted_index: { Readers: [0], keep: [1], "notes.": [2] } };
   const a = await ask(REF, { net: (u) => (u.startsWith("https://api.openalex.org/works/") ? openalex : new Error("down")) });
   assert.equal(a.body.paper.abstract, "Readers keep notes.");
-  const b = await ask(REF, { net: () => new Error("down"), query: async () => Promise.reject(new Error("no database")) });
-  assert.deepEqual([b.status, b.body], [200, { ok: true, found: false }]);
+  assert.equal((await ask(REF, { net: () => undefined, query: async () => Promise.reject(new Error("no database")) })).body.found, false);
+});
+
+test("an outage is an error to try again, not an answer to keep", async () => {
+  const a = await ask(REF, { net: () => new Error("down") });
+  assert.deepEqual([a.status, a.body.ok, a.cache], [503, false, "no-store"]);
+  // Found, but the service that may have the abstract is down.
+  const bare = { message: { ...CROSSREF.message, abstract: undefined } };
+  const b = await ask(REF, { net: (u) => (u.includes("crossref") ? bare : new Error("down")) });
+  assert.deepEqual([b.body.found, b.body.partial, b.cache], [true, true, "no-store"]);
+});
+
+test("a broken record with the authors as its title is passed over for the real one", async () => {
+  const ref = "Ada Example, Ben Sample, Cy Placeholder, and Dee Mock. 2021. Scaling up the checking of facts. Journal of Nothing 7, 36.";
+  const query = async () => [{ id: "w1", title: "Cy Placeholder and Dee Mock", year: 2021, data: "{}" }];
+  const real = { title: ["Scaling up the checking of facts"], author: [{ given: "Ada", family: "Example" }], issued: { "date-parts": [[2021]] } };
+  const a = await ask(ref, { query, net: (u) => (u.includes("crossref") ? { message: { items: [real] } } : undefined) });
+  assert.equal(a.body.paper.title, "Scaling up the checking of facts");
+  assert.ok(namedBy(ref, { title: "Scaling up the checking of facts", authors: [], year: 2021 }), "no authors, but the right title");
 });
 
 test("ids are read from an entry though a line break cut them, and a title from either style", () => {
