@@ -57,7 +57,7 @@ test("a reference with a DOI is answered with its title, authors, venue, date an
     zotero_item_key: null,
     highlight_id: "scr-doi:10.1234:notes.1",
   });
-  assert.match(a.cache!, /max-age/);
+  assert.equal(a.cache, "no-store", "an answer kept by the browser would hide that the paper was added, or is in Zotero now");
 });
 
 test("the owner's own record comes first, and nothing is asked of the indexes", async () => {
@@ -148,11 +148,11 @@ test("a cited work's id is the same each time and gives its DOI back", () => {
 });
 
 /** A database with the tables that adding a paper touches, and the endpoints that use it. */
-async function library() {
+async function library({ retired = true } = {}) {
   const client = createClient({ url: ":memory:" });
   await client.executeMultiple(`
     CREATE TABLE papers (id TEXT PRIMARY KEY, title TEXT, year INTEGER, venue TEXT, data TEXT);
-    CREATE TABLE works (work_id TEXT PRIMARY KEY, citekey TEXT, legacy_paper_id TEXT, legacy_screening_id TEXT, title TEXT, year INTEGER, venue TEXT, data TEXT, retired_at TEXT);
+    CREATE TABLE works (work_id TEXT PRIMARY KEY, citekey TEXT, legacy_paper_id TEXT, legacy_screening_id TEXT, title TEXT, year INTEGER, venue TEXT, data TEXT${retired ? ", retired_at TEXT" : ""});
     CREATE TABLE work_identifiers (scheme TEXT, value TEXT, work_id TEXT, PRIMARY KEY (scheme, value));
     CREATE TABLE memory_prompts (id TEXT, paper_id TEXT);
     CREATE TABLE search_runs (id TEXT PRIMARY KEY, date TEXT, channel TEXT, lens_id TEXT, source TEXT, query TEXT, data TEXT NOT NULL);
@@ -205,8 +205,9 @@ test("adding a cited paper saves a screening record with the owner's Include, st
   lib.client.close();
 });
 
-test("adding a paper that is there says so, and one that was screened uses its record", async () => {
-  const lib = await library();
+for (const retired of [true, false])
+  test(`adding a paper that is there says so, and one that was screened uses its record (works ${retired ? "with" : "without"} retired_at)`, async () => {
+  const lib = await library({ retired });
   const found = (await lib.look()).body.paper;
   const { abstract: _, ...bare } = { ...found, zotero_item_key: undefined };
   await lib.query("INSERT INTO works (work_id, legacy_screening_id, title, year, data) VALUES ('wrk_1', 'scr-old-1', ?, 2019, ?)", [found.title, JSON.stringify(bare)]);
@@ -216,7 +217,7 @@ test("adding a paper that is there says so, and one that was screened uses its r
   const [rec] = await lib.query("SELECT * FROM screening_log");
   const data = JSON.parse(rec.data);
   assert.deepEqual([rec.id, rec.decision, data.decision, rec.has_abstract, data.abstract], ["scr-old-1", "maybe", "maybe", 1, found.abstract], "apply takes an Include only on a record that is open");
-  assert.equal((await lib.query("SELECT work_id FROM screening_decisions WHERE id = 'scr-old-1'"))[0].work_id, "wrk_1");
+  assert.equal((await lib.query("SELECT work_id FROM screening_decisions WHERE id = 'scr-old-1'"))[0].work_id, retired ? "wrk_1" : null);
 
   await lib.query("INSERT INTO papers VALUES ('example2019readers', ?, 2019, 'JSS', ?)", [found.title, JSON.stringify(bare)]);
   const runs = lib.runs();
@@ -225,6 +226,39 @@ test("adding a paper that is there says so, and one that was screened uses its r
   // Details that are not those of the reference are refused.
   assert.equal((await lib.add({ ...found, title: "Something else altogether" })).status, 400);
   assert.equal((await lib.add(null)).status, 400);
+  lib.client.close();
+});
+
+test("a retired work is not taken for the cited one, and a work whose screening record is gone gets a new one", async () => {
+  const lib = await library();
+  const found = (await lib.look()).body.paper;
+  await lib.query("INSERT INTO works (work_id, legacy_screening_id, title, year, data, retired_at) VALUES ('wrk_1', 'scr-gone', ?, 2019, ?, '2026-12-01')", [found.title, JSON.stringify({ ...found, source: undefined })]);
+  assert.equal((await lib.look()).body.paper.highlight_id, found.highlight_id);
+  await lib.query("UPDATE works SET retired_at = NULL");
+  await lib.add(found);
+  assert.deepEqual((await lib.query("SELECT id, decision FROM screening_log")), [{ id: "scr-gone", decision: "maybe" }]);
+  lib.client.close();
+});
+
+test("an Include that no run has taken for a while is said to be late, so that it can be sent again", async () => {
+  const lib = await library();
+  const found = (await lib.look()).body.paper;
+  await lib.add(found);
+  assert.equal((await lib.look()).body.paper.late, undefined);
+  await lib.query("UPDATE screening_decisions SET decided_at = '2026-12-01T00:00:00.000Z'");
+  assert.equal((await lib.look()).body.paper.late, true);
+  lib.client.close();
+});
+
+test("highlights on a screened work move to the paper it became, and an arXiv paper is found by its arXiv id", async () => {
+  const lib = await library({ retired: false });
+  await lib.query("INSERT INTO papers VALUES ('sample2018gadgets', 'Gadgets', 2018, '', '{}')");
+  await lib.query("INSERT INTO screening_log (id, paper_id, decision, title, data) VALUES ('scr-old-7', 'sample2018gadgets', 'include', 'Gadgets', '{}'), ('scr-old-8', NULL, 'maybe', 'Other', '{}')");
+  await lib.query("INSERT INTO works (work_id, legacy_paper_id, title, data) VALUES ('wrk_2', 'mock2024arxiv', 'Preprint', '{}')");
+  await lib.query("INSERT INTO work_identifiers VALUES ('arxiv', '2410.09024', 'wrk_2')");
+  const mark = (id: string, paper_id: string) => ({ id, paper_id, start: 0, end: 7, quote: "Gadgets", colour: "yellow" });
+  const rows = (await lib.marks({ upsert: [mark("mark-0001", "scr-old-7"), mark("mark-0002", "scr-old-8"), mark("mark-0003", citedWorkId({ title: "Preprint", doi: "10.48550/arXiv.2410.09024" }))] })).body.rows;
+  assert.deepEqual(Object.fromEntries(rows.map((r: any) => [r.id, r.paper_id])), { "mark-0001": "sample2018gadgets", "mark-0002": "scr-old-8", "mark-0003": "mock2024arxiv" });
   lib.client.close();
 });
 
@@ -239,6 +273,11 @@ test("highlights and prompts on a cited paper move to the paper once it is in th
   await lib.query("INSERT INTO work_identifiers VALUES ('doi', '10.1234/notes.1', 'wrk_1')");
   assert.equal((await lib.marks()).body.rows[0].paper_id, "example2019readers");
   assert.equal((await lib.query("SELECT paper_id FROM memory_prompts"))[0].paper_id, "example2019readers");
+  // One written with Prompt alone, which leaves no highlight, moves too.
+  await lib.query("DELETE FROM abstract_highlights");
+  await lib.query("INSERT INTO memory_prompts VALUES ('p2', ?)", [id]);
+  await lib.marks();
+  assert.equal((await lib.query("SELECT COUNT(*) AS n FROM memory_prompts WHERE paper_id = 'example2019readers'"))[0].n, 2);
   // A browser that still has the old id does not undo it.
   assert.equal((await lib.marks({ upsert: [{ ...mark, colour: "blue" }] })).body.rows[0].paper_id, "example2019readers");
   lib.client.close();

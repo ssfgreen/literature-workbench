@@ -22,6 +22,7 @@
 
 import { doiOfCitedWork, isCitedWorkId } from "@lit-workbench/core/dist/citedWork.js";
 import { COLOUR_CLASSES } from "@lit-workbench/core/dist/highlights.js";
+import { liveWorksOnly } from "../_works.js";
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 
 export const COLOURS = COLOUR_CLASSES;
@@ -185,44 +186,58 @@ export function createAbstractHighlightsHandler(deps = { dbConfigured, query, wr
     tableReady = true;
   }
 
-  /** The records the database now has of works that were known only from a reference list, by the ids they had. */
-  async function recordsOf(ids) {
-    const found = new Map();
-    for (const id of ids) {
-      const doi = doiOfCitedWork(id);
-      const [w] = await deps.query(
-        `SELECT legacy_paper_id, legacy_screening_id FROM works
-          WHERE retired_at IS NULL AND (legacy_screening_id = ? OR work_id = (SELECT work_id FROM work_identifiers WHERE scheme = 'doi' AND value = ?))
-          ORDER BY legacy_paper_id IS NULL LIMIT 1`,
-        [id, doi],
-      );
-      const now = w?.legacy_paper_id ?? w?.legacy_screening_id;
-      if (now && String(now) !== id) found.set(id, String(now));
-    }
-    return found;
+  /**
+   * Moves highlights and memory prompts to the record the database now has of their work: from a screening
+   * record to the paper it became, and from a work known only from a reference list to its paper or screening
+   * record, however that came in.    */
+  async function settle() {
+    await Promise.all(["abstract_highlights", "memory_prompts"].map(settleTable));
   }
 
-  /** Moves the highlights and prompts on such works to the records: true when any moved. */
-  async function settle(rows) {
-    const cited = [...new Set(rows.map((r) => String(r.paper_id)).filter(isCitedWorkId))];
-    if (!cited.length) return false;
+  async function settleTable(table) {
     try {
-      const found = await recordsOf(cited);
-      for (const [from, to] of found) {
-        await deps.query("UPDATE abstract_highlights SET paper_id = ? WHERE paper_id = ?", [to, from]);
-        await deps.query("UPDATE memory_prompts SET paper_id = ? WHERE paper_id = ?", [to, from]).catch(() => {});
-      }
-      return found.size > 0;
+      const rows = await deps.query(
+        `SELECT t.paper_id AS old, p.id AS now
+           FROM (SELECT DISTINCT paper_id FROM ${table} WHERE paper_id LIKE 'scr-%') t
+           LEFT JOIN screening_log s ON s.id = t.paper_id AND s.decision = 'include'
+           LEFT JOIN papers p ON p.id = s.paper_id`,
+      );
+      const moves = new Map(rows.filter((r) => r.now).map((r) => [String(r.old), String(r.now)]));
+      const cited = rows.filter((r) => !r.now && isCitedWorkId(String(r.old))).map((r) => String(r.old));
+      for (const [old, now] of await recordsByIdentifier(cited)) moves.set(old, now);
+      if (!moves.size) return;
+      await deps.writeBatch([...moves].map(([old, now]) => ({ sql: `UPDATE ${table} SET paper_id = ? WHERE paper_id = ?`, args: [now, old] })));
     } catch (err) {
-      // Without the works tables there is nothing to move to; any other failure is tried again at the next read.
-      console.error("Highlights on cited works were not moved:", err instanceof Error ? err.message : err);
-      return false;
+      // Without one of the tables there is nothing to move. Any other failure is tried again at the next read.
+      const why = err instanceof Error ? err.message : String(err);
+      if (!/no such (table|column)/i.test(why)) console.error(`Rows of ${table} were not moved to their papers:`, why);
     }
+  }
+
+  /** The record of each cited work the database knows by its DOI or arXiv id. */
+  async function recordsByIdentifier(ids) {
+    const byValue = new Map();
+    for (const id of ids) {
+      const doi = doiOfCitedWork(id);
+      if (!doi) continue;
+      byValue.set(doi, id);
+      const arxiv = /^10\.48550\/arxiv\.(.+?)(?:v\d+)?$/.exec(doi);
+      if (arxiv) byValue.set(arxiv[1], id);
+    }
+    if (!byValue.size) return new Map();
+    const rows = await deps.query(
+      `SELECT i.value, COALESCE(w.legacy_paper_id, w.legacy_screening_id) AS now
+         FROM work_identifiers i JOIN works w ON w.work_id = i.work_id
+        WHERE i.scheme IN ('doi', 'arxiv') AND i.value IN (${[...byValue].map(() => "?").join(", ")})${await liveWorksOnly(deps.query)}`,
+      [...byValue.keys()],
+    );
+    const found = rows.map((r) => [byValue.get(String(r.value)), r.now && String(r.now)]);
+    return new Map(found.filter(([old, now]) => old && now && old !== now));
   }
 
   async function allRows() {
-    const rows = await readRows();
-    return ((await settle(rows)) ? await readRows() : rows).map(rowOut);
+    await settle();
+    return (await readRows()).map(rowOut);
   }
 
   async function readRows() {

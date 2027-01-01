@@ -132,6 +132,12 @@ export function mergePending(stored: HighlightChange[], mine: HighlightChange[],
   return out;
 }
 
+/** Rows the server gives back under another paper id than they had: the work has a record of its own now. */
+export function movedPapers(before: readonly AbstractHighlight[], after: readonly AbstractHighlight[]): Map<string, string> {
+  const was = new Map(before.map((r) => [r.id, r.paper_id]));
+  return new Map(after.filter((r) => was.has(r.id) && was.get(r.id) !== r.paper_id).map((r) => [was.get(r.id)!, r.paper_id]));
+}
+
 function readJsonKey(key: string): unknown {
   try {
     const raw = localStorage.getItem(key);
@@ -174,6 +180,8 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
 
   const modeRef = useRef<AbstractHighlightStore["mode"]>("loading");
   const confirmedRef = useRef<AbstractHighlight[]>([]);
+  /** Papers that got another id while this page was open: what is open under the old one still finds its highlights. */
+  const movedRef = useRef(new Map<string, string>());
   /** This tab's view of the queue (kept in step with PENDING_KEY by syncPending). */
   const pendingRef = useRef<HighlightChange[]>([]);
   const sendingRef = useRef(false);
@@ -188,6 +196,13 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
     const merged = mergePending(cleanPending(readJsonKey(PENDING_KEY)), pendingRef.current, done);
     pendingRef.current = merged;
     writeJsonKey(PENDING_KEY, merged);
+  }, []);
+
+  /** Takes the server's rows. `sent` are those this answer confirms. */
+  const confirm = useCallback((raw: unknown, sent: AbstractHighlight[] = []) => {
+    const next = cleanRows(raw);
+    for (const [from, to] of movedPapers([...confirmedRef.current, ...sent], next)) movedRef.current.set(from, to);
+    confirmedRef.current = next;
   }, []);
 
   const refresh = useCallback(() => {
@@ -256,7 +271,10 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
             break;
           }
           passcode = undefined;
-          confirmedRef.current = cleanRows(data?.rows);
+          confirm(
+            data?.rows,
+            batch.flatMap((c) => ("upsert" in c ? [c.upsert] : []))
+          );
           needPasscodeRef.current = false;
           setNeedPasscode(false);
           setError(undefined);
@@ -270,7 +288,7 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
         refresh();
       }
     },
-    [refresh, syncPending]
+    [confirm, refresh, syncPending]
   );
 
   const load = useCallback(async () => {
@@ -293,7 +311,7 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
         setLoadError(describeFailure(WHAT, String(data?.error ?? `HTTP ${res.status}`), res.status));
         return;
       }
-      confirmedRef.current = cleanRows(data?.rows);
+      confirm(data?.rows);
       // Rows made while there was no database: queue every one the server lacks, then forget them.
       const local = cleanRows(readJsonKey(LOCAL_KEY));
       if (local.length) {
@@ -312,7 +330,7 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
       setMode("error");
       setLoadError(describeFailure(WHAT, err instanceof Error ? err.message : String(err)));
     }
-  }, [drain, refresh, syncPending]);
+  }, [confirm, drain, refresh, syncPending]);
 
   useEffect(() => {
     void load();
@@ -329,12 +347,12 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
       if (classifyGet(res.status, data) !== "ok") return;
       // Something was saved meanwhile: its answer is newer than this one.
       if (sendingRef.current || confirmedRef.current !== before || modeRef.current !== "database") return;
-      confirmedRef.current = cleanRows(data?.rows);
+      confirm(data?.rows);
       refresh();
     } catch {
       // What is shown stays; the next time the page is shown tries again.
     }
-  }, [refresh]);
+  }, [confirm, refresh]);
 
   const push = useCallback(
     (change: { upsert: AbstractHighlight } | { delete: string }) => {
@@ -415,14 +433,15 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
   const { byPaper, byId } = useMemo(() => {
     const m = new Map<string, AbstractHighlight[]>();
     for (const r of rows) {
-      const list = m.get(r.paper_id);
+      const id = movedRef.current.get(r.paper_id) ?? r.paper_id;
+      const list = m.get(id);
       if (list) list.push(r);
-      else m.set(r.paper_id, [r]);
+      else m.set(id, [r]);
     }
     return { byPaper: m, byId: new Map(rows.map((r) => [r.id, r])) };
   }, [rows]);
 
-  const forPaper = useCallback((id: string) => byPaper.get(id) ?? EMPTY, [byPaper]);
+  const forPaper = useCallback((id: string) => byPaper.get(movedRef.current.get(id) ?? id) ?? EMPTY, [byPaper]);
 
   return useMemo(
     () => ({ mode, byPaper, byId, saving, error, loadError, needPasscode, pendingCount, forPaper, save, remove, retry, submitPasscode, retryLoad }),

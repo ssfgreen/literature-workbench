@@ -122,7 +122,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
         e.preventDefault();
         onClose();
       } else if (e.key === "Tab") {
-        const stops = [...(panel.current?.querySelectorAll<HTMLElement>("button, a[href], input, [tabindex='0']") ?? [])];
+        const stops = [...(panel.current?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input, [tabindex='0']") ?? [])];
         const on = stops.indexOf(document.activeElement as HTMLElement);
         e.preventDefault();
         stops[(on + (e.shiftKey ? (on < 0 ? 0 : -1) : 1) + stops.length) % stops.length]?.focus();
@@ -283,9 +283,7 @@ const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onChange: 
     setBusy(false);
     setAsksPasscode(r.state === "passcode");
     if (r.state === "failed") setProblem(`Not added: ${r.why}`);
-    if (r.state !== "added") return;
-    if (!r.started && !r.library_id) setProblem("Saved, but the step that adds it did not start. It joins at the next Apply in Screening.");
-    onChange({ ...paper, library_id: r.library_id, adding: !r.library_id });
+    if (r.state === "added") onChange(r.paper);
   };
 
   const work = { title: paper.title, authors: paper.authors, year: paper.year, doi: paper.doi ?? undefined, zotero_item_key: paper.zotero_item_key ?? undefined };
@@ -297,9 +295,16 @@ const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onChange: 
             Open in your library
           </a>
         ) : paper.adding ? (
-          <span className="cite-adding" role="status">
-            Being added to your library
-          </span>
+          <>
+            <span className="cite-adding" role="status">
+              {paper.late ? "Saved, but not in your library yet" : "Being added to your library"}
+            </span>
+            {paper.late && (
+              <button type="button" className="ext-link" disabled={busy} onClick={() => void add()}>
+                {busy ? "Trying..." : "Try again"}
+              </button>
+            )}
+          </>
         ) : (
           <button type="button" className="ext-link" disabled={busy} onClick={() => void add()}>
             {busy ? "Adding..." : "Add to library"}
@@ -308,13 +313,13 @@ const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onChange: 
         {paper.zotero_item_key ? (
           <OpenInZoteroLink work={work} />
         ) : (
-          <button type="button" className="ext-link cite-no-zotero" aria-expanded={finding} aria-controls={findId} title="Not in Zotero: where to find it" onClick={() => setFinding(!finding)}>
+          <button type="button" className="ext-link cite-no-zotero" aria-expanded={finding} aria-controls={finding ? findId : undefined} title="Not in Zotero: where to find it" onClick={() => setFinding(!finding)}>
             <ZoteroIcon /> Not in Zotero
           </button>
         )}
       </div>
-      {!paper.zotero_item_key && (
-        <div id={findId} hidden={!finding} role="group" aria-label="Find this paper">
+      {finding && !paper.zotero_item_key && (
+        <div id={findId} role="group" aria-label="Find this paper">
           <FindItButtons work={work} all />
         </div>
       )}

@@ -5,7 +5,7 @@
 //
 //   GET ?ref=<the entry as printed>  -> { ok, found: true, paper: { title, authors, year, date, venue, doi, url,
 //                                         abstract, source, library_id, zotero_item_key, highlight_id,
-//                                         adding } }
+//                                         adding, late } }
 //                                     | { ok, found: false }
 //                                       (`partial: true` when a service failed and the abstract may be there;
 //                                        503 when nothing was found and a service failed)
@@ -15,7 +15,9 @@
 // be named by the entry (its title, and its first author or year), so a near miss is answered as not
 // found rather than shown as the wrong paper. Only the entry's own text goes to those services.
 // Nothing is stored by a GET. `highlight_id` is what the highlights on the abstract are kept under: the
-// record's own id, or one made from the work (packages/core/src/citedWork.ts). `adding`: it is on its way in.
+// record's own id, or one made from the work (packages/core/src/citedWork.ts). `adding`: it is on its way in;
+// `late`: for so long that the workflow must have failed, and it can be sent again. Never cached, as all of this
+// changes when the library does.
 //
 //   POST { ref, paper }              -> { ok, library_id } it is in the library already
 //                                     | { ok, adding: true, started, error? }
@@ -31,12 +33,16 @@ import { firstSurname, surnameMatches, titleTokens } from "@lit-workbench/core/d
 import { normalizeArxivId, normalizeDoi } from "@lit-workbench/core/dist/normalize.js";
 import { dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { parseJsonSafe } from "../_http.js";
+import { liveWorksOnly } from "../_works.js";
 import { decisionStatements, startApply } from "./screening.js";
 
 export const MAX_REF = 1500;
 const TIMEOUT_MS = 7000;
 /** For the whole answer: well inside the browser's own 40 seconds. */
 const BUDGET_MS = 25_000;
+
+/** An apply run takes a few minutes: an Include still open after this was not taken. */
+const LATE_MS = 15 * 60_000;
 
 const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 const decode = (s) =>
@@ -161,8 +167,8 @@ async function inRecords(deps, ref, dois, arxiv) {
     try {
       rows = await deps.query(
         `SELECT ${columns}, title, year, venue, data FROM ${table}
-          WHERE lower(json_extract(data, '$.doi')) IN (${slots})
-             OR (length(title) >= 12 AND instr(?, ${SQL_LOOSE_TITLE}) > 0)
+          WHERE (lower(json_extract(data, '$.doi')) IN (${slots})
+             OR (length(title) >= 12 AND instr(?, ${SQL_LOOSE_TITLE}) > 0))${library ? "" : await liveWorksOnly(deps.query)}
           ORDER BY length(title) DESC LIMIT 8`,
         [...ids, loose],
       );
@@ -408,12 +414,13 @@ function newRecord(id, paper, today) {
   ];
 }
 
-/** An Include on this record waits for the apply workflow. */
+/** When the owner's Include on this record was made, while it waits for the apply workflow; else null. */
 async function beingAdded(deps, id) {
   try {
-    return (await deps.query("SELECT 1 AS yes FROM screening_decisions WHERE id = ? AND decision = 'include' AND applied_at IS NULL", [id])).length > 0;
+    const [row] = await deps.query("SELECT decided_at FROM screening_decisions WHERE id = ? AND decision = 'include' AND applied_at IS NULL", [id]);
+    return row ? String(row.decided_at) : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -437,7 +444,8 @@ async function add(deps, req, res) {
     const id = own?.screening_id ?? citedWorkId(paper);
     if (!(await beingAdded(deps, id))) {
       const now = new Date().toISOString();
-      const record = own?.screening_id
+      const screened = own?.screening_id && (await deps.query("SELECT 1 AS yes FROM screening_log WHERE id = ?", [id])).length > 0;
+      const record = screened
         ? // Apply takes no decision on a record that was set aside for want of an abstract: the owner has decided without.
           [
             { sql: "UPDATE screening_log SET decision = 'maybe', data = json_set(data, '$.decision', 'maybe') WHERE id = ? AND decision = 'needs_abstract'", args: [id] },
@@ -493,12 +501,11 @@ export function createCitedPaperHandler(given = {}) {
       if (paper) {
         const { screening_id, ...shown } = paper;
         const highlight_id = paper.library_id ?? screening_id ?? citedWorkId(paper);
-        const adding = !paper.library_id && deps.dbConfigured() && (await within(beingAdded(deps, highlight_id), TIMEOUT_MS).catch(() => false));
-        paper = { ...shown, zotero_item_key: paper.zotero_item_key ?? null, highlight_id, ...(adding ? { adding } : {}) };
+        const adding = !paper.library_id && deps.dbConfigured() && (await within(beingAdded(deps, highlight_id), TIMEOUT_MS).catch(() => null));
+        const late = adding && Date.now() - Date.parse(adding) > LATE_MS;
+        paper = { ...shown, zotero_item_key: paper.zotero_item_key ?? null, highlight_id, ...(adding ? { adding: true, ...(late ? { late } : {}) } : {}) };
       }
       if (paper && !paper.abstract && failed()) return res.status(200).json({ ok: true, found: true, partial: true, paper });
-      // Whether it is in the library or in Zotero may change soon; a paper that is in both stays as it is.
-      if (paper && !paper.adding) res.setHeader("Cache-Control", `private, max-age=${paper.library_id && paper.zotero_item_key ? 86400 : 300}`);
       return res.status(200).json(paper ? { ok: true, found: true, paper } : { ok: true, found: false });
     } catch (err) {
       return res.status(502).json({ ok: false, error: err instanceof Error ? err.message : String(err) });

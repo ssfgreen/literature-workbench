@@ -22,6 +22,8 @@ export interface CitedPaperDetails {
   highlight_id: string | null;
   /** The owner has added it, and it is not in the library yet. */
   adding?: boolean;
+  /** And should be by now: it can be sent again. */
+  late?: boolean;
 }
 
 export type Lookup = { state: "loading" } | { state: "found"; paper: CitedPaperDetails } | { state: "none" } | { state: "error" };
@@ -51,6 +53,7 @@ export function readDetails(raw: unknown): CitedPaperDetails | null {
     zotero_item_key: str(p.zotero_item_key),
     highlight_id: str(p.highlight_id),
     ...(p.adding === true ? { adding: true } : {}),
+    ...(p.late === true ? { late: true } : {}),
   };
 }
 
@@ -58,7 +61,7 @@ export async function lookUpReference(text: string): Promise<Lookup> {
   const had = known.get(text);
   if (had && Date.now() < had.until) return had.answer;
   try {
-    const res = await fetch(`/api/cited-paper?ref=${encodeURIComponent(text)}`, { signal: AbortSignal.timeout(40_000) });
+    const res = await fetch(`/api/cited-paper?ref=${encodeURIComponent(text)}`, { cache: "no-store", signal: AbortSignal.timeout(40_000) });
     const body = (await res.json()) as { ok?: boolean; found?: boolean; partial?: boolean; paper?: unknown };
     if (!res.ok || !body.ok) return { state: "error" };
     const paper = body.found ? readDetails(body.paper) : null;
@@ -70,7 +73,7 @@ export async function lookUpReference(text: string): Promise<Lookup> {
   }
 }
 
-export type Added = { state: "added"; library_id: string | null; started: boolean } | { state: "passcode" } | { state: "failed"; why: string };
+export type Added = { state: "added"; paper: CitedPaperDetails } | { state: "passcode" } | { state: "failed"; why: string };
 
 /** Adds a looked up paper to the library. Safe to repeat. */
 export async function addToLibrary(text: string, paper: CitedPaperDetails, passcode?: string): Promise<Added> {
@@ -85,8 +88,9 @@ export async function addToLibrary(text: string, paper: CitedPaperDetails, passc
     if (res.status === 401 && body?.passcodeRequired) return { state: "passcode" };
     if (!res.ok || !body?.ok) return { state: "failed", why: isSignedOut(res) ? "You are signed out." : (str(body?.error) ?? `HTTP ${res.status}`) };
     const library_id = str(body.library_id);
-    known.set(text, { answer: { state: "found", paper: { ...paper, library_id, adding: !library_id } }, until: Date.now() + KEEP_MS });
-    return { state: "added", library_id, started: body.started !== false };
+    const now = { ...paper, library_id, adding: !library_id, late: !library_id && body.started === false };
+    known.set(text, { answer: { state: "found", paper: now }, until: Date.now() + KEEP_MS });
+    return { state: "added", paper: now };
   } catch (err) {
     return { state: "failed", why: err instanceof Error ? err.message : String(err) };
   }

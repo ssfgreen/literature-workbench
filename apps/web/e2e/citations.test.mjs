@@ -86,7 +86,7 @@ function textPdf(lines) {
 /** The reader open on the made-up paper: from its PDF in focus mode, or its stored Markdown on its own page. */
 async function openReader(options, kind, marks = [], details = {}) {
   /** What the made-up database holds: highlights on abstracts, and the requests to add a paper. */
-  const db = { highlights: [], adds: [] };
+  const db = { highlights: [], adds: [], started: true, movedTo: null };
   const page = await browser.newPage(options);
   const errors = [];
   const asked = [];
@@ -122,6 +122,8 @@ async function openReader(options, kind, marks = [], details = {}) {
         if (route.request().method() === "POST") {
           const change = route.request().postDataJSON();
           for (const h of change.upsert ?? []) db.highlights = [...db.highlights.filter((x) => x.id !== h.id), { ...h, zotero: { state: "pending" }, updated_at: h.created_at }];
+          // The paper has come into the library: its highlights are given back under its own id.
+          if (db.movedTo) db.highlights = db.highlights.map((h) => ({ ...h, paper_id: db.movedTo }));
           for (const id of change.delete ?? []) db.highlights = db.highlights.filter((x) => x.id !== id);
         }
         return json({ ok: true, configured: true, passcodeRequired: false, rows: db.highlights });
@@ -129,7 +131,7 @@ async function openReader(options, kind, marks = [], details = {}) {
       case "/api/cited-paper": {
         if (route.request().method() === "POST") {
           db.adds.push(route.request().postDataJSON());
-          return json({ ok: true, adding: true, started: true });
+          return json({ ok: true, adding: true, started: db.started });
         }
         const ref = q.get("ref");
         asked.push(ref);
@@ -397,5 +399,50 @@ test("a drag over the abstract that ends beside the overlay leaves it open, with
   assert.ok(await sheet.isVisible());
   await page.mouse.click(20, 20);
   await sheet.waitFor({ state: "detached" });
+  await page.close();
+});
+
+test("a highlight made just as the paper joins the library stays on the abstract", async () => {
+  const { page, db, errors, cite, press, sheet } = await openReader(PHONE, "pdf");
+  await press(cite("[1]"));
+  await sheet.getByRole("heading", { name: "Abstract" }).waitFor();
+  db.movedTo = "example2019readers";
+  await selectInAbstract(page, PHONE, "keep notes");
+  const saved = page.waitForResponse((r) => r.url().includes("/api/abstract-highlights") && r.request().method() === "POST");
+  await page.locator(".ah-pop button.ah-colour").first().tap();
+  await saved;
+  await page.waitForTimeout(200);
+  assert.equal(await sheet.locator("mark.ah-mark").innerText(), "keep notes");
+  assert.equal(db.highlights[0].paper_id, "example2019readers");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("when the step that adds a paper does not start, it says so and can be tried again", async () => {
+  const { page, db, cite, press, sheet } = await openReader(PHONE, "pdf");
+  db.started = false;
+  await press(cite("[1]"));
+  await press(sheet.getByRole("button", { name: "Add to library" }));
+  await sheet.getByText("Saved, but not in your library yet").waitFor();
+  db.started = true;
+  await press(sheet.getByRole("button", { name: "Try again" }));
+  await sheet.getByText("Being added to your library").waitFor();
+  assert.equal(db.adds.length, 2);
+  await page.close();
+});
+
+test("the Tab key goes round everything in the overlay, highlights included", async () => {
+  const { page, cite, press, sheet } = await openReader(DESK, "pdf");
+  await press(cite("[1]"));
+  await sheet.getByRole("heading", { name: "Abstract" }).waitFor();
+  await selectInAbstract(page, DESK, "keep notes");
+  await page.locator(".ah-pop button.ah-colour").first().click();
+  await sheet.locator("mark.ah-mark").waitFor();
+  const reached = [];
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    reached.push(await page.evaluate(() => document.activeElement.textContent.trim()));
+  }
+  assert.deepEqual([...new Set(reached)].sort(), ["Add to library", "Close", "Not in Zotero", "Open by DOI", "keep notes"].sort());
   await page.close();
 });
