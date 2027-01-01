@@ -98,7 +98,13 @@ export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, t
     // By identifier first: an item with the work's DOI or arXiv id is the work, and the word searches
     // (four more requests) are then not needed.
     let best = byId.length ? await search(byId) : null;
-    if (!best || best.strength < ID_MATCH) best = await search(byWords);
+    // (One of them refused: the other may have found only a preprint of it, so the words are searched too.)
+    if (!best || best.strength < ID_MATCH || refused) {
+      // A title of short words only ("Trust"), or not in Latin letters: searched for as it is written.
+      if (!byWords.length && String(title ?? "").trim()) byWords.push({ q: String(title).trim().slice(0, 200), mode: "titleCreatorYear" });
+      if (!byId.length && !byWords.length) throw new Error("There is nothing to search Zotero by: the work has no title, DOI or arXiv id.");
+      if (byWords.length) best = await search(byWords);
+    }
     matchedItem = best?.item ?? null;
     // A search Zotero refused may have been the one that had it: that is "not checked", never "not in Zotero".
     if (!matchedItem && refused) throw new Error(`Zotero could not be searched (HTTP ${refused}); try again shortly.`);

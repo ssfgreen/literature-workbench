@@ -9,7 +9,9 @@
 //   3. Zotero itself, asked there and then (`checkPaperInZotero` behind /api/zotero-pdf), for a work
 //      shown on its own: the records are only as fresh as the last sync.
 //
-// Which Zotero item is the work's is decided by `zoteroMatchStrength` (match.ts) in every case.
+// Which Zotero item is the work's is decided by `zoteroMatchStrength` (match.ts) on the site and in
+// `lit zotero ingest`. `lit zotero sync` looks titles up its own way and applies the same refusal
+// (`namesAnotherWork`): a like-titled item with another DOI or arXiv id and another first author.
 //
 // "absent" is said only when Zotero was asked and had no such item, or, in a long list, of what the last
 // sync found. When the question could not be answered (the database or Zotero did not reply) the state
@@ -25,6 +27,8 @@ export interface ZoteroLinkFields {
   zotero_item_key?: string | null;
   zotero_pdf_key?: string | null;
   zotero_pdf_synced?: boolean | null;
+  /** The link is another record's of the same work (inheritZoteroLinks), not yet this record's own. */
+  zotero_link_inherited?: boolean;
 }
 
 /** What names a work, whichever record of it this is. */
@@ -83,6 +87,7 @@ export function inheritZoteroLinks<T extends WorkIdentity & ZoteroLinkFields>(re
     return {
       ...r,
       zotero_item_key: from.zotero_item_key,
+      zotero_link_inherited: true,
       ...(from.zotero_pdf_key ? { zotero_pdf_key: from.zotero_pdf_key, zotero_pdf_synced: from.zotero_pdf_synced } : {}),
     };
   });

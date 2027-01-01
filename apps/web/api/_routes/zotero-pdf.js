@@ -45,7 +45,13 @@ export default async function handler(req, res) {
       const item = first(req.query?.item);
       const linked = typeof item === "string" && KEY_PATTERN.test(item) ? await checkPaperInZotero({ ...work, zoteroItemKey: item }) : null;
       // The linked item may be a saved web page, with the PDF on another copy.
-      const other = linked?.hasPdf ? null : await checkPaperInZotero(work);
+      // Where that search fails, the linked item is still the answer.
+      const other = linked?.hasPdf
+        ? null
+        : await checkPaperInZotero(work).catch((err) => {
+            if (linked?.found) return null;
+            throw err;
+          });
       const found = linked?.found && !other?.hasPdf ? linked : other;
       return res.status(200).json({
         ok: true,

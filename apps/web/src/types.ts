@@ -221,6 +221,8 @@ export interface PaperNode {
   zotero_status?: "in_zotero_pdf" | "in_zotero_no_pdf" | "not_in_zotero";
   /** false while the PDF is attached in Zotero but its file has not reached Zotero's cloud storage. Absent otherwise. */
   zotero_pdf_synced?: boolean | null;
+  /** The Zotero link is another record's of the same work (core inheritZoteroLinks), not this record's own. */
+  zotero_link_inherited?: boolean;
   discipline: Discipline;
   version_status: string;
   read_depth: ReadDepth;

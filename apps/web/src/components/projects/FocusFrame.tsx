@@ -303,6 +303,10 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
     return () => window.removeEventListener("keydown", onKey);
   }, [go, nextId, prevId, keysPaused, canFull, showFull, canSpeed, setSpeed, toggleFull]);
 
+  // The record's Zotero item, and where it has none, what Zotero itself says (see utils/zoteroLink.ts).
+  // Above the return below: a hook must be called whether or not there is a work.
+  const { link: zoteroLink, retry: askZoteroAgain } = useZoteroLink(work?.work);
+
   if (!work)
     return createPortal(
       <div className="proj-focus" role="dialog" aria-modal="true" aria-label="Focus mode">
@@ -317,8 +321,6 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
     );
 
   const z = work.work;
-  // The record's Zotero item, and where it has none, what Zotero itself says (see utils/zoteroLink.ts).
-  const { link: zoteroLink, retry: askZoteroAgain } = useZoteroLink(z);
   const abstract = work.abstract && work.paperId ? <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" /> : undefined;
   const hops = <TextHops shown={view} onShow={views.show} withFigures={canRead} off={!views.headGone} />;
   const markdown = hasText && work.paperId ? <FocusReadingText paperId={work.paperId} workId={work.id} keysPaused={keysPaused || !showFull} abstract={abstract} hops={hops} /> : undefined;
@@ -446,19 +448,27 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
               </button>
             </>
           ) : null}
-          {zoteroLink.state === "linked" ? null : zoteroLink.state === "unknown" && zoteroLink.connected ? (
+          {zoteroLink.state === "linked" ? null : zoteroLink.state === "absent" || (zoteroLink.state === "unknown" && !zoteroLink.connected) ? (
             <>
-              <button type="button" className="proj-focus-quiet" title={zoteroHint(zoteroLink)} onClick={askZoteroAgain}>
+              <span className="proj-focus-faint" title={zoteroHint(zoteroLink)}>
                 {zoteroLabel(zoteroLink)}
-              </button>
+              </span>
               <FindItButtons work={z} />
             </>
           ) : (
             <>
-              <span className="proj-focus-faint" role="status" title={zoteroHint(zoteroLink)}>
+              {/* One button while Zotero is asked and when it could not be: pressing it to ask again keeps the focus. */}
+              <button
+                type="button"
+                className="proj-focus-quiet"
+                title={zoteroHint(zoteroLink)}
+                aria-disabled={zoteroLink.state === "checking"}
+                aria-live="polite"
+                onClick={zoteroLink.state === "checking" ? undefined : askZoteroAgain}
+              >
                 {zoteroLabel(zoteroLink)}
-              </span>
-              {zoteroLink.state !== "checking" && <FindItButtons work={z} />}
+              </button>
+              <FindItButtons work={z} />
             </>
           )}
         </div>

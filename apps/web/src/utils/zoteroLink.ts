@@ -7,7 +7,9 @@
 // No view builds a zotero:// link or asks /api/zotero-pdf where a paper is by itself: they go through
 // this file, so that they cannot disagree (test/zoteroLink.test.ts holds them to it).
 import { useEffect, useState } from "react";
+import { firstSurname } from "@lit-workbench/core/match";
 import { workIdentityKeys, zoteroSelectUrl, ZOTERO_KEY_PATTERN } from "@lit-workbench/core/zoteroLink";
+import { timeoutSignal } from "./timeoutSignal.ts";
 
 export { inheritZoteroLinks, zoteroSelectUrl } from "@lit-workbench/core/zoteroLink";
 
@@ -52,9 +54,13 @@ const KEEP_ABSENT_MS = 60_000;
 const answers = new Map<string, { answer: ZoteroAnswer; until: number }>();
 const asking = new Map<string, Promise<ZoteroAnswer>>();
 
-/** One work, one cache entry, whichever view asks: by its DOI or arXiv id, else its title and year. */
+/**
+ * One work, one cache entry, whichever view asks: by its DOI or arXiv id, else its title, year and first
+ * author (two chapters called "Introduction" in one year are two works).
+ */
 export function zoteroWorkKey(work: ZoteroWork): string {
-  return workIdentityKeys(work)[0] ?? `title:${work.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}|${work.year ?? ""}`;
+  const title = work.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return workIdentityKeys(work)[0] ?? `title:${title}|${work.year ?? ""}|${(firstSurname([...(work.authors ?? [])]) ?? "").toLowerCase()}`;
 }
 
 /**
@@ -76,8 +82,11 @@ export async function askZotero(work: ZoteroWork, opts: { afresh?: boolean } = {
     if (work.year) q.set("year", String(work.year));
     if (work.zotero_item_key && ZOTERO_KEY_PATTERN.test(work.zotero_item_key)) q.set("item", work.zotero_item_key);
     try {
-      const res = await fetch(`/api/zotero-pdf?${q}`, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+      // As long as the route may take: it waits when Zotero asks for a pause.
+      const res = await fetch(`/api/zotero-pdf?${q}`, { cache: "no-store", signal: timeoutSignal(60_000) });
       const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      // A static copy of the site has no API at all: as a site with no Zotero key, it shows what the records say.
+      if (res.status === 404 && !data) return { state: "unknown", why: "This site is not connected to Zotero.", connected: false };
       if (!res.ok || !data?.ok) return { state: "unknown", why: String(data?.error ?? `Zotero could not be asked (HTTP ${res.status}).`), connected: true };
       if (data.configured === false) return { state: "unknown", why: "This site is not connected to Zotero.", connected: false };
       const item = typeof data.zoteroItemKey === "string" && ZOTERO_KEY_PATTERN.test(data.zoteroItemKey) ? data.zoteroItemKey : null;
@@ -116,7 +125,9 @@ export function useZoteroLink(work: ZoteroWork | null | undefined): { link: Zote
   const stored = storedZoteroLink(work);
   const id = work ? zoteroWorkKey(work) : "";
   const [asked, setAsked] = useState<{ id: string; link: ZoteroLink } | null>(null);
-  const [tries, setTries] = useState(0);
+  // A retry belongs to the work it was pressed for: the next work is asked as usual, from what is kept.
+  const [again, setAgain] = useState<{ id: string; n: number }>({ id: "", n: 0 });
+  const tries = again.id === id ? again.n : 0;
   useEffect(() => {
     if (!work || stored) return;
     let on = true;
@@ -128,8 +139,8 @@ export function useZoteroLink(work: ZoteroWork | null | undefined): { link: Zote
     // The work is named by `id`: a new object for the same work is not a reason to ask again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, !!stored, tries]);
-  const link: ZoteroLink = stored ?? (asked?.id === id ? asked.link : work ? { state: "checking" } : { state: "unknown", why: "No work.", connected: true });
-  return { link, retry: () => setTries((n) => n + 1) };
+  const link: ZoteroLink = stored ?? (asked?.id === id ? asked.link : work ? { state: "checking" } : { state: "unknown", why: "No work.", connected: false });
+  return { link, retry: () => setAgain({ id, n: tries + 1 }) };
 }
 
 /** The words for a link's state: the same on every screen. */

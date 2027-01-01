@@ -32,6 +32,7 @@ import { cleanAbstract } from "@lit-workbench/core/dist/abstractPolicy.js";
 import { CITED_RUN_PREFIX, citedWorkId } from "@lit-workbench/core/dist/citedWork.js";
 import { firstSurname, surnameMatches, titleTokens } from "@lit-workbench/core/dist/match.js";
 import { normalizeArxivId, normalizeDoi } from "@lit-workbench/core/dist/normalize.js";
+import { workIdentityKeys } from "@lit-workbench/core/dist/zoteroLink.js";
 import { dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { parseJsonSafe } from "../_http.js";
 import { liveWorksOnly } from "../_works.js";
@@ -156,10 +157,20 @@ function fromRow(row, library) {
   };
 }
 
-/** Of the records an entry names, the one to show: one linked to a Zotero item before one that is not. */
+/** Two records of one work: they share a DOI or arXiv id, or are titled alike. */
+const sameWork = (a, b) => loosen(a.title) === loosen(b.title) || workIdentityKeys(a).some((k) => workIdentityKeys(b).includes(k));
+
+/** Gives a record with no Zotero item the item of another record of the same work. */
+const withLinkOf = (p, twin) => (p.zotero_item_key || !twin?.zotero_item_key || !sameWork(p, twin) ? p : { ...p, zotero_item_key: twin.zotero_item_key, zotero_pdf_key: twin.zotero_pdf_key });
+
+/**
+ * Of the records an entry names, the one to show: the first, as the rows come (the longest title named is the
+ * paper itself, not a shorter one inside it). Where it has no Zotero item and another record of the same work
+ * has, it is shown with that item: which record is shown never depends on Zotero.
+ */
 function pick(ref, rows, library, ids) {
   const named = rows.map((row) => fromRow(row, library)).filter((p) => p && namedBy(ref, p, !!p.doi && ids.includes(p.doi)));
-  return named.find((p) => p.zotero_item_key) ?? named[0] ?? null;
+  return named.length ? withLinkOf(named[0], named.find((p) => p.zotero_item_key && sameWork(p, named[0]))) : null;
 }
 
 /**
@@ -193,13 +204,16 @@ async function inRecords(deps, ref, dois, arxiv) {
   const loose = loosen(ref);
   const arxivDoi = arxiv ? `10.48550/arxiv.${arxiv}` : null;
   const ids = [...dois, ...(arxivDoi ? [arxivDoi] : [])];
+  // A paper in the library is the answer. A screening record is kept for after the library has been searched by
+  // title: a reference may give a preprint's arXiv id while the library holds the published paper.
   const known = await byIdentifier(deps, ref, ids, arxiv);
-  if (known) return known;
+  if (known?.library_id) return known;
   const slots = ids.map(() => "?").join(", ") || "NULL";
   for (const [table, columns, library] of [
     ["papers", "id", true],
     ["works", "work_id AS id, legacy_screening_id AS screening_id", false],
   ]) {
+    if (!library && known) return known;
     let rows;
     try {
       rows = await deps.query(
@@ -214,9 +228,9 @@ async function inRecords(deps, ref, dois, arxiv) {
       throw err;
     }
     const p = pick(ref, rows, library, ids);
-    if (p) return p;
+    if (p) return known ? withLinkOf(p, known) : p;
   }
-  return null;
+  return known;
 }
 
 // --- The open indexes ----------------------------------------------------------------------------

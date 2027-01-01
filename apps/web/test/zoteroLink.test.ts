@@ -57,6 +57,9 @@ test("a work with no link in the records is asked of Zotero by DOI, title, first
       await askZotero({ ...WORK, doi: "https://doi.org/10.1234/NOTES.1", title: "Why readers keep notes" });
       assert.equal(asked.length, 1);
       assert.equal(zoteroWorkKey(WORK), "doi:10.1234/notes.1");
+      // With no identifier, two works of one title and year are told apart by their first author.
+      const intro = { title: "Introduction", year: 2020 };
+      assert.notEqual(zoteroWorkKey({ ...intro, authors: ["Ada Example"] }), zoteroWorkKey({ ...intro, authors: ["Ben Sample"] }));
     },
   );
 });
@@ -172,6 +175,50 @@ test("a work found by its DOI is not searched for by words as well", async () =>
   assert.deepEqual(qs, [WORK.doi]);
 });
 
+test("when a search by identifier was refused, the words are searched too: a preprint found by arXiv id does not stand in for the published paper", async () => {
+  const preprint = { key: "PREPRINT", data: { itemType: "preprint", title: WORK.title, url: "https://arxiv.org/abs/2301.12345", creators: ITEM.data.creators, date: "2023" } };
+  const found = await withZotero(
+    (q) => (q === WORK.doi ? new Response("", { status: 500 }) : json(q === "2301.12345" ? [preprint] : [ITEM])),
+    () => checkPaperInZotero({ apiKey: "k", userId: "1", doi: WORK.doi, arxivId: "2301.12345", title: WORK.title, authors: WORK.authors, year: WORK.year }),
+  );
+  assert.equal(found.zoteroItemKey, "DG482FZ7");
+});
+
+test("a title of short words is still searched for, and a work with nothing to search by is not 'not in Zotero'", async () => {
+  const qs: string[] = [];
+  const trust = { key: "TRUST123", data: { itemType: "book", title: "Trust", creators: [], date: "1995" } };
+  const found = await withZotero((q) => (qs.push(q), json([trust])), () => checkPaperInZotero({ apiKey: "k", userId: "1", title: "Trust", authors: [], year: 1995 }));
+  assert.deepEqual(qs, ["Trust"]);
+  assert.equal(found.zoteroItemKey, "TRUST123");
+  await assert.rejects(withZotero(() => json([]), () => checkPaperInZotero({ apiKey: "k", userId: "1", title: "  ", authors: [], year: null })), /nothing to search Zotero by/);
+});
+
+test("the item a record is linked to is the answer even when the search for a better copy fails", async () => {
+  const { default: zoteroPdf } = await import("../api/_routes/zotero-pdf.js");
+  const env = { key: process.env.ZOTERO_API_KEY, user: process.env.ZOTERO_USER_ID };
+  process.env.ZOTERO_API_KEY = "k";
+  process.env.ZOTERO_USER_ID = "1";
+  try {
+    const answer = await withFetch(
+      (url) => {
+        const path = new URL(url).pathname;
+        if (path.endsWith("/items/DG482FZ7")) return json(ITEM);
+        if (path.endsWith("/children")) return json([]);
+        return new Response("", { status: 500 });
+      },
+      () =>
+        new Promise<{ status: number; body: any }>((done) => {
+          const res = { setHeader() {}, status: (status: number) => ({ json: (body: any) => done({ status, body }) }) };
+          void zoteroPdf({ method: "GET", query: { doi: WORK.doi, title: WORK.title, item: "DG482FZ7" }, headers: {} } as any, res as any);
+        }),
+    );
+    assert.equal(answer.status, 200);
+    assert.deepEqual([answer.body.found, answer.body.zoteroItemKey, answer.body.hasPdf], [true, "DG482FZ7", false]);
+  } finally {
+    for (const [name, was] of [["ZOTERO_API_KEY", env.key], ["ZOTERO_USER_ID", env.user]] as const) was === undefined ? delete process.env[name] : (process.env[name] = was);
+  }
+});
+
 test("another author's paper of the same title, with another DOI, is not taken for the work", async () => {
   const other = { key: "OTHER123", data: { ...ITEM.data, DOI: "10.5678/other.2", creators: [{ firstName: "Cy", lastName: "Different" }] } };
   assert.equal((await withZotero(() => json([other]), lookFor)).found, false);
@@ -181,7 +228,7 @@ test("another author's paper of the same title, with another DOI, is not taken f
 
 const REF = "Ada Example and Ben Sample. 2023. Why Readers Keep Notes: A Study. In Proceedings of the Made-up Conference. 1–21. doi:10.1234/notes.1";
 
-async function card(setup: (client: ReturnType<typeof createClient>) => Promise<void>, onQuery?: (sql: string) => void, net: (url: string) => Response = () => new Response("", { status: 404 })) {
+async function card(setup: (client: ReturnType<typeof createClient>) => Promise<void>, onQuery?: (sql: string) => void, net: (url: string) => Response = () => new Response("", { status: 404 }), ref = REF) {
   const client = createClient({ url: ":memory:" });
   await client.executeMultiple(`
     CREATE TABLE papers (id TEXT PRIMARY KEY, title TEXT, year INTEGER, venue TEXT, data TEXT);
@@ -200,7 +247,7 @@ async function card(setup: (client: ReturnType<typeof createClient>) => Promise<
     },
     fetch: async (url: string) => net(String(url)),
   } as any);
-  const answer = await new Promise<{ status: number; body: any }>((done) => void handler({ method: "GET", query: { ref: REF } } as any, { setHeader() {}, status: (status: number) => ({ json: (body: any) => done({ status, body }) }) } as any));
+  const answer = await new Promise<{ status: number; body: any }>((done) => void handler({ method: "GET", query: { ref } } as any, { setHeader() {}, status: (status: number) => ({ json: (body: any) => done({ status, body }) }) } as any));
   client.close();
   return { ...answer, sqls };
 }
@@ -208,7 +255,7 @@ const data = (more: object = {}) => JSON.stringify({ title: WORK.title, authors:
 const addWork = (client: ReturnType<typeof createClient>, id: string, screening: string, more: object = {}, paper: string | null = null) =>
   client.execute({ sql: "INSERT INTO works (work_id, legacy_paper_id, legacy_screening_id, title, year, data) VALUES (?, ?, ?, ?, 2023, ?)", args: [id, paper, screening, WORK.title, data({ id: screening, ...more })] });
 
-test("a reference with a DOI finds its record, and the record's Zotero item, through the identifier index without reading every record", async () => {
+test("a reference with a DOI finds its record, and the record's Zotero item, through the identifier index without reading every work", async () => {
   const a = await card(async (client) => {
     await addWork(client, "wrk_1", "scr-zotero-DG482FZ7", { zotero_item_key: "DG482FZ7", zotero_pdf_key: "XVHXJSLA" });
     await client.execute("INSERT INTO work_identifiers VALUES ('doi', '10.1234/notes.1', 'wrk_1')");
@@ -217,7 +264,8 @@ test("a reference with a DOI finds its record, and the record's Zotero item, thr
   assert.equal(a.body.paper.zotero_pdf_key, "XVHXJSLA");
   assert.equal(a.body.paper.source, "screening");
   assert.ok(!a.body.partial);
-  assert.equal(a.sqls.filter((s) => /instr\(/.test(s)).length, 0, "the search that reads every record is not needed");
+  // (The library, some hundreds of papers, is still searched by title: it may hold the paper under another id.)
+  assert.equal(a.sqls.filter((s) => /instr\(/.test(s) && /FROM works/.test(s)).length, 0, "the search that reads every one of the works is not needed");
 });
 
 test("a paper in the library is found through the index too, as the library's own record", async () => {
@@ -237,6 +285,29 @@ test("of two records of the work, the one linked to Zotero is shown; a record th
     await addWork(client, "wrk_z", "scr-zotero-DG482FZ7", { zotero_item_key: "DG482FZ7" });
   });
   assert.equal(a.body.paper.zotero_item_key, "DG482FZ7");
+});
+
+test("a screening record found by an id does not hide the library's own paper", async () => {
+  // The reference gives a preprint's arXiv id; the library holds the published paper, linked to Zotero.
+  const ref = "Ada Example and Ben Sample. 2023. Why Readers Keep Notes: A Study. arXiv preprint arXiv:2301.12345";
+  const a = await card(async (client) => {
+    await client.execute({ sql: "INSERT INTO papers VALUES ('example2023why', ?, 2023, null, ?)", args: [WORK.title, data({ zotero_item_key: "DG482FZ7" })] });
+    await addWork(client, "wrk_pre", "scr-preprint", { doi: "10.48550/arxiv.2301.12345" });
+    await client.execute("INSERT INTO work_identifiers VALUES ('arxiv', '2301.12345', 'wrk_pre')");
+  }, undefined, undefined, ref);
+  assert.equal(a.body.paper.library_id, "example2023why");
+  assert.equal(a.body.paper.zotero_item_key, "DG482FZ7");
+});
+
+test("which record is shown never depends on Zotero: a shorter-titled paper with a Zotero item does not replace the one named", async () => {
+  const ref = "Ada Example. 2023. Designing feedback for student writing: a field study in schools. Journal of Synthetic Studies. doi:10.1234/full.1";
+  const a = await card(async (client) => {
+    const row = (id: string, title: string, more: object) => client.execute({ sql: "INSERT INTO papers VALUES (?, ?, 2023, null, ?)", args: [id, title, JSON.stringify({ title, authors: ["Ada Example"], year: 2023, abstract: "An abstract.", ...more })] });
+    await row("full", "Designing feedback for student writing: a field study in schools", { doi: "10.1234/full.1" });
+    await row("short", "Designing feedback for student writing", { doi: "10.1234/short.2", zotero_item_key: "SHORT123" });
+  }, undefined, undefined, ref);
+  assert.equal(a.body.paper.library_id, "full");
+  assert.equal(a.body.paper.zotero_item_key, null, "another paper's Zotero item is not this one's");
 });
 
 test("when the records cannot be read the card is told so: what it shows of Zotero is then for Zotero to say", async () => {

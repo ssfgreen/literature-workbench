@@ -391,6 +391,8 @@ test("a cited paper that is in Zotero says so though no record of it has the lin
   await unchecked.waitFor();
   assert.equal(await sheet.getByRole("button", { name: "Not in Zotero" }).count(), 0, "a failed check is not an answer");
   assert.equal(await sheet.getByRole("link", { name: "Open in Zotero" }).count(), 0);
+  // Where to find it is in reach meanwhile.
+  assert.equal(await sheet.getByRole("group", { name: "Find this paper" }).getByRole("link", { name: /DOI/ }).getAttribute("href"), "https://doi.org/10.1234/notes.1");
   // Zotero answers again, and has it: pressing the button asks again.
   db.zoteroDown = false;
   db.pdfs[DETAILS.doi] = "CITEDPDF";
@@ -399,6 +401,8 @@ test("a cited paper that is in Zotero says so though no record of it has the lin
   await open.waitFor();
   assert.equal(await open.getAttribute("href"), "zotero://select/library/items/CITEITEM");
   assert.equal(await sheet.getByRole("button", { name: /Not in Zotero|Zotero not checked/ }).count(), 0);
+  assert.equal(await sheet.getByRole("group", { name: "Find this paper" }).count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "Open in Zotero", "the focus stays in the card, on what took the button's place");
   const asked = db.lookups.at(-1);
   assert.deepEqual({ doi: asked.doi, title: asked.title, author: asked.author, year: asked.year }, { doi: DETAILS.doi, title: DETAILS.title, author: "Ada Example", year: "2019" }, "asked by DOI, title, first author and year");
   // In the library or not is a separate matter: it is still offered for the library.

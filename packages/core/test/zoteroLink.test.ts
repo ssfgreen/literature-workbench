@@ -27,7 +27,7 @@ test("a record with no Zotero item takes the item of another record of the same 
   const other = { id: "scr-other", doi: "10.1234/other" };
   const noIds = { id: "scr-noids", doi: undefined };
   const out = inheritZoteroLinks([duplicate, paper, preprint, other, noIds]);
-  assert.deepEqual(out[0], { id: "rw-guo", doi: "10.1145/3630106.3658901", zotero_status: undefined, zotero_item_key: "67AE8PQG", zotero_pdf_key: "PDFPDF12", zotero_pdf_synced: true });
+  assert.deepEqual(out[0], { id: "rw-guo", doi: "10.1145/3630106.3658901", zotero_status: undefined, zotero_item_key: "67AE8PQG", zotero_link_inherited: true, zotero_pdf_key: "PDFPDF12", zotero_pdf_synced: true });
   assert.equal(out[1], paper, "a linked record is left as it is");
   assert.equal((out[2] as typeof paper).zotero_item_key, "67AE8PQG");
   assert.equal(out[3], other);
@@ -47,13 +47,18 @@ test("a title shared by two works is not a match when their DOIs differ and the 
   const rec = { title: "Designing for reflection in learning tools", authors: ["Ada Example"], year: 2023, doi: "10.1234/one" };
   const sameTitle = { title: "Designing for Reflection in Learning Tools", authors: ["Ben Sample"], year: 2024, doi: "10.5678/two" };
   assert.equal(zoteroMatchStrength(rec, sameTitle), 0);
-  assert.equal(zoteroMatchStrength({ ...rec, authors: [] }, sameTitle), 0, "nor when the record's authors are unknown");
+  // Authors unknown on either side settle nothing: the titles alone decide, as before.
+  assert.ok(zoteroMatchStrength({ ...rec, authors: [] }, sameTitle) > 0.8);
+  assert.ok(zoteroMatchStrength({ ...rec, authors: ["Smith et al. (2023)"] }, sameTitle) > 0.8);
+  assert.ok(zoteroMatchStrength(rec, { ...sameTitle, authors: [] }) > 0.8);
+  // Two arXiv ids that differ are two works as well.
+  assert.equal(zoteroMatchStrength({ ...rec, doi: undefined, arxiv_id: "2301.11111" }, { ...sameTitle, doi: undefined, arxivId: "2302.22222" }), 0);
   // The same author: an extended version or a second edition, still offered as a match.
   assert.ok(zoteroMatchStrength(rec, { ...sameTitle, authors: ["Ada Example"] }) > 0.8);
   // A preprint and its published version differ in DOI and are one work.
-  assert.ok(zoteroMatchStrength({ ...rec, authors: [], doi: "10.48550/arxiv.2301.12345" }, sameTitle) > 0.8);
+  assert.ok(zoteroMatchStrength({ ...rec, doi: "10.48550/arxiv.2301.12345" }, sameTitle) > 0.8);
   // No identifier on one side: the title alone, as before.
-  assert.ok(zoteroMatchStrength({ ...rec, authors: [], doi: undefined }, sameTitle) > 0.8);
+  assert.ok(zoteroMatchStrength({ ...rec, doi: undefined }, sameTitle) > 0.8);
   // And the same DOI is always the work, whatever the title.
   assert.equal(zoteroMatchStrength(rec, { ...sameTitle, title: "Another title", doi: "10.1234/ONE" }), 3);
 });

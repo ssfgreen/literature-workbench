@@ -347,10 +347,20 @@ export const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onC
   // records could not be read) Zotero itself is asked. "Not in Zotero" is only said once Zotero has said so.
   const { link, retry } = useZoteroLink({ title: paper.title, authors: paper.authors, year: paper.year, doi: paper.doi, zotero_item_key: paper.zotero_item_key, zotero_pdf_key: paper.zotero_pdf_key });
   const inZotero = link.state === "linked";
+  // Asking again ends with another control where the button was: the focus goes to it, not to the page.
+  const row = useRef<HTMLDivElement>(null);
+  const askedAgain = useRef(false);
+  useEffect(() => {
+    if (link.state === "checking" || !askedAgain.current) return;
+    askedAgain.current = false;
+    if (document.activeElement === document.body) row.current?.querySelector<HTMLElement>('a[href^="zotero:"], .cite-no-zotero')?.focus();
+  }, [link.state]);
+  /** Zotero is being asked, or could not be: nothing is known yet. */
+  const unchecked = link.state === "checking" || (link.state === "unknown" && link.connected);
   const work = { title: paper.title, authors: paper.authors, year: paper.year, doi: paper.doi ?? undefined, zotero_item_key: inZotero ? link.key : undefined };
   return (
     <div className="cite-places">
-      <div className="cite-places-row">
+      <div className="cite-places-row" ref={row}>
         {onRead && (
           <button type="button" className="ext-link cite-open" disabled={busy} onClick={onRead}>
             Open paper
@@ -378,12 +388,9 @@ export const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onC
         )}
         {inZotero ? (
           <OpenInZoteroLink work={work} />
-        ) : link.state === "checking" ? (
-          <span className="ext-link cite-no-zotero" role="status" title={zoteroHint(link)}>
-            <ZoteroIcon /> {zoteroLabel(link)}
-          </span>
-        ) : link.state === "unknown" && link.connected ? (
-          <button type="button" className="ext-link cite-no-zotero" title={zoteroHint(link)} onClick={retry}>
+        ) : unchecked ? (
+          // One button while Zotero is asked and when it could not be: pressing it to ask again keeps the focus.
+          <button type="button" className="ext-link cite-no-zotero" title={zoteroHint(link)} aria-disabled={link.state === "checking"} aria-live="polite" onClick={link.state === "checking" ? undefined : () => ((askedAgain.current = true), retry())}>
             <ZoteroIcon /> {zoteroLabel(link)}
           </button>
         ) : (
@@ -392,7 +399,9 @@ export const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onC
           </button>
         )}
       </div>
-      {finding && (link.state === "absent" || (link.state === "unknown" && !link.connected)) && (
+      {/* Where to find it: behind the button once Zotero has said it is not there, and in reach at once when
+          Zotero could not be asked. */}
+      {!inZotero && (link.state === "unknown" && link.connected ? true : finding && !unchecked) && (
         <div id={findId} role="group" aria-label="Find this paper">
           <FindItButtons work={work} all />
         </div>
