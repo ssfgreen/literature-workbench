@@ -584,6 +584,24 @@ for (const [device, upright] of [["phone", { width: 393, height: 852 }], ["table
     await page.close();
   });
 
+test("the first scroll after opening the sidebar on a tablet is not undone", async () => {
+  const { page, errors } = await openFullText({ width: 1000, height: 800 });
+  await scrollToText(page, /^p\. 3/);
+  await page.locator(".learn-pdf-page", { hasText: "3 / 4" }).waitFor();
+  const pane = page.locator(".proj-paper");
+  const wide = await pane.evaluate((el) => el.clientWidth);
+  await page.getByRole("button", { name: "Open the sidebar" }).click();
+  await page.waitForTimeout(300);
+  assert.ok((await pane.evaluate((el) => el.clientWidth)) < wide, "the sidebar takes room from the paper");
+  const from = await pane.evaluate((el) => el.scrollTop);
+  await pane.evaluate((el) => (el.scrollTop += 300));
+  await page.waitForTimeout(300);
+  const moved = (await pane.evaluate((el) => el.scrollTop)) - from;
+  assert.ok(Math.abs(moved - 300) < 5, `moved ${moved}px of 300`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("the Evidence Table shows configured facets, filters by value and exports", async () => {
   const { page, errors } = await openPage();
   await page.goto(`${BASE}/?tab=evidence`);

@@ -407,16 +407,17 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       let frame = 0;
       // The text at the top of the view and which box scrolls it: turning a tablet can change the box.
       let box = scrollBox(el);
-      let width = box.clientWidth;
+      let width = el.clientWidth;
       let top: { block: HTMLElement; past: number } | null = null;
       // Turned, the text is set to another width, and another box may scroll it: take the reading there. Resizes come before the scrolls they cause.
       const keepPlace = () => {
-        if (view === "pdf" || !top || !el.getClientRects().length) return;
+        if (view === "pdf" || !top?.block.isConnected) return;
+        if (!el.getClientRects().length) return;
         const now = scrollBox(el);
-        if (now === box && now.clientWidth === width) return;
+        if (now === box && el.clientWidth === width) return;
         const moved = now !== box;
         box = now;
-        width = now.clientWidth;
+        width = el.clientWidth;
         const r = top.block.getBoundingClientRect();
         now.scrollTop +=
           r.top + top.past * r.height - now.getBoundingClientRect().top;
@@ -433,7 +434,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
           if (!el.getClientRects().length) return; // behind the notes on a phone
           keepPlace();
           box = scrollBox(el);
-          width = box.clientWidth;
+          width = el.clientWidth;
           const edge = box.getBoundingClientRect().top;
           const line = edge + box.clientHeight / 3;
           top = null;
