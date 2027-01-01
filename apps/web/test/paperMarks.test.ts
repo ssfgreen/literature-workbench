@@ -12,6 +12,8 @@ import {
   findQuote,
   markRanges,
   mergeMarks,
+  moveLocalMarks,
+  sendStranded,
   splitByMarks,
   type PaperMark,
 } from "../src/utils/paperMarks.ts";
@@ -186,4 +188,43 @@ test("/api/paper-marks refuses bad input and answers unconfigured without a data
     (await marksApi(false)({ method: "GET", query: { work: "W1" } })).body,
     { ok: true, configured: false },
   );
+});
+
+test("changes still to send go along when a paper's id changes", () => {
+  const kept = new Map<string, string>();
+  (globalThis as any).localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) };
+  const at = (id: string) => `lit_paper_marks_v1:${id}`;
+  kept.set(at("old"), JSON.stringify({ marks: [mark("a", 1, "sent"), mark("b", 1, "waiting")], save: ["b"], remove: ["gone"] }));
+  kept.set(at("new"), JSON.stringify({ marks: [mark("c", 2, "there"), mark("gone", 2, "x")], save: ["c"], remove: [] }));
+  moveLocalMarks("old", "new");
+  const now = JSON.parse(kept.get(at("new"))!);
+  assert.deepEqual([now.marks.map((m: PaperMark) => m.id), now.save, now.remove], [["c", "b"], ["c", "b"], ["gone"]]);
+  assert.equal(kept.has(at("old")), false);
+  delete (globalThis as any).localStorage;
+});
+
+test("marks left waiting under an id no longer in use are sent, and kept when they cannot be", async () => {
+  const kept: Record<string, unknown> = {};
+  const hide = (name: string, f: unknown) => Object.defineProperty(kept, name, { value: f });
+  hide("getItem", (k: string) => (kept[k] as string) ?? null);
+  hide("setItem", (k: string, v: string) => void (kept[k] = v));
+  (globalThis as any).localStorage = kept;
+  const real = globalThis.fetch;
+  const at = "lit_paper_marks_v1:scr-doi:10.1:x";
+  kept[at] = JSON.stringify({ marks: [mark("a", 1, "sent"), mark("b", 1, "waiting")], save: ["b"], remove: ["gone"] });
+  kept["lit_paper_marks_v1:example2019"] = JSON.stringify({ marks: [mark("c", 1, "c")], save: ["c"], remove: [] });
+  const sent: any[] = [];
+  let status = 401;
+  globalThis.fetch = (async (_: string, o: any) => (sent.push(JSON.parse(o.body)), new Response("{}", { status }))) as any;
+  try {
+    await sendStranded(null);
+    assert.deepEqual(JSON.parse(kept[at] as string).save, ["b"]);
+    status = 200;
+    await sendStranded(null);
+    assert.deepEqual([sent[1].work, sent[1].save.map((m: PaperMark) => m.id), sent[1].remove, sent.length], ["scr-doi:10.1:x", ["b"], ["gone"], 2]);
+    assert.deepEqual([JSON.parse(kept[at] as string).save, JSON.parse(kept[at] as string).remove], [[], []]);
+  } finally {
+    globalThis.fetch = real;
+    delete (globalThis as any).localStorage;
+  }
 });

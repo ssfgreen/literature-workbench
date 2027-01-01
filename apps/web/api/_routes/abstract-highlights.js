@@ -20,9 +20,8 @@
 // a reference list (packages/core/src/citedWork.ts) brings the work's title, and moves to the paper's own id once
 // the database has the paper. Reads are open; writes are gated by the optional SYNC_PASSCODE, like project notes.
 
-import { doiOfCitedWork, isCitedWorkId } from "@lit-workbench/core/dist/citedWork.js";
 import { COLOUR_CLASSES } from "@lit-workbench/core/dist/highlights.js";
-import { liveWorksOnly } from "../_works.js";
+import { settleTable } from "../_settle.js";
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 
 export const COLOURS = COLOUR_CLASSES;
@@ -191,54 +190,7 @@ export function createAbstractHighlightsHandler(deps = { dbConfigured, query, wr
    * record to the paper it became, and from a work known only from a reference list to its paper or screening
    * record, however that came in.    */
   async function settle() {
-    await Promise.all(["abstract_highlights", "memory_prompts"].map(settleTable));
-  }
-
-  async function settleTable(table) {
-    try {
-      const rows = await deps.query(
-        `SELECT t.paper_id AS old, p.id AS now
-           FROM (SELECT DISTINCT paper_id FROM ${table} WHERE paper_id LIKE 'scr-%') t
-           LEFT JOIN screening_log s ON s.id = t.paper_id AND s.decision = 'include'
-           LEFT JOIN papers p ON p.id = s.paper_id`,
-      );
-      const moves = new Map(rows.filter((r) => r.now).map((r) => [String(r.old), String(r.now)]));
-      const cited = rows.filter((r) => !r.now && isCitedWorkId(String(r.old))).map((r) => String(r.old));
-      for (const [old, now] of await recordsByIdentifier(cited)) moves.set(old, now);
-      if (!moves.size) return;
-      // Words highlighted on both stay two: `lit zotero push-highlights` sends only the newer of such a pair to
-      // Zotero, and knows it for a pair by its two ids.
-      const apart =
-        table === "abstract_highlights"
-          ? ` AND NOT EXISTS (SELECT 1 FROM abstract_highlights x WHERE x.paper_id = ? AND x.deleted_at IS NULL AND x.start < abstract_highlights."end" AND x."end" > abstract_highlights.start)`
-          : "";
-      await deps.writeBatch([...moves].map(([old, now]) => ({ sql: `UPDATE ${table} SET paper_id = ? WHERE paper_id = ?${apart}`, args: [now, old, ...(apart ? [now] : [])] })));
-    } catch (err) {
-      // Without one of the tables there is nothing to move. Any other failure is tried again at the next read.
-      const why = err instanceof Error ? err.message : String(err);
-      if (!/no such (table|column)/i.test(why)) console.error(`Rows of ${table} were not moved to their papers:`, why);
-    }
-  }
-
-  /** The record of each cited work the database knows by its DOI or arXiv id. */
-  async function recordsByIdentifier(ids) {
-    const byValue = new Map();
-    for (const id of ids) {
-      const doi = doiOfCitedWork(id);
-      if (!doi) continue;
-      byValue.set(doi, id);
-      const arxiv = /^10\.48550\/arxiv\.(.+?)(?:v\d+)?$/.exec(doi);
-      if (arxiv) byValue.set(arxiv[1], id);
-    }
-    if (!byValue.size) return new Map();
-    const rows = await deps.query(
-      `SELECT i.value, COALESCE(w.legacy_paper_id, w.legacy_screening_id) AS now
-         FROM work_identifiers i JOIN works w ON w.work_id = i.work_id
-        WHERE i.scheme IN ('doi', 'arxiv') AND i.value IN (${[...byValue].map(() => "?").join(", ")})${await liveWorksOnly(deps.query)}`,
-      [...byValue.keys()],
-    );
-    const found = rows.map((r) => [byValue.get(String(r.value)), r.now && String(r.now)]);
-    return new Map(found.filter(([old, now]) => old && now && old !== now));
+    await Promise.all(["abstract_highlights", "memory_prompts"].map((table) => settleTable(deps, table)));
   }
 
   async function allRows() {

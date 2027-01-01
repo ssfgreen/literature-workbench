@@ -18,8 +18,12 @@ export interface CitedPaperDetails {
   /** The paper's id in the owner's library, when it is there. */
   library_id: string | null;
   zotero_item_key: string | null;
+  /** Its PDF in Zotero, when that is known; else it is looked for when the paper is opened. */
+  zotero_pdf_key: string | null;
   /** What highlights on its abstract are kept under, in the library or not. */
   highlight_id: string | null;
+  /** What `highlight_id` was before the paper came into the library, when that was while this page was open. */
+  was_id?: string;
   /** The owner has added it, and it is not in the library yet. */
   adding?: boolean;
   /** And should be by now: it can be sent again. */
@@ -28,7 +32,7 @@ export interface CitedPaperDetails {
   lateWhy?: string;
 }
 
-export type Lookup = { state: "loading" } | { state: "found"; paper: CitedPaperDetails } | { state: "none" } | { state: "error" };
+export type Lookup = { state: "loading" } | { state: "found"; paper: CitedPaperDetails; /** Not all could be read: what is missing may be there. */ partial?: boolean } | { state: "none" } | { state: "error" };
 
 /** How long an answer is kept: one about a paper outside the library may soon be out of date. */
 const KEEP_MS = 5 * 60_000;
@@ -53,26 +57,36 @@ export function readDetails(raw: unknown): CitedPaperDetails | null {
     source: p.source as CitedPaperDetails["source"],
     library_id: str(p.library_id),
     zotero_item_key: str(p.zotero_item_key),
+    zotero_pdf_key: str(p.zotero_pdf_key),
     highlight_id: str(p.highlight_id),
     ...(p.adding === true ? { adding: true } : {}),
     ...(p.late === true ? { late: true } : {}),
   };
 }
 
-export async function lookUpReference(text: string): Promise<Lookup> {
+export async function lookUpReference(text: string, afresh = false): Promise<Lookup> {
   const had = known.get(text);
-  if (had && Date.now() < had.until) return had.answer;
+  if (!afresh && had && Date.now() < had.until) return had.answer;
   try {
     const res = await fetch(`/api/cited-paper?ref=${encodeURIComponent(text)}`, { cache: "no-store", signal: AbortSignal.timeout(40_000) });
     const body = (await res.json()) as { ok?: boolean; found?: boolean; partial?: boolean; paper?: unknown };
     if (!res.ok || !body.ok) return { state: "error" };
     const paper = body.found ? readDetails(body.paper) : null;
-    const answer: Lookup = paper ? { state: "found", paper } : { state: "none" };
+    const before = had?.answer.state === "found" ? had.answer.paper : null;
+    const was = before?.highlight_id !== paper?.highlight_id ? before?.highlight_id : before?.was_id;
+    if (paper && was) paper.was_id = was;
+    const answer: Lookup = paper ? { state: "found", paper, ...(body.partial ? { partial: true } : {}) } : { state: "none" };
     if (!body.partial) known.set(text, { answer, until: paper?.library_id && paper.zotero_item_key ? Infinity : Date.now() + KEEP_MS });
     return answer;
   } catch {
     return { state: "error" };
   }
+}
+
+/** The paper once the library has it (or it is not being added any more), for one being added; null while nothing has changed. */
+export async function checkAdded(text: string): Promise<CitedPaperDetails | null> {
+  const now = await lookUpReference(text, true);
+  return now.state === "found" && !now.partial && (now.paper.library_id || now.paper.late || !now.paper.adding) ? now.paper : null;
 }
 
 export type Added = { state: "added"; paper: CitedPaperDetails } | { state: "passcode" } | { state: "failed"; why: string };
