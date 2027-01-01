@@ -9,6 +9,7 @@
 // below that. It is a reading aid, not a faithful conversion: tables come out as loose lines, and
 // figures not at all.
 import type { PdfTextItem, TextRange } from "./learnAnchors";
+import type { PageGraphic } from "./pageGraphics";
 
 /** A passage to mark, already found on the page (learnAnchors.ts findRange). */
 export interface MarkedRange {
@@ -133,6 +134,8 @@ interface Line {
   inFigure?: boolean;
   /** The first line of a caption, and what it captions. */
   caption?: { label: string; table: boolean };
+  /** It has a wide gap in it, as between the cells of a table's row and never between words. */
+  gapped?: boolean;
   x: number;
   y: number;
   size: number;
@@ -189,7 +192,64 @@ function median(values: number[]): number {
   return s[Math.floor(s.length / 2)];
 }
 
-const CAPTION = /^(Figure|FIGURE|Fig\.|Table|TABLE)\s+(\d{1,3})\s*[.:|]?(\s|$)/;
+/** "Figure 2", "Fig. 2", "Table A1" and "Figure S3", and as some files have them, "Figure2". */
+const LABEL = String.raw`(Figure|FIGURE|Fig\.|FIG\.|Table|TABLE)\s*((?:[A-Z]\.?)?\d{1,3}(?:\.\d{1,2})?)`;
+const CAPTION = new RegExp(`^${LABEL}\\s*[.:|]?(\\s|$)`);
+/** With its mark ("Table 1:"), which a mention at the start of a line seldom has. */
+const MARKED_CAPTION = new RegExp(`^${LABEL}\\s*[.:|]`);
+/** "Figure 2 shows": a sentence about a figure. */
+const MENTION = new RegExp(`^${LABEL}\\s+[a-z(]`);
+
+/** Shapes drawn close together (the bars of a chart, the boxes of a diagram) as the box around them all. */
+function clusters(shapes: PageGraphic[]): PageGraphic[] {
+  const NEAR = 16;
+  const out: PageGraphic[] = [];
+  for (const g of shapes.slice(0, 1500)) {
+    let box = { x: g.x, y: g.y, w: g.w, h: g.h };
+    for (let i = out.length - 1; i >= 0; i--) {
+      const o = out[i];
+      if (
+        o.x > box.x + box.w + NEAR ||
+        box.x > o.x + o.w + NEAR ||
+        o.y > box.y + box.h + NEAR ||
+        box.y > o.y + o.h + NEAR
+      )
+        continue;
+      const x = Math.min(o.x, box.x);
+      const y = Math.min(o.y, box.y);
+      box = {
+        x,
+        y,
+        w: Math.max(o.x + o.w, box.x + box.w) - x,
+        h: Math.max(o.y + o.h, box.y + box.h) - y,
+      };
+      out.splice(i, 1);
+      i = out.length;
+    }
+    out.push(box);
+  }
+  return out
+    .filter((b) => b.w >= 40 && b.h >= 40)
+    .map((b) => ({ x: b.x - 6, y: b.y - 6, w: b.w + 12, h: b.h + 12 }));
+}
+
+/** Horizontal lines drawn piece by piece (a table's rule, one piece a cell) put together. */
+function joinRules(pieces: PageGraphic[]): PageGraphic[] {
+  const out: PageGraphic[] = [];
+  for (const g of [...pieces].sort((a, b) => b.y - a.y || a.x - b.x)) {
+    const last = out.find(
+      (o) =>
+        Math.abs(o.y - g.y) < 1.2 && g.x < o.x + o.w + 4 && g.x + g.w > o.x - 4,
+    );
+    if (last) {
+      const end = Math.max(last.x + last.w, g.x + g.w);
+      last.x = Math.min(last.x, g.x);
+      last.w = end - last.x;
+    } else out.push({ ...g });
+  }
+  return out.filter((r) => r.w >= 40);
+}
+
 const NUMBERED_HEADING =
   /^(\d{1,2}(\.\d{1,2}){0,3}\.?|[A-Z]\.\d{1,2})\s+\p{Lu}/u;
 const NAMED_HEADING =
@@ -205,8 +265,9 @@ export function pageBlocks(
   page: number,
   pageHeight: number,
   ranges: MarkedRange[] = [],
+  graphics: PageGraphic[] = [],
 ): TextBlock[] {
-  return pageBlocksAndFigures(items, page, pageHeight, ranges);
+  return pageBlocksAndFigures(items, page, pageHeight, ranges, graphics);
 }
 
 function pageBlocksAndFigures(
@@ -214,6 +275,7 @@ function pageBlocksAndFigures(
   page: number,
   pageHeight: number,
   ranges: MarkedRange[],
+  graphics: PageGraphic[],
 ): TextBlock[] {
   // Lines: a run of items until pdf.js says the line ends, or the baseline moves.
   const lines: Line[] = [];
@@ -240,7 +302,10 @@ function pageBlocksAndFigures(
           text: "",
           starts: [],
         };
-      if (it.str.trim()) cur.right = Math.max(cur.right, e + it.width);
+      if (it.str.trim()) {
+        if (cur.text.trim() && e - cur.right > size * 1.4) cur.gapped = true;
+        cur.right = Math.max(cur.right, e + it.width);
+      }
       // The line's size and face are those of most of its characters, so a superscript does not set them.
       if (it.str.trim().length > cur.text.trim().length) {
         cur.size = size;
@@ -395,64 +460,105 @@ function pageBlocksAndFigures(
   const isRunningText = (l: Line) =>
     (bodyLines.includes(l) &&
       l.right - l.x > columnWidth * 0.8 &&
+      !(l.gapped && graphics.length) &&
       !CAPTION.test(l.text.trim())) ||
     isHeading(l);
   const regions = new Map<Line, FigureRegion | null>();
-  // Figures first, so that a table knows where the figures under it begin.
-  for (const tables of [false, true])
+  const captionOf = (l: Line) => CAPTION.exec(l.text.trim());
+  const isTable = (m: RegExpExecArray) => /^table$/i.test(m[1]);
+  // The long horizontal lines drawn on the page (a table's rules), those drawn cell by cell put together,
+  // and the boxes and pictures: a frame around a prompt, a chart's axes, a screenshot.
+  const rules = joinRules(graphics.filter((g) => g.h <= 2.5 && !g.image));
+  const frames = graphics.filter((g) => g.w >= 40 && g.h >= 18);
+  // A frame can be drawn as four lines: two upright ones of a height, joined at the top.
+  const uprights = graphics.filter((g) => g.w <= 2.5 && g.h >= 18).slice(0, 200);
+  for (const a of uprights)
+    for (const b of uprights)
+      if (
+        b.x - a.x >= 40 &&
+        Math.abs(a.y - b.y) < 2 &&
+        Math.abs(a.h - b.h) < 2 &&
+        rules.some((r) => Math.abs(r.y - a.y - a.h) < 3 && Math.abs(r.x - a.x) < 3 && Math.abs(r.x + r.w - b.x) < 4)
+      )
+        frames.push({ x: a.x, y: a.y, w: b.x - a.x, h: a.h });
+  frames.push(...clusters(graphics.filter((g) => g.h > 2.5)));
+  const middle = (l: Line) => l.y + l.size * 0.35;
+  const within = (l: Line, g: PageGraphic) =>
+    l.x > g.x - 3 && l.right < g.x + g.w + 3 && middle(l) > g.y && middle(l) < g.y + g.h;
+  const framed = new Set(kept.filter((l) => frames.some((g) => within(l, g))));
+  /** The line starts a caption: it says so, and it is set apart from any sentence around it. */
+  const isCaption = (l: Line, above: Line | undefined): boolean => {
+    const t = l.text.trim();
+    // "Figure 2 shows..." is a sentence, in whatever type it is set.
+    if (!captionOf(l) || MENTION.test(t)) return false;
+    const bodyLike =
+      l.font === bodyFace && Math.abs(l.size - body) < body * 0.04;
+    // In the text's own type, a caption has "Table 1:" or "Fig. 1." with its mark; a bare "Table 2" at
+    // the start of a line is a mention that happened to wrap there.
+    if (bodyLike && !MARKED_CAPTION.test(t)) return false;
+    // Nor is a line that carries on the sentence of the line just above it ("...as shown in" / "Fig. 6. Then").
+    return !(
+      above &&
+      Math.abs(above.size - l.size) < 0.6 &&
+      above.y - l.y > 0 &&
+      above.y - l.y < l.size * 1.5 &&
+      Math.abs(above.x - l.x) < 3 &&
+      !/[.!?:]\s*$/.test(above.text) &&
+      !rules.some((r) => r.y < above.y && r.y > l.y && r.x < l.right && r.x + r.w > l.x)
+    );
+  };
+  const captions = new Set(kept.filter((l, i) => isCaption(l, kept[i - 1])));
+  // A picture taken from another PDF can carry that page's own text, hidden, with a caption of its own in
+  // it: of two captions of one figure, the one in the open is the paper's.
+  const labelOf = (l: Line) => captionOf(l)!.slice(1, 3).join(" ").toLowerCase();
+  for (const l of [...captions])
+    if (framed.has(l) && [...captions].some((o) => o !== l && !framed.has(o) && labelOf(o) === labelOf(l)))
+      captions.delete(l);
+  // "(a) Scores by group": a caption inside a figure, under one of its parts, and the lines that carry it on.
+  const partCaptions = new Set<Line>();
+  kept.forEach((l, i) => {
+    const prev = kept[i - 1];
+    if (
+      /^\([a-h]\)\s/.test(l.text.trim()) ||
+      (prev && partCaptions.has(prev) && prev.font === l.font && prev.y - l.y > 0 && prev.y - l.y < l.size * 1.5)
+    )
+      partCaptions.add(l);
+  });
+  // The tables with rules first, as those say where they end; then the figures; then the other tables,
+  // which stop at whatever has been found.
+  for (const pass of ["ruled", "figures", "others"] as const)
     for (let i = 0; i < kept.length; i++) {
       const l = kept[i];
-      const m = CAPTION.exec(l.text.trim());
-      if (m && /^table$/i.test(m[1]) !== tables) continue;
-      // A caption is set apart from the text: "Figure 2 shows..." inside a paragraph is not one.
-      if (
-        !m ||
-        (l.font === bodyFace &&
-          Math.abs(l.size - body) < body * 0.04 &&
-          /^(Figure|FIGURE|Fig\.|Table|TABLE)\s+\d+\s+[a-z]/.test(
-            l.text.trim(),
-          ))
-      )
-        continue;
-      // In the text's own type, a caption has "Table 1:" or "Fig. 1." with its mark; a bare "Table 2" at
-      // the start of a line is a mention that happened to wrap there.
-      const bodyLike =
-        l.font === bodyFace && Math.abs(l.size - body) < body * 0.04;
-      if (
-        bodyLike &&
-        !/^(Figure|FIGURE|Fig\.|Table|TABLE)\s+\d+\s*[.:|]/.test(l.text.trim())
-      )
-        continue;
-      // Nor is a line that carries on the sentence of the line just above it ("...as shown in" / "Fig. 6. Then").
-      const above = kept[i - 1];
-      if (
-        above &&
-        above.font === l.font &&
-        above.y - l.y > 0 &&
-        above.y - l.y < l.size * 1.5 &&
-        Math.abs(above.x - l.x) < 3 &&
-        !/[.!?:]\s*$/.test(above.text)
-      )
-        continue;
-      const table = /^table$/i.test(m[1]);
+      if (!captions.has(l)) continue;
+      const m = captionOf(l)!;
+      const table = isTable(m);
+      if (pass === "figures" ? table : !table || regions.has(l)) continue;
       l.caption = { label: `${table ? "Table" : "Figure"} ${m[2]}`, table };
+      const ruleBetween = (a: Line, b: Line) =>
+        rules.some((r) => r.y < a.y && r.y > b.y && r.x < a.right && r.x + r.w > a.x);
+      // A table's rule shows where its caption ends, however many sentences that has.
+      const ruled =
+        table &&
+        rules.some((r) => r.y < l.y && l.y - r.y < l.size * 14 && r.x < l.right && r.x + r.w > l.x);
       // The caption's own lines: those that follow it closely in the same type.
       const own = [l];
       for (let j = i + 1; j < kept.length; j++) {
         const n = kept[j];
         const prev = own[own.length - 1];
         if (
-          n.font !== l.font ||
+          (n.font !== l.font && !(ruled && n.font === prev.font)) ||
           Math.abs(n.size - l.size) > 0.3 ||
           prev.y - n.y <= 0 ||
           prev.y - n.y > l.size * 1.7 ||
-          CAPTION.test(n.text.trim())
+          captions.has(n) ||
+          ruleBetween(prev, n)
         )
           break;
         // A table's caption is short, and the table under it may be in the same type: stop at the end of
         // its sentence (a bare "Table 1" line takes the title line under it).
         if (
           table &&
+          !ruled &&
           own.length > 1 &&
           (/[.]\s*$/.test(prev.text) || own.length >= 4)
         )
@@ -461,6 +567,8 @@ function pageBlocksAndFigures(
       }
       const capLeft = Math.min(...own.map((o) => o.x));
       const capRight = Math.max(...own.map((o) => o.right));
+      const capTop = l.y + l.size;
+      const capBottom = own[own.length - 1].y - own[own.length - 1].size * 0.3;
       // Which column: both when the caption crosses the middle of the page.
       const twoColumns = columnWidth < (right - left) * 0.6;
       // A table's title or first row, just under a short "Table 1" line, shows how wide the table is.
@@ -474,81 +582,241 @@ function pageBlocksAndFigures(
           )
         : [];
       const reach = Math.max(capRight, ...under.map((o) => o.right));
-      const wide = !twoColumns || (capLeft < mid - 20 && reach > mid + 20);
-      const x0 = wide ? left : capLeft < mid ? left : mid + 4;
-      const x1 = wide ? right : capLeft < mid ? mid - 4 : right;
+      // A short caption centred under something wide: what is drawn next to it crosses the middle too.
+      const centre = (capLeft + capRight) / 2;
+      const spans = [...rules, ...frames].some(
+        (g) =>
+          g.x < mid - 30 &&
+          g.x + g.w > mid + 30 &&
+          g.x < centre &&
+          g.x + g.w > centre &&
+          (Math.abs(g.y - capTop) < 40 || Math.abs(g.y + g.h - capBottom) < 40),
+      );
+      const wide =
+        !twoColumns || spans || (capLeft < mid - 20 && reach > mid + 20);
+      let x0 = wide ? left : capLeft < mid ? left : mid + 4;
+      let x1 = wide ? right : capLeft < mid ? mid - 4 : right;
+      // Two figures side by side, each with its own caption on the same line: half the width each.
+      for (const o of captions) {
+        if (o === l || Math.abs(o.y - l.y) > l.size * 1.5) continue;
+        if (o.x > capRight && o.x < x1) x1 = (capRight + o.x) / 2;
+        if (o.right < capLeft && o.right > x0) x0 = (capLeft + o.right) / 2;
+      }
+      // A figure set into the text, with lines running beside it: only as wide as it is.
+      if (!table) {
+        const g = frames.find(
+          (f) =>
+            f.y > capTop - 10 &&
+            f.y < capTop + 30 &&
+            f.x < centre &&
+            f.x + f.w > centre,
+        );
+        const asides = g
+          ? bodyLines.filter(
+              (o) =>
+                !o.gapped &&
+                middle(o) > g.y &&
+                middle(o) < g.y + g.h &&
+                o.x < x1 - 10 &&
+                o.right > x0 + 10 &&
+                (o.right < g.x + 4 || o.x > g.x + g.w - 4),
+            )
+          : [];
+        if (g && asides.length >= 4) {
+          x0 = Math.max(x0, Math.min(capLeft, g.x) - 4);
+          x1 = Math.min(x1, Math.max(capRight, g.x + g.w) + 4);
+        }
+      }
       const inColumn = (o: Line) => o.right > x0 + 2 && o.x < x1 - 2;
-      const capTop = l.y + l.size;
-      const capBottom = own[own.length - 1].y - own[own.length - 1].size * 0.3;
-      let from: number;
-      let to: number;
-      if (table) {
-        // Downwards from the caption to the next running text.
-        // A table row can be as wide as a line of text, so only a paragraph ends a table: two lines of
-        // running text, one under the other.
-        const below = kept
-          .filter((o) => !own.includes(o) && inColumn(o) && o.y < capBottom)
+      const drawnInColumn = (g: PageGraphic) =>
+        g.x + g.w > x0 + 2 && g.x < x1 - 2 && g.w < (x1 - x0) * 1.25 + 20;
+      const others = kept.filter((o) => !own.includes(o) && inColumn(o));
+      const column = { x0, x1 };
+
+      /** By its rules: from the one next to the caption to the last of the same width before the text goes on. */
+      const byRules = (dir: 1 | -1): { near: number; far: number; x0: number; x1: number } | null => {
+        const edge = dir < 0 ? capBottom : capTop;
+        const away = (y: number) => (y - edge) * dir;
+        const ahead = rules
+          .filter((r) => away(r.y) > -3 && r.w > Math.min(80, columnWidth * 0.4) && r.x < capRight && r.x + r.w > capLeft)
+          .sort((a, b) => away(a.y) - away(b.y));
+        const first = ahead[0];
+        if (!first || away(first.y) > l.size * 4) return null;
+        const last = lastRule(first, ahead, dir);
+        return last && { near: edge, far: last.y + dir * 2, x0: first.x, x1: first.x + first.w };
+      };
+      /** The caption in the margin, level with the top of its table. */
+      const beside = (): { near: number; far: number; x0: number; x1: number } | null => {
+        const ahead = rules
+          .filter((r) => r.y < capTop + 14 && r.w > columnWidth * 0.4 && (r.x > capRight - 4 || r.x + r.w < capLeft + 4))
           .sort((a, b) => b.y - a.y);
-        const stop = below.find((o, k) => {
-          if (o.caption || isHeading(o)) return true;
-          // The table's title can sit under a bare "Table 1" in the text's type: not within a few lines.
-          if (capBottom - o.y < l.size * 4) return false;
-          // The next line of the same column (a wide table has both columns' lines under it).
-          const under = (a: Line) =>
-            below.find(
+        const first = ahead[0];
+        if (!first || Math.abs(first.y - capTop) > 14) return null;
+        const last = lastRule(first, ahead, -1);
+        return last && { near: first.y + 2, far: last.y - 2, x0: first.x, x1: first.x + first.w };
+      };
+      /** The last rule of the table whose first is `first`, going down (-1) or up the page. */
+      const lastRule = (first: PageGraphic, ahead: PageGraphic[], dir: 1 | -1): PageGraphic | null => {
+        const edge = first.y - dir * 3;
+        const away = (y: number) => (y - edge) * dir;
+        const wall = Math.min(
+          Infinity,
+          ...[...captions]
+            .filter((o) => o !== l && o.right > first.x && o.x < first.x + first.w && away(o.y) > 0)
+            .map((o) => away(o.y)),
+          ...[...regions.values()]
+            .filter((r) => !!r && r.x < first.x + first.w && r.x + r.w > first.x)
+            .map((r) => away(dir < 0 ? pageHeight - r!.y : pageHeight - r!.y - r!.h))
+            .filter((a) => a > 0),
+        );
+        let last = first;
+        for (const r of ahead.slice(1)) {
+          if (away(r.y) > wall) break;
+          if (Math.abs(r.x - first.x) > 8 || Math.abs(r.x + r.w - first.x - first.w) > 8) continue;
+          // Two rules of one width with no caption between them are one table's, unless one is the line
+          // under a running head or over a footer: then the paper's own text comes between.
+          const margin = r.y > pageHeight * 0.88 || r.y < pageHeight * 0.12;
+          const between = kept.filter(
+            (o) =>
+              away(o.y) > away(last.y) &&
+              away(o.y) < away(r.y) &&
+              bodyLines.includes(o) &&
+              !o.gapped &&
+              Math.min(Math.abs(o.x - left), Math.abs(o.x - mid - 10)) < 14 &&
+              o.right - o.x > columnWidth * 0.85,
+          );
+          if (margin && between.length >= 4) break;
+          last = r;
+        }
+        return Math.abs(last.y - first.y) < 14 ? null : last;
+      };
+
+      /** By what is there: from the caption to the nearest running text or heading, cut to what is drawn. */
+      const byGap = (dir: 1 | -1, skip = 0): { near: number; far: number; x0: number; x1: number } | null => {
+        const edge = dir < 0 ? capBottom : capTop;
+        const away = (y: number) => (y - edge) * dir;
+        const ahead = others
+          .filter((o) => away(middle(o)) > 0)
+          .sort((a, b) => away(a.y) - away(b.y));
+        const stops = ahead.filter((o) => {
+          if (captions.has(o)) return true;
+          if (framed.has(o)) return false;
+          if (!table) return isRunningText(o) && !(graphics.length && partCaptions.has(o));
+          if (isHeading(o)) return true;
+          // A table row can be as wide as a line of text, so only a paragraph ends a table: lines of
+          // running text, one under the other. (And its title can sit under a bare "Table 1" in the text's
+          // type: not within a few lines.)
+          if (away(o.y) < l.size * 4) return false;
+          const next = (a: Line) =>
+            ahead.find(
               (b) =>
                 b !== a &&
-                a.y - b.y > 0 &&
-                a.y - b.y < a.size * 1.6 &&
+                (b.y - a.y) * dir > 0 &&
+                (b.y - a.y) * dir < a.size * 1.6 &&
                 Math.abs(a.x - b.x) < a.size * 2.5 &&
                 isRunningText(b),
             );
-          const next = isRunningText(o) ? under(o) : undefined;
-          return !!next && !!under(next);
+          const n = isRunningText(o) ? next(o) : undefined;
+          return !!n && !!next(n);
         });
-        from = capBottom - 2;
-        to = stop ? stop.y + stop.size * 1.15 : pageHeight * 0.07;
-        // Nor does it run into a figure further down the page.
+        const wallAt = stops.findIndex((o) => captions.has(o));
+        const stop = stops[wallAt < 0 ? skip : Math.min(skip, wallAt)];
+        let far = stop
+          ? dir < 0
+            ? stop.y + stop.size * 1.15
+            : stop.y - stop.size * 0.45
+          : dir < 0
+            ? pageHeight * 0.07
+            : pageHeight * (page === 1 ? 0.97 : 0.9);
+        // Nor does it run into another figure further along.
         for (const r of regions.values()) {
-          const figTop = r ? pageHeight - r.y : 0;
-          if (r && r.x < x1 && r.x + r.w > x0 && figTop < from && figTop > to)
-            to = figTop + 2;
+          if (!r || r.x >= x1 || r.x + r.w <= x0) continue;
+          const near = dir < 0 ? pageHeight - r.y : pageHeight - r.y - r.h;
+          if (away(near) > 0 && away(near) < away(far)) far = near - dir * 2;
         }
+        const top = Math.max(edge, far);
+        const bottom = Math.min(edge, far);
+        // (Pictures can reach into the top margin, where the running head and its rule are left out.)
+        const roof = stop || dir < 0 ? top : pageHeight * 0.97;
+        const drawn = graphics.filter(
+          (g) =>
+            drawnInColumn(g) &&
+            g.y + g.h / 2 > bottom &&
+            g.y + g.h / 2 < roof &&
+            !(g.h < 3 && g.y > pageHeight * 0.9) &&
+            !(g.h < 3 && g.w < 12),
+        );
+        if (!graphics.length) return { near: edge, far, ...column };
+        const words = others.filter((o) => middle(o) > bottom && middle(o) < top);
+        const seen = [
+          ...drawn.map((g) => [g.x, Math.max(g.y, bottom), g.x + g.w, Math.min(g.y + g.h, roof)]),
+          ...words.map((o) => [o.x, o.y - o.size * 0.3, o.right, o.y + o.size]),
+        ];
+        // A figure is drawn; words alone are one only where nothing else could be (a table, a transcript).
+        const shapes = drawn.filter((g) => g.h > 8).length;
+        if (table ? !shapes &&
+              rules.filter((r) => drawnInColumn(r) && r.y > bottom && r.y < roof).length < 2 && words.filter((o) => o.gapped).length < 2 : !shapes && (words.length < 3 || skip > 0 || dir < 0))
+          return null;
+        const end =
+          dir < 0
+            ? Math.max(far, Math.min(...seen.map((b) => b[1])) - 4)
+            : Math.min(...seen.map((b) => b[3])) > edge
+              ? Math.max(...seen.map((b) => b[3])) + 4
+              : far;
+        return {
+          near: edge,
+          far: end,
+          x0: Math.min(...seen.map((b) => b[0])),
+          x1: Math.max(...seen.map((b) => b[2])),
+        };
+      };
+
+      const size = (r: ReturnType<typeof byGap>, least: number) =>
+        r && Math.abs(r.near - r.far) >= least ? r : null;
+      // A figure sits above its caption and a table below it, unless there is nothing there.
+      let found: ReturnType<typeof byGap>;
+      if (pass === "ruled") {
+        const [below, above] = [byRules(-1), byRules(1)];
+        const gap = (dir: 1 | -1) => {
+          const edge = dir < 0 ? capBottom : capTop;
+          return Math.min(
+            ...rules
+              .filter((r) => r.x < capRight && r.x + r.w > capLeft && (r.y - edge) * dir > -3)
+              .map((r) => Math.abs(r.y - edge)),
+          );
+        };
+        found = below && above ? (gap(1) + 3 < gap(-1) ? above : below) : (below ?? above ?? beside());
+        if (!found) continue; // the last pass looks again, by the gaps
+      } else if (table) {
+        found = size(byGap(-1), graphics.length ? 30 : 60) ?? (graphics.length ? size(byGap(1), 30) : null);
       } else {
-        const stop = kept
-          .filter(
-            (o) =>
-              !own.includes(o) &&
-              inColumn(o) &&
-              o.y > capTop &&
-              (isRunningText(o) || o.caption),
-          )
-          .sort((a, b) => a.y - b.y)[0];
-        to = capTop + 2;
-        from = stop
-          ? stop.y - stop.size * 0.45
-          : pageHeight * (page === 1 ? 0.97 : 0.9);
+        found = size(byGap(1), 24);
+        // A line of words next to the caption can be part of the figure (the title of a chart): look past it.
+        if (graphics.length)
+          found ??= size(byGap(-1), 24) ?? size(byGap(1, 1), 24) ?? size(byGap(1, 2), 24) ?? size(byGap(1, 4), 24);
       }
-      const top = Math.max(from, to);
-      const bottom = Math.min(from, to);
-      // Too thin to be the thing itself (a table whose rows were taken for text): the caption alone.
-      if (top - bottom < (table ? 60 : 24)) {
+      if (!found) {
         regions.set(l, null);
         continue;
       }
+      const top = Math.max(found.near, found.far);
+      const bottom = Math.min(found.near, found.far);
+      const rx0 = Math.min(found.x0, table ? found.x0 : Math.max(x0, Math.min(capLeft, found.x0)));
+      const rx1 = found.x1;
       for (const o of kept)
         if (
           !own.includes(o) &&
-          inColumn(o) &&
-          o.y < top &&
-          o.y + o.size > bottom &&
-          !o.caption
+          !captions.has(o) &&
+          o.right > rx0 + 2 &&
+          o.x < rx1 - 2 &&
+          middle(o) < top &&
+          middle(o) > bottom
         )
           o.inFigure = true;
       regions.set(l, {
-        x: x0 - 4,
+        x: rx0 - 4,
         y: pageHeight - top,
-        w: x1 - x0 + 8,
+        w: rx1 - rx0 + 8,
         h: top - bottom,
       });
     }
@@ -766,6 +1034,54 @@ function pageBlocksAndFigures(
   }
   flush();
   return blocks;
+}
+
+/**
+ * A caption with nothing found for it, where the same figure is found elsewhere in the paper, is a
+ * sentence about the figure that opens a line ("Table 8. This shows..."): it goes back to being text.
+ */
+export function dropRepeatedCaptions(blocks: TextBlock[]): TextBlock[] {
+  const found = new Set(blocks.filter((b) => b.kind === "figure" && b.region).map((b) => b.label));
+  return blocks.map((b) => {
+    if (b.kind !== "figure" || b.region || !found.has(b.label)) return b;
+    const { label: _label, region: _region, ...rest } = b;
+    return { ...rest, kind: "paragraph" };
+  });
+}
+
+/** Where a text mentions a figure or table ("see Table 1", "Figs. 2 and 3" gives the first of them). */
+export function figureMentions(text: string, labels: ReadonlySet<string>): Array<{ start: number; end: number; label: string }> {
+  const out: Array<{ start: number; end: number; label: string }> = [];
+  for (const m of text.matchAll(/\b(Figures?|FIGURE|Figs?\.?|Tables?|TABLE)\s*((?:[A-Z]\.?)?\d{1,3}(?:\.\d{1,2})?)(?:\(?[a-h]\)?(?![a-z]))?/g)) {
+    const kind = /^t/i.test(m[1]) ? "Table" : "Figure";
+    // "Figure 2.1" in a paper that numbers its figures 1, 2, 3 is Figure 2 and the end of something else.
+    const label = [m[2], m[2].replace(/\.\d+$/, "")].map((n) => `${kind} ${n}`).find((l) => labels.has(l));
+    if (label) out.push({ start: m.index, end: m.index + m[0].length, label });
+  }
+  return out;
+}
+
+/** Pieces of a block's text cut at its mentions of figures; a piece that is part of a citation is left whole. */
+export function splitByMentions<T extends { text: string; cite?: number }>(pieces: readonly T[], mentions: ReadonlyArray<{ start: number; end: number; label: string }>): Array<T & { figure?: string }> {
+  if (!mentions.length) return pieces as Array<T & { figure?: string }>;
+  const out: Array<T & { figure?: string }> = [];
+  let at = 0;
+  for (const p of pieces) {
+    const end = at + p.text.length;
+    let pos = at;
+    if (p.cite === undefined)
+      for (const m of mentions) {
+        const from = Math.max(m.start, pos);
+        const to = Math.min(m.end, end);
+        if (from >= to) continue;
+        if (from > pos) out.push({ ...p, text: p.text.slice(pos - at, from - at) });
+        out.push({ ...p, text: p.text.slice(from - at, to - at), figure: m.label });
+        pos = to;
+      }
+    if (pos < end || !p.text) out.push({ ...p, text: p.text.slice(pos - at) });
+    at = end;
+  }
+  return out;
 }
 
 /**

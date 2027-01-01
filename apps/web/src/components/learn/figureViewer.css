@@ -1,0 +1,29 @@
+/* A figure or table over the whole screen (FigureViewer.tsx). Above focus mode (900) and its pop-ups. */
+.figv { position: fixed; inset: 0; z-index: 1100; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.45; overscroll-behavior: contain; }
+.figv:focus { outline: none; }
+.figv-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
+.figv-bar h2 { flex: 1; min-width: 0; margin: 0 0 0 4px; font-size: 15px; font-weight: 600; }
+.figv-faint { margin-left: 4px; font-weight: 400; font-size: 13px; color: var(--ink-faint); }
+.figv button { min-width: 44px; min-height: 44px; padding: 0 12px; border: none; border-radius: 8px; background: none; font: inherit; color: var(--ink); cursor: pointer; }
+.figv button:disabled { opacity: 0.35; cursor: default; }
+.figv button[aria-pressed="true"] { background: var(--panel-alt); font-weight: 600; }
+.figv button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.figv .figv-close { font-weight: 600; }
+/* The fingers belong to the picture here: without touch-action the browser would zoom or scroll the page. */
+.figv-stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; background: var(--panel-alt); }
+.figv-stage:active { cursor: grabbing; }
+.figv-picture { position: absolute; left: 50%; top: 50%; background: #fff; box-shadow: 0 0 0 1px var(--border); }
+.figv-picture canvas { display: block; width: 100%; height: 100%; }
+.figv-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; color: var(--ink-muted); }
+.figv-caption { flex: none; max-height: 20vh; margin: 0; padding: 10px 14px 4px; overflow-y: auto; overscroll-behavior: contain; font-size: 13px; color: var(--ink-muted); user-select: text; }
+.figv-zoom { display: flex; align-items: center; margin: 0 auto; font-variant-numeric: tabular-nums; }
+.figv-zoom button:nth-child(2) { min-width: 60px; padding: 0 4px; font-size: 13px; color: var(--ink-muted); }
+.figv-zoom button:not(:nth-child(2)) { font-size: 20px; }
+
+/* In the text: a figure, whose sign for "opens" sits beside its caption so as not to cover it, and a mention of one in a sentence. */
+.learn-figure-open { position: relative; display: block; width: 100%; padding: 0; border: none; background: none; cursor: zoom-in; -webkit-tap-highlight-color: transparent; }
+.learn-figure-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.learn-figure-open::after { content: "⤢"; position: absolute; z-index: 1; right: -4px; top: calc(100% + 4px); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--panel, #fff) 88%, transparent); box-shadow: 0 0 0 1px var(--border); font: 16px/1 var(--font-sans); color: var(--ink-muted); }
+.learn-figure figcaption { min-height: 28px; padding-right: 34px; overflow-wrap: anywhere; }
+.fig-ref { cursor: pointer; padding: 0.35em 0; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-decoration-thickness: 1px; text-underline-offset: 0.2em; -webkit-tap-highlight-color: color-mix(in srgb, var(--accent) 22%, transparent); }
+.fig-ref:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }

@@ -18,6 +18,8 @@ interface Props {
   paper: ReaderPaper;
   /** Show the paper as text only, without the switch to the PDF (focus mode). */
   textOnly?: boolean;
+  /** With `textOnly`: only the paper's figures and tables. */
+  figuresOnly?: boolean;
   /** The work's id: the reader's own highlights and comments on the text are kept under it. */
   workId?: string;
   /** The catalogue's id of the paper, for memory prompts, where it differs from `workId`. */
@@ -43,7 +45,7 @@ const NONE: never[] = [];
  * Any paper read from its PDF in Zotero, as the PDF's pages or as text with its figures and tables: the
  * Learn view's paper pane on its own, without a lesson's passages.
  */
-const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, promptPaper, highlights, describePassage, lead, abstractText, onPageTexts, onUnavailable, condense }) => {
+const PaperReader: React.FC<Props> = ({ paper, textOnly, figuresOnly, workId, promptPaper, highlights, describePassage, lead, abstractText, onPageTexts, onUnavailable, condense }) => {
   const marks = usePaperMarks(workId ?? null);
   const [passcode, setPasscode] = useState("");
   const [pdf, setPdf] = useState<PdfSource>({ state: "loading" });
@@ -132,7 +134,7 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, promptPaper, hi
       onPageTexts={onPageTexts}
       describePassage={describePassage}
       condense={condense}
-      fixedView={textOnly ? "text" : undefined}
+      fixedView={textOnly ? (figuresOnly ? "figures" : "text") : undefined}
       focusKey="reader"
       title={title}
       onError={() => {

@@ -158,6 +158,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   // one, else the stored Markdown text (focus reading). The choice is kept while moving through the list.
   const focusIndex = useFocusIndex();
   const [full, setFull] = useState(false);
+  const [figures, setFigures] = useState(false);
   const hasText = !!work?.paperId && focusIndex.papers.has(work.paperId);
   const source = work?.work as PdfSource | undefined;
   const canRead = canReadPdf(source);
@@ -333,6 +334,16 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
               Speed read
             </button>
           )}
+          {showFull && canRead && (
+            <div className="proj-texthead" role="group" aria-label="Show the full text or the figures">
+              <button type="button" className="proj-texttab" aria-pressed={!figures} onClick={() => setFigures(false)}>
+                Full text
+              </button>
+              <button type="button" className="proj-texttab" aria-pressed={figures} onClick={() => setFigures(true)} title="Every figure and table in the paper. Tap one to zoom in">
+                Figures and tables
+              </button>
+            </div>
+          )}
           {showFull && canRead ? (
             <Suspense fallback={<p className="proj-focus-none">Loading the paper...</p>}>
               <FocusPdfReader
@@ -344,6 +355,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
                 abstract={abstract}
                 abstractText={work.abstract}
                 keysPaused={keysPaused}
+                figures={figures}
                 fallback={markdown}
               />
             </Suspense>
