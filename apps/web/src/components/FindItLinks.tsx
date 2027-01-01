@@ -32,16 +32,16 @@ export const OpenInZoteroLink: React.FC<{ work: Work; label?: string; compact?: 
 
 /**
  * Buttons for finding a work that is not in Zotero yet: library discovery (when configured), the DOI when
- * there is one, and a Google search only when the DOI is missing.
+ * there is one, and a Google search only when the DOI is missing. all: each of them, named, Google too.
  */
-export const FindItButtons: React.FC<{ work: Work; compact?: boolean }> = ({ work, compact = false }) => {
+export const FindItButtons: React.FC<{ work: Work; compact?: boolean; all?: boolean }> = ({ work, compact = false, all = false }) => {
   const viewerConfig = useViewerConfig();
   const discoveryUrl = buildLibraryDiscoveryUrl(work, viewerConfig);
   return (
     <div className="link-row" style={{ flexWrap: "nowrap" }} onClick={(e) => e.stopPropagation()}>
       {discoveryUrl && (
         <a
-          className="ext-link icon-only"
+          className={`ext-link${all ? "" : " icon-only"}`}
           href={discoveryUrl}
           target="_blank"
           rel="noreferrer"
@@ -50,6 +50,7 @@ export const FindItButtons: React.FC<{ work: Work; compact?: boolean }> = ({ wor
           aria-label="Search institutional library discovery"
         >
           <DiscoverEdIcon />
+          {all && "DiscoverEd"}
         </a>
       )}
     {work.doi ? (
@@ -64,9 +65,10 @@ export const FindItButtons: React.FC<{ work: Work; compact?: boolean }> = ({ wor
         <DoiIcon />
         {!compact && "DOI"}
       </a>
-    ) : (
+    ) : null}
+    {(all || !work.doi) && (
       <a
-        className="ext-link icon-only"
+        className={`ext-link${all ? "" : " icon-only"}`}
         href={googleSearchUrl(work)}
         target="_blank"
         rel="noreferrer"
@@ -74,6 +76,7 @@ export const FindItButtons: React.FC<{ work: Work; compact?: boolean }> = ({ wor
         aria-label="Search on Google"
       >
         <GoogleIcon />
+        {all && "Google"}
       </a>
     )}
   </div>

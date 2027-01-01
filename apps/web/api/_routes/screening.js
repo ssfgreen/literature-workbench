@@ -121,6 +121,38 @@ async function latestApplyRun(token) {
   }
 }
 
+/** Starts the apply workflow: { status, body } as this endpoint answers. Also used when a cited paper is added to the library. */
+export async function startApply() {
+  const token = process.env.GITHUB_DISPATCH_TOKEN;
+  if (!token) {
+    return { status: 503, body: { ok: false, error: "GITHUB_DISPATCH_TOKEN is not set on this deployment, so the apply workflow cannot be started." } };
+  }
+  const owner = repoOwner();
+  const repo = corpusRepo();
+  if (!owner || !repo) {
+    return { status: 503, body: { ok: false, error: "GITHUB_REPO_OWNER and GITHUB_CORPUS_REPO must be set on this deployment to start the apply workflow." } };
+  }
+  const dispatch = await fetch(
+    `${githubApi()}/repos/${owner}/${repo}/actions/workflows/${WORKFLOW_FILE}/dispatches`,
+    { method: "POST", headers: ghHeaders(token), body: JSON.stringify({ ref: "main" }) }
+  );
+  if (!dispatch.ok) {
+    const t = await dispatch.text().catch(() => "");
+    return { status: 502, body: { ok: false, error: `Could not start the apply workflow (HTTP ${dispatch.status}): ${t.slice(0, 160)}` } };
+  }
+  return { status: 200, body: { ok: true, applyStarted: true, workflowUrl: `https://github.com/${owner}/${repo}/actions/workflows/${WORKFLOW_FILE}` } };
+}
+
+/** The statements that save `rows` (from cleanIncoming), each tied to its live work where there is one. */
+export async function decisionStatements(queryFn, rows) {
+  await ensureWorkIdColumn(queryFn);
+  const idsToResolve = rows.flatMap((r) => [r.id, r.work_id]).filter(Boolean);
+  const resolvedWorkIds = await resolveWorkIds(queryFn, idsToResolve, { preferScreening: true });
+  // A work_id from the client is kept only when it names a live work; otherwise the decision's id decides.
+  for (const r of rows) if (r.work_id && resolvedWorkIds.get(r.work_id) !== r.work_id) delete r.work_id;
+  return statementsFor(rows, resolvedWorkIds);
+}
+
 export function createScreeningHandler(deps = {}) {
   const isConfigured = deps.dbConfigured ?? dbConfigured;
   const queryFn = deps.query ?? query;
@@ -151,27 +183,8 @@ export function createScreeningHandler(deps = {}) {
       if (!checkPasscode(req, res, "save screening decisions")) return;
 
       if (body.apply) {
-        if (!token) {
-          return res.status(503).json({ ok: false, error: "GITHUB_DISPATCH_TOKEN is not set on this deployment, so the apply workflow cannot be started." });
-        }
-        const owner = repoOwner();
-        const repo = corpusRepo();
-        if (!owner || !repo) {
-          return res.status(503).json({ ok: false, error: "GITHUB_REPO_OWNER and GITHUB_CORPUS_REPO must be set on this deployment to start the apply workflow." });
-        }
-        const dispatch = await fetch(
-          `${githubApi()}/repos/${owner}/${repo}/actions/workflows/${WORKFLOW_FILE}/dispatches`,
-          { method: "POST", headers: ghHeaders(token), body: JSON.stringify({ ref: "main" }) }
-        );
-        if (!dispatch.ok) {
-          const t = await dispatch.text().catch(() => "");
-          return res.status(502).json({ ok: false, error: `Could not start the apply workflow (HTTP ${dispatch.status}): ${t.slice(0, 160)}` });
-        }
-        return res.status(200).json({
-          ok: true,
-          applyStarted: true,
-          workflowUrl: `https://github.com/${owner}/${repo}/actions/workflows/${WORKFLOW_FILE}`,
-        });
+        const { status, body: answer } = await startApply();
+        return res.status(status).json(answer);
       }
 
       if (!isConfigured()) {
@@ -179,12 +192,7 @@ export function createScreeningHandler(deps = {}) {
       }
       const rows = cleanIncoming(body.decisions);
       if (rows.length === 0) return res.status(400).json({ ok: false, error: "No valid decisions in the request." });
-      await ensureWorkIdColumn(queryFn);
-      const idsToResolve = rows.flatMap((r) => [r.id, r.work_id]).filter(Boolean);
-      const resolvedWorkIds = await resolveWorkIds(queryFn, idsToResolve, { preferScreening: true });
-      // A work_id from the client is kept only when it names a live work; otherwise the decision's id decides.
-      for (const r of rows) if (r.work_id && resolvedWorkIds.get(r.work_id) !== r.work_id) delete r.work_id;
-      await writeBatchFn(statementsFor(rows, resolvedWorkIds));
+      await writeBatchFn(await decisionStatements(queryFn, rows));
       return res.status(200).json({ ok: true, saved: rows.length, decisions: await openDecisions(queryFn) });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });

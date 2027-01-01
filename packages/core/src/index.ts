@@ -3,6 +3,7 @@
 // `@lit-workbench/core/match`; the API imports the compiled `@lit-workbench/core/dist/match.js`.
 export * from "./abstractPolicy.ts";
 export * from "./admission.ts";
+export * from "./citedWork.ts";
 export * from "./discipline.ts";
 export * from "./evidence.ts";
 export * from "./focusReading.ts";
