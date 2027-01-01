@@ -554,3 +554,21 @@ test("the scrub handle keeps out of the way of selected words, a tap and the ope
   await handleShown(page);
   await page.close();
 });
+
+test("dragging the handle with a mouse ends the search for the highlight the text was opened at", async () => {
+  const { page, scrollPast } = await openReader(DESK, "markdown");
+  await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one&reader=1&mark=not-drawn-yet`);
+  await page.locator(".fr-h", { hasText: "References" }).waitFor();
+  const looking = page.locator(".reveal-status", { hasText: "Finding the passage" });
+  await looking.waitFor();
+  await scrollPast("2 Background", 40);
+  await handleShown(page);
+  const hand = await pointer(page, DESK);
+  const [x, y] = middle(await page.locator(".sh-grip").boundingBox());
+  await hand.down(x, y);
+  await hand.move(x, y + 120);
+  await hand.up();
+  // Otherwise it goes on for half a minute, and would take the reader back.
+  await looking.waitFor({ state: "detached", timeout: 3000 });
+  await page.close();
+});

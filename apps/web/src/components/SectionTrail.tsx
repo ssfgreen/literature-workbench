@@ -263,8 +263,9 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
     if (at !== null) jumped.current = at >= 1 && items.length ? items[items.length - 1].el : null;
   };
 
-  const section = place.section >= 0 ? items[place.section] : null;
-  const sub = place.sub >= 0 ? items[place.sub] : null;
+  // With too few sections to follow, the place is not kept up.
+  const section = worth && place.section >= 0 ? items[place.section] : null;
+  const sub = worth && place.sub >= 0 ? items[place.sub] : null;
   const hasSubs = (i: number) => items.some((x) => x.depth === 2 && x.section === i);
   const allOpen = items.every((it, i) => it.depth !== 1 || !hasSubs(i) || unfolded.has(i));
 

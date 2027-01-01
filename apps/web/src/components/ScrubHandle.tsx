@@ -5,6 +5,7 @@
 // and screen reader, so it is hidden from those.
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { scrollBox } from "../utils/scrollBox";
+import { cancelReveal } from "../utils/revealMark";
 import { spreadMarks } from "../utils/scrubMarks";
 import "./scrubHandle.css";
 
@@ -195,6 +196,8 @@ export const ScrubHandle: React.FC<Props> = ({ root, sections, title, sub, page,
     if (!d.moved) {
       if (Math.abs(d.y - d.startY) < SLOP) return;
       d.moved = true;
+      // The reader is going elsewhere than the highlight the text was opened at.
+      cancelReveal();
       setDragging(true);
     }
     if (!frame.current) frame.current = requestAnimationFrame(scrub);
