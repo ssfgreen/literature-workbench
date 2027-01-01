@@ -131,7 +131,7 @@ async function openReader(options, kind, marks = [], details = {}) {
       case "/api/cited-paper": {
         if (route.request().method() === "POST") {
           db.adds.push(route.request().postDataJSON());
-          return json({ ok: true, adding: true, started: db.started });
+          return json({ ok: true, adding: true, started: db.started, ...(db.started ? {} : { error: "GitHub is down" }) });
         }
         const ref = q.get("ref");
         asked.push(ref);
@@ -424,6 +424,7 @@ test("when the step that adds a paper does not start, it says so and can be trie
   await press(cite("[1]"));
   await press(sheet.getByRole("button", { name: "Add to library" }));
   await sheet.getByText("Saved, but not in your library yet").waitFor();
+  await sheet.getByText("GitHub is down").waitFor();
   db.started = true;
   await press(sheet.getByRole("button", { name: "Try again" }));
   await sheet.getByText("Being added to your library").waitFor();

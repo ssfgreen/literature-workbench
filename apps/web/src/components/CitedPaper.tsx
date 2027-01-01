@@ -338,6 +338,7 @@ const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onChange: 
           </button>
         </form>
       )}
+      {paper.late && paper.lateWhy && !busy && <p className="ah-problem">{paper.lateWhy}</p>}
       {problem && (
         <p className="ah-problem" role="status">
           {problem}

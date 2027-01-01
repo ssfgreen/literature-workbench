@@ -442,8 +442,11 @@ async function add(deps, req, res) {
     const own = await inRecords(deps, ref, [...new Set([...(paper.doi ? [paper.doi] : []), ...doisIn(ref)])], arxivIn(ref));
     if (own?.library_id) return res.status(200).json({ ok: true, library_id: own.library_id });
     const id = own?.screening_id ?? citedWorkId(paper);
-    if (!(await beingAdded(deps, id))) {
-      const now = new Date().toISOString();
+    const now = new Date().toISOString();
+    if (await beingAdded(deps, id)) {
+      // Sent again: it is late only when this run has had its time too.
+      await deps.writeBatch([{ sql: "UPDATE screening_decisions SET decided_at = ? WHERE id = ? AND decision = 'include' AND applied_at IS NULL", args: [now, id] }]);
+    } else {
       const screened = own?.screening_id && (await deps.query("SELECT 1 AS yes FROM screening_log WHERE id = ?", [id])).length > 0;
       const record = screened
         ? // Apply takes no decision on a record that was set aside for want of an abstract: the owner has decided without.

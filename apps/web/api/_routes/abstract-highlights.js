@@ -206,7 +206,13 @@ export function createAbstractHighlightsHandler(deps = { dbConfigured, query, wr
       const cited = rows.filter((r) => !r.now && isCitedWorkId(String(r.old))).map((r) => String(r.old));
       for (const [old, now] of await recordsByIdentifier(cited)) moves.set(old, now);
       if (!moves.size) return;
-      await deps.writeBatch([...moves].map(([old, now]) => ({ sql: `UPDATE ${table} SET paper_id = ? WHERE paper_id = ?`, args: [now, old] })));
+      // Words highlighted on both stay two: `lit zotero push-highlights` sends only the newer of such a pair to
+      // Zotero, and knows it for a pair by its two ids.
+      const apart =
+        table === "abstract_highlights"
+          ? ` AND NOT EXISTS (SELECT 1 FROM abstract_highlights x WHERE x.paper_id = ? AND x.deleted_at IS NULL AND x.start < abstract_highlights."end" AND x."end" > abstract_highlights.start)`
+          : "";
+      await deps.writeBatch([...moves].map(([old, now]) => ({ sql: `UPDATE ${table} SET paper_id = ? WHERE paper_id = ?${apart}`, args: [now, old, ...(apart ? [now] : [])] })));
     } catch (err) {
       // Without one of the tables there is nothing to move. Any other failure is tried again at the next read.
       const why = err instanceof Error ? err.message : String(err);

@@ -24,6 +24,8 @@ export interface CitedPaperDetails {
   adding?: boolean;
   /** And should be by now: it can be sent again. */
   late?: boolean;
+  /** Why the step that adds it did not start, when it was asked to just now. */
+  lateWhy?: string;
 }
 
 export type Lookup = { state: "loading" } | { state: "found"; paper: CitedPaperDetails } | { state: "none" } | { state: "error" };
@@ -66,7 +68,7 @@ export async function lookUpReference(text: string): Promise<Lookup> {
     if (!res.ok || !body.ok) return { state: "error" };
     const paper = body.found ? readDetails(body.paper) : null;
     const answer: Lookup = paper ? { state: "found", paper } : { state: "none" };
-    if (!body.partial) known.set(text, { answer, until: paper?.library_id ? Infinity : Date.now() + KEEP_MS });
+    if (!body.partial) known.set(text, { answer, until: paper?.library_id && paper.zotero_item_key ? Infinity : Date.now() + KEEP_MS });
     return answer;
   } catch {
     return { state: "error" };
@@ -88,7 +90,7 @@ export async function addToLibrary(text: string, paper: CitedPaperDetails, passc
     if (res.status === 401 && body?.passcodeRequired) return { state: "passcode" };
     if (!res.ok || !body?.ok) return { state: "failed", why: isSignedOut(res) ? "You are signed out." : (str(body?.error) ?? `HTTP ${res.status}`) };
     const library_id = str(body.library_id);
-    const now = { ...paper, library_id, adding: !library_id, late: !library_id && body.started === false };
+    const now = { ...paper, library_id, adding: !library_id, late: !library_id && body.started === false, lateWhy: body.started === false ? (str(body.error) ?? undefined) : undefined };
     known.set(text, { answer: { state: "found", paper: now }, until: Date.now() + KEEP_MS });
     return { state: "added", paper: now };
   } catch (err) {

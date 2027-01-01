@@ -201,7 +201,11 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
   /** Takes the server's rows. `sent` are those this answer confirms. */
   const confirm = useCallback((raw: unknown, sent: AbstractHighlight[] = []) => {
     const next = cleanRows(raw);
-    for (const [from, to] of movedPapers([...confirmedRef.current, ...sent], next)) movedRef.current.set(from, to);
+    for (const [from, to] of movedPapers([...confirmedRef.current, ...sent], next)) {
+      // One that moves a second time takes those that led to it along.
+      for (const [first, then] of movedRef.current) if (then === from) movedRef.current.set(first, to);
+      movedRef.current.set(from, to);
+    }
     confirmedRef.current = next;
   }, []);
 

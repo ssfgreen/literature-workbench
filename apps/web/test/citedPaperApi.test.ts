@@ -247,6 +247,8 @@ test("an Include that no run has taken for a while is said to be late, so that i
   assert.equal((await lib.look()).body.paper.late, undefined);
   await lib.query("UPDATE screening_decisions SET decided_at = '2026-12-01T00:00:00.000Z'");
   assert.equal((await lib.look()).body.paper.late, true);
+  await lib.add(found);
+  assert.equal((await lib.look()).body.paper.late, undefined, "sent again, it has its time again");
   lib.client.close();
 });
 
@@ -259,6 +261,9 @@ test("highlights on a screened work move to the paper it became, and an arXiv pa
   const mark = (id: string, paper_id: string) => ({ id, paper_id, start: 0, end: 7, quote: "Gadgets", colour: "yellow" });
   const rows = (await lib.marks({ upsert: [mark("mark-0001", "scr-old-7"), mark("mark-0002", "scr-old-8"), mark("mark-0003", citedWorkId({ title: "Preprint", doi: "10.48550/arXiv.2410.09024" }))] })).body.rows;
   assert.deepEqual(Object.fromEntries(rows.map((r: any) => [r.id, r.paper_id])), { "mark-0001": "sample2018gadgets", "mark-0002": "scr-old-8", "mark-0003": "mock2024arxiv" });
+  // The same words highlighted on both records stay two, as the copy to Zotero expects.
+  const twice = (await lib.marks({ upsert: [mark("mark-0004", "scr-old-7")] })).body.rows;
+  assert.equal(twice.find((r: any) => r.id === "mark-0004").paper_id, "scr-old-7");
   lib.client.close();
 });
 
