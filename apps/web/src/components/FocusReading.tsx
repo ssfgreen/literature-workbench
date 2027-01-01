@@ -809,7 +809,7 @@ function Reader({ paperId, text, set, keysPaused, abstract, hops, marks, scrollT
         </section>
       )}
       <div className="fr-body" ref={body}>
-        <SectionTrail root={col} headings=".fr-h" levelOf={frLevelOf} passages={has ? FR_PASSAGES : undefined} drawn={blocks} below={toolbar} />
+        <SectionTrail root={col} headings=".fr-h" levelOf={frLevelOf} passages={has ? FR_PASSAGES : undefined} drawn={blocks} below={toolbar} page={lastPage > 0 && page !== null ? `Page ${page} of ${lastPage}` : undefined} />
         <div className={`fr-text ${marks ? own.scope.className : ""}`} ref={col} onPointerDown={marks ? own.scope.onPointerDown : undefined}>
           {blocks.map((b, i) => (
             <BlockView

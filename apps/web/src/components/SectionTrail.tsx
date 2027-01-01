@@ -1,10 +1,12 @@
 // The section and subsection being read, pinned at the top of a paper's full text as two thin rows, and
 // the outline they open: every section, folded or open to its subsections, each a tap away. It reads
 // the headings from the text as it is drawn, so the stored text (FocusReading.tsx) and the text of the
-// PDF (PdfPane.tsx) share it. The outline itself is worked out in utils/sectionOutline.ts.
+// PDF (PdfPane.tsx) share it, and with it the handle that goes through the text quickly (ScrubHandle.tsx).
+// The outline itself is worked out in utils/sectionOutline.ts.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { placeIn, readingMinutes, sectionOutline, type OutlineItem, type Place } from "../utils/sectionOutline";
 import { scrollBox } from "../utils/scrollBox";
+import { ScrubHandle } from "./ScrubHandle";
 import "./sectionTrail.css";
 
 interface Props {
@@ -25,6 +27,8 @@ interface Props {
   below?: () => HTMLElement | null;
   /** A strip stuck to the top of the view that this one shares its first line with (the page number). */
   beside?: () => HTMLElement | null;
+  /** The page being read, for the scrub handle: "Page 2 of 18". */
+  page?: string;
 }
 
 type Item = OutlineItem & { el: HTMLElement };
@@ -41,12 +45,19 @@ const words = (el: HTMLElement, ignore?: string): string => {
   return copy.textContent ?? "";
 };
 
+const label = (it: OutlineItem) => `${it.number ? `${it.number} ` : ""}${it.title}`;
+const NO_MARKS: { el: HTMLElement; label: string }[] = [];
+
 const samePlace = (a: Place & { done: number }, b: Place & { done: number }) => a.section === b.section && a.sub === b.sub && a.done === b.done;
 
 /** Where the sticky rows stop, measured from the top of the box that scrolls. */
 const stuckAt = (el: HTMLElement | null): number => (el && getComputedStyle(el).position === "sticky" ? parseFloat(getComputedStyle(el).top) || 0 : NaN);
 
-export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semantic, ignore, passages, drawn, below, beside }) => {
+/** The same from the top of the window. A sticky row's place is measured inside the padding of the box that scrolls. */
+const stuckIn = (box: HTMLElement, row: HTMLElement): number =>
+  box.getBoundingClientRect().top + (parseFloat(getComputedStyle(box).paddingTop) || 0) + (parseFloat(getComputedStyle(row).top) || 0);
+
+export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semantic, ignore, passages, drawn, below, beside, page }) => {
   const anchor = useRef<HTMLDivElement>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [place, setPlace] = useState<Place & { done: number }>({ section: -1, sub: -1, done: 0 });
@@ -58,6 +69,7 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
   // The heading last jumped to, until it is read past or the reader scrolls: near the paper's end it
   // cannot come up to the rows, and is still where the reader is.
   const jumped = useRef<HTMLElement | null>(null);
+  const scrubbing = useRef(false);
 
   // The outline, from the headings as drawn. An effect, not a layout effect: the text is drawn after this
   // component, and its element is not in `root` until the whole commit is done.
@@ -91,6 +103,7 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
 
   // The place being read: the last heading of the outline above the line under the rows.
   useEffect(() => {
+    measure();
     if (!worth) return;
     let frame = 0;
     const read = () => {
@@ -111,7 +124,8 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
       if (to < 0 || to <= last) jumped.current = null;
       else {
         const box = scrollBox(el);
-        const ended = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+        // The box's end, or the text's own, when the page goes on below it.
+        const ended = box.scrollTop + box.clientHeight >= box.scrollHeight - 2 || el.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 2;
         if (stuck && ended && items[to].el.getBoundingClientRect().top < box.getBoundingClientRect().bottom) last = to;
       }
       const now = placeIn(items, last < 0 ? 0 : items[last].at + 1);
@@ -135,9 +149,8 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
     };
     // The reader's own scrolling: the jump is over.
     const moved = () => {
-      jumped.current = null;
+      if (!scrubbing.current) jumped.current = null;
     };
-    measure();
     read();
     const how = { capture: true, passive: true };
     window.addEventListener("scroll", later, how);
@@ -230,8 +243,7 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
     const at = anchor.current;
     if (!el || !at) return;
     const box = scrollBox(el);
-    // A sticky row's place is measured inside the padding of the box that scrolls.
-    const stuck = box.getBoundingClientRect().top + (parseFloat(getComputedStyle(box).paddingTop) || 0) + (parseFloat(getComputedStyle(at).top) || 0);
+    const stuck = stuckIn(box, at);
     jumped.current = items[i].el;
     const smooth = !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
     box.scrollTo({ top: box.scrollTop + items[i].el.getBoundingClientRect().top - (stuck + ROWS + 8), behavior: smooth ? "smooth" : "auto" });
@@ -239,14 +251,35 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
     anchor.current?.querySelector<HTMLElement>(".st-bar")?.focus({ preventScroll: true });
   };
 
-  if (!worth) return null;
+  // The scrub handle: its track starts under the rows, and it names the sections along it.
+  const rowsAt = useCallback((box: HTMLElement) => {
+    const from = anchor.current ? stuckIn(box, anchor.current) : box.getBoundingClientRect().top;
+    return { top: from, bottom: from + ROWS };
+  }, []);
+  const marks = useMemo(() => items.filter((it) => it.depth === 1).map((it) => ({ el: it.el, label: label(it) })), [items]);
+  const scrubbed = (at: number | null) => {
+    scrubbing.current = at !== null;
+    // All the way down is the last part, though its heading cannot come up to the rows.
+    if (at !== null) jumped.current = at >= 1 && items.length ? items[items.length - 1].el : null;
+  };
+
   const section = place.section >= 0 ? items[place.section] : null;
   const sub = place.sub >= 0 ? items[place.sub] : null;
   const hasSubs = (i: number) => items.some((x) => x.depth === 2 && x.section === i);
   const allOpen = items.every((it, i) => it.depth !== 1 || !hasSubs(i) || unfolded.has(i));
-  const label = (it: Item) => `${it.number ? `${it.number} ` : ""}${it.title}`;
 
   return (
+    <>
+    <ScrubHandle
+      root={root}
+      sections={worth ? marks : NO_MARKS}
+      title={section ? label(section) : worth ? "Start" : page ?? "Full text"}
+      sub={sub ? label(sub) : undefined}
+      page={worth ? page : undefined}
+      rows={rowsAt}
+      away={open}
+      onScrub={scrubbed}
+    />
     <div className={`st-anchor ${section || open ? "is-on" : ""}`} ref={anchor} style={{ top }}>
       {(section || open) && (
         <button
@@ -336,6 +369,7 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
         </div>
       )}
     </div>
+    </>
   );
 };
 

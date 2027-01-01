@@ -723,6 +723,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
             <TextView
               figuresOnly={view === "figures"}
               doc={doc}
+              page={current}
               pageText={pageText}
               graphicsOf={graphicsOf}
               highlights={highlights}
@@ -1061,6 +1062,8 @@ const PdfPage: React.FC<PageProps> = ({
 
 interface TextViewProps {
   doc: PDFDocumentProxy;
+  /** The page being read. */
+  page: number;
   pageText: (n: number) => Promise<PdfTextItem[]>;
   /** What a page draws besides its text, once its text has been read. */
   graphicsOf: (n: number) => PageGraphic[];
@@ -1138,6 +1141,7 @@ function placeTextDots(root: HTMLElement | null) {
  */
 const TextView: React.FC<TextViewProps> = ({
   doc,
+  page,
   pageText,
   graphicsOf,
   highlights,
@@ -1491,6 +1495,7 @@ const TextView: React.FC<TextViewProps> = ({
           passages={highlights.length ? (describePassage ? FOCUS_PASSAGES : LESSON_PASSAGES) : undefined}
           drawn={blocks}
           beside={pageStrip}
+          page={`Page ${page} of ${doc.numPages}`}
         />
       )}
     <article
