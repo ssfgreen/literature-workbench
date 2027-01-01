@@ -9,6 +9,9 @@ import "./learn.css";
 export interface ReaderPaper {
   title: string;
   doi?: string | null;
+  /** Its first author and year: with them, another paper of the same title is not taken for it. */
+  author?: string | null;
+  year?: number | null;
   zoteroPdfKey?: string | null;
   /** The Zotero item it is linked to, for a paper whose PDF is not found by its DOI or title. */
   zoteroItemKey?: string | null;
@@ -55,7 +58,7 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, figuresOnly, undimmed, 
   const [pdf, setPdf] = useState<PdfSource>({ state: "loading" });
   const relooked = useRef(false);
   const [failed, setFailed] = useState(false);
-  const { title, doi, zoteroPdfKey, zoteroItemKey, zoteroPdfSynced } = paper;
+  const { title, doi, author, year, zoteroPdfKey, zoteroItemKey, zoteroPdfSynced } = paper;
 
   useEffect(() => {
     let live = true;
@@ -69,14 +72,14 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, figuresOnly, undimmed, 
       );
     } else if (doi || title) {
       setPdf({ state: "loading" });
-      void findLessonPdf({ doi: doi ?? "", title, zoteroItemKey }).then((p) => live && setPdf(p));
+      void findLessonPdf({ doi: doi ?? "", title, author, year, zoteroItemKey }).then((p) => live && setPdf(p));
     } else {
       setPdf({ state: "missing", reason: "This work has no PDF in Zotero.", zoteroItemKey: null });
     }
     return () => {
       live = false;
     };
-  }, [title, doi, zoteroPdfKey, zoteroItemKey, zoteroPdfSynced]);
+  }, [title, doi, author, year, zoteroPdfKey, zoteroItemKey, zoteroPdfSynced]);
 
   const unavailable = failed || pdf.state === "missing";
   const tellHost = useRef(onUnavailable);
@@ -147,7 +150,7 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, figuresOnly, undimmed, 
         if (relooked.current || zoteroPdfKey || !doi) return setFailed(true);
         relooked.current = true;
         forgetLessonPdf(doi);
-        void findLessonPdf({ doi, title, zoteroItemKey }).then(setPdf);
+        void findLessonPdf({ doi, title, author, year, zoteroItemKey }).then(setPdf);
       }}
     />
     </>

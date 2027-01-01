@@ -264,6 +264,10 @@ test("marks on the text of a paper opened from a reference move to it once it is
   // Changed in a browser that still has the old id: the change is kept, once.
   await call("POST", {}, { work: old, save: [{ ...mark, comment: "later" }] });
   assert.deepEqual((await call("GET", { work: "example2019readers" })).marks.map((m: any) => m.comment), ["later"]);
+  // Seen and removed there too.
+  assert.equal((await call("GET", { work: old })).marks.length, 1);
+  await call("POST", {}, { work: old, remove: ["m1"] });
+  assert.equal((await call("GET", { work: "example2019readers" })).marks.length, 0);
   assert.equal((await call("GET", { work: "scr-listed" })).marks.length, 1, "a reading list entry's marks stay under its id");
   lib.client.close();
 });

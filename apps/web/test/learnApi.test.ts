@@ -274,12 +274,14 @@ test("zotero-pdf: the file is passed through as a PDF, a byte range at a time, a
 
 test("zotero-pdf: a paper whose DOI and title lead to no PDF is read from the item it is linked to", async () => {
   const pdf = { key: "PDFKEY23", data: { itemType: "attachment", contentType: "application/pdf", md5: "0".repeat(32) } };
+  // Another paper of that title, by someone else and years before.
+  const sameTitle = [{ key: "OTHER234", data: { itemType: "journalArticle", title: "Readers and their notes", date: "1990", creators: [{ creatorType: "author", firstName: "Zed", lastName: "Different" }] } }];
   const stub = http.createServer((req, res) => {
     const u = new URL(req.url!, "http://x");
     const json = (b: unknown) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(b));
-    if (u.pathname.endsWith("/items/top")) return json([]);
+    if (u.pathname.endsWith("/items/top")) return json(sameTitle);
     if (u.pathname.endsWith("/items/ITEMKEY2")) return json({ key: "ITEMKEY2", data: { itemType: "webpage", title: "Saved under another name" } });
-    if (u.pathname.endsWith("/items/ITEMKEY2/children")) return json([pdf]);
+    if (/\/items\/(ITEMKEY2|OTHER234)\/children$/.test(u.pathname)) return json([pdf]);
     if (u.pathname.endsWith("/items/PDFKEY23/file")) return res.writeHead(200).end();
     res.writeHead(404).end();
   });
@@ -289,7 +291,7 @@ test("zotero-pdf: a paper whose DOI and title lead to no PDF is read from the it
   process.env.ZOTERO_API_KEY = "test-key-not-real";
   process.env.ZOTERO_USER_ID = "1";
   try {
-    const q = { doi: "10.1234/notes.1", title: "Readers and their notes" };
+    const q = { doi: "10.1234/notes.1", title: "Readers and their notes", author: "Ada Example", year: "2019" };
     assert.equal((await callPdf({ query: q })).json.found, false);
     const a = (await callPdf({ query: { ...q, item: "ITEMKEY2" } })).json;
     assert.deepEqual([a.found, a.hasPdf, a.pdfSyncedToCloud, a.zoteroItemKey, a.zoteroPdfKey], [true, true, true, "ITEMKEY2", "PDFKEY23"]);

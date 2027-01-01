@@ -4,16 +4,18 @@
 //
 // The text it was opened from stays as it is underneath, so Back, Escape or the phone's back swipe returns to
 // the same place. A citation in here opens a card of its own, and from it another paper over this one.
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { citedDate, type CitedPaperDetails } from "../utils/citedPaper";
 import { useFocusIndex } from "../utils/focusReadingStore";
 import { PaperPlaces, tabWithin } from "./CitedPaper";
-import FocusPdfReader from "./FocusPdfReader";
 import { FocusReadingText } from "./FocusReading";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 import type { ComposerKeys } from "./memory/PromptComposer";
 import "./citedPaper.css";
+
+// The text, with pdf.js: loaded only when a paper is opened.
+const FocusPdfReader = lazy(() => import("./FocusPdfReader"));
 
 /** The papers open over one another: only the last answers to Back and to the keys. */
 const open: object[] = [];
@@ -35,7 +37,7 @@ const CitedPaperReader: React.FC<Props> = ({ paper: found, text, onClose, keys }
 
   useEffect(() => shell.current?.focus({ preventScroll: true }), []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const self = me.current;
     open.push(self);
     // Opening it made a history entry, and going back from that is what closes it. The page's own handler must
@@ -106,7 +108,7 @@ const CitedPaperReader: React.FC<Props> = ({ paper: found, text, onClose, keys }
       onKeyDown={(e) => e.key !== "Escape" && e.stopPropagation()}
     >
       <div className="cite-read-bar">
-        <button type="button" onClick={goBack}>
+        <button type="button" className="cite-read-back" onClick={goBack}>
           ← Back
         </button>
         <span>Cited paper</span>
@@ -120,9 +122,10 @@ const CitedPaperReader: React.FC<Props> = ({ paper: found, text, onClose, keys }
         </header>
         <main className="fr-page-main">
           {!abstract && <p className="fr-status">No abstract was found for this work.</p>}
+          <Suspense fallback={<p className="fr-status">Loading the paper...</p>}>
           <FocusPdfReader
             workId={id ?? paper.title}
-            paper={{ title: paper.title, doi: paper.doi, zoteroPdfKey: found.zotero_pdf_key, zoteroItemKey: found.zotero_item_key }}
+            paper={{ title: paper.title, doi: paper.doi, author: found.authors[0], year: found.year, zoteroPdfKey: found.zotero_pdf_key, zoteroItemKey: found.zotero_item_key }}
             paperId={stored ? found.library_id : null}
             promptPaper={found.library_id}
             abstract={abstract}
@@ -130,6 +133,7 @@ const CitedPaperReader: React.FC<Props> = ({ paper: found, text, onClose, keys }
             dimKey={false}
             fallback={stored ? <FocusReadingText paperId={found.library_id!} workId={id} abstract={abstract} keysPaused /> : undefined}
           />
+          </Suspense>
         </main>
       </div>
     </div>,

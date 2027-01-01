@@ -34,6 +34,8 @@ export interface AbstractHighlightStore {
   needPasscode: boolean;
   pendingCount: number;
   forPaper: (paperId: string) => AbstractHighlight[];
+  /** A paper is known to have another id now: its highlights show under that, before the server's answer says so. */
+  moved: (from: string, to: string) => void;
   save: (h: Omit<AbstractHighlight, "created_at" | "updated_at"> & { created_at?: string }) => void;
   remove: (id: string) => void;
   retry: () => void;
@@ -198,16 +200,22 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
     writeJsonKey(PENDING_KEY, merged);
   }, []);
 
+  const noteMove = useCallback((from: string, to: string) => {
+    if (from === to || movedRef.current.get(from) === to) return false;
+    // One that moves a second time takes those that led to it along.
+    for (const [first, then] of movedRef.current) if (then === from) movedRef.current.set(first, to);
+    movedRef.current.set(from, to);
+    return true;
+  }, []);
+
   /** Takes the server's rows. `sent` are those this answer confirms. */
   const confirm = useCallback((raw: unknown, sent: AbstractHighlight[] = []) => {
     const next = cleanRows(raw);
     for (const [from, to] of movedPapers([...confirmedRef.current, ...sent], next)) {
-      // One that moves a second time takes those that led to it along.
-      for (const [first, then] of movedRef.current) if (then === from) movedRef.current.set(first, to);
-      movedRef.current.set(from, to);
+      noteMove(from, to);
     }
     confirmedRef.current = next;
-  }, []);
+  }, [noteMove]);
 
   const refresh = useCallback(() => {
     const base = modeRef.current === "browser" ? cleanRows(readJsonKey(LOCAL_KEY)) : confirmedRef.current;
@@ -376,6 +384,8 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
     [drain, refresh, syncPending]
   );
 
+  const moved = useCallback((from: string, to: string) => void (noteMove(from, to) && refresh()), [noteMove, refresh]);
+
   const save = useCallback<AbstractHighlightStore["save"]>(
     (h) => {
       const now = new Date().toISOString();
@@ -448,8 +458,8 @@ export function useAbstractHighlightStore(): AbstractHighlightStore {
   const forPaper = useCallback((id: string) => byPaper.get(movedRef.current.get(id) ?? id) ?? EMPTY, [byPaper]);
 
   return useMemo(
-    () => ({ mode, byPaper, byId, saving, error, loadError, needPasscode, pendingCount, forPaper, save, remove, retry, submitPasscode, retryLoad }),
-    [mode, byPaper, byId, saving, error, loadError, needPasscode, pendingCount, forPaper, save, remove, retry, submitPasscode, retryLoad]
+    () => ({ mode, byPaper, byId, saving, error, loadError, needPasscode, pendingCount, forPaper, moved, save, remove, retry, submitPasscode, retryLoad }),
+    [mode, byPaper, byId, saving, error, loadError, needPasscode, pendingCount, forPaper, moved, save, remove, retry, submitPasscode, retryLoad]
   );
 }
 

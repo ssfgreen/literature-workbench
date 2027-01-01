@@ -148,7 +148,7 @@ async function openReader(options, kind, marks = [], details = {}) {
         }
         const ref = q.get("ref");
         asked.push(ref);
-        if (ref.startsWith("Ada Example")) return json({ ok: true, found: true, paper: { ...DETAILS, ...details, ...db.now } });
+        if (ref.startsWith("Ada Example")) return json({ ok: true, found: true, paper: { ...DETAILS, ...details, ...(db.adds.length ? { adding: true } : {}), ...db.now } });
         if (ref.startsWith("Ben Sample")) return json({ ok: true, found: true, paper: { ...DETAILS, title: "Gadgets in the library", authors: ["Ben Sample"], abstract: null } });
         return json({ ok: true, found: false });
       }
@@ -476,7 +476,7 @@ for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
       await open();
       const paper = page.locator(".cite-read");
       await paper.getByText("The cited paper has words of its own").waitFor();
-      assert.deepEqual(db.lookups, [{ doi: DETAILS.doi, title: DETAILS.title, item: "CITEITEM" }]);
+      assert.deepEqual(db.lookups, [{ doi: DETAILS.doi, title: DETAILS.title, author: "Ada Example", year: "2019", item: "CITEITEM" }]);
       const words = await paper.innerText();
       for (const part of ["Readers and their notes", "Ada Example, Dee Mock", "Journal of Synthetic Studies, 11 May 2019", "remember where things are"]) assert.ok(words.includes(part), `shows "${part}"`);
       assert.equal(await page.locator(".cite-panel").count(), 0, "the card is put away");
@@ -510,6 +510,54 @@ for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
       assert.deepEqual(errors, []);
       await page.close();
     });
+
+test("highlights made in the card stay on the abstract when the paper comes into the library", async () => {
+  const { page, db, errors, cite, press, sheet } = await openReader(PHONE, "pdf");
+  await press(cite("[1]"));
+  await sheet.getByRole("heading", { name: "Abstract" }).waitFor();
+  await selectInAbstract(page, PHONE, "keep notes");
+  await page.locator(".ah-pop button.ah-colour").first().tap();
+  await sheet.locator("mark.ah-mark").waitFor();
+  await press(sheet.getByRole("button", { name: "Add to library" }));
+  await sheet.getByText("Being added to your library").waitFor();
+  db.now = { adding: undefined, library_id: "smoke-paper-two", highlight_id: "smoke-paper-two" };
+  await sheet.getByRole("link", { name: "Open in your library" }).waitFor({ timeout: 15000 });
+  assert.equal(await sheet.locator("mark.ah-mark").innerText(), "keep notes");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a swipe back before the paper's text has loaded closes the paper, not the reader", async () => {
+  const { page, cite, press, sheet } = await openReader(PHONE, "markdown");
+  const url = page.url();
+  // The text's own code never arrives.
+  await page.route("**/FocusPdfReader*.js", () => undefined);
+  await press(cite("[1]"));
+  await press(sheet.getByRole("button", { name: "Open paper" }));
+  await page.locator(".cite-read").getByRole("heading", { name: "Readers and their notes" }).waitFor();
+  await page.goBack();
+  await page.locator(".cite-read").waitFor({ state: "detached" });
+  assert.equal(page.url(), url);
+  assert.ok(await cite("[1]").isVisible());
+  await page.close();
+});
+
+test("Escape that the browser takes to leave full screen closes the cited paper, not focus mode", async () => {
+  const { page, cite, press, sheet } = await openReader(DESK, "pdf");
+  const full = (on) =>
+    page.evaluate((on) => {
+      Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => (on ? document.documentElement : null) });
+      document.dispatchEvent(new Event("fullscreenchange"));
+    }, on);
+  await full(true);
+  await press(cite("[1]"));
+  await press(sheet.getByRole("button", { name: "Open paper" }));
+  await page.locator(".cite-read").waitFor();
+  await full(false);
+  await page.locator(".cite-read").waitFor({ state: "detached" });
+  assert.ok(await cite("[1]").isVisible());
+  await page.close();
+});
 
 test("a paper being added opens all the same, and both the card and the open paper say so once it is in the library", async () => {
   const { page, db, errors, cite, press, sheet } = await openReader(PHONE, "pdf", [], { adding: true, zotero_item_key: "CITEITEM" });
@@ -554,11 +602,23 @@ test("a cited paper with no PDF opens with its details and abstract, which takes
   await page.close();
 });
 
-test("a library paper without a PDF in Zotero opens as its stored text", async () => {
-  const { page, errors, cite, press, sheet } = await openReader(PHONE, "pdf", [], { library_id: "smoke-paper-one", highlight_id: "smoke-paper-one" });
+test("a library paper without a PDF in Zotero opens as its stored text, whose pop-ups close by Escape", async () => {
+  const { page, errors, cite, press, sheet } = await openReader(DESK, "pdf", [], { library_id: "smoke-paper-one", highlight_id: "smoke-paper-one" });
   await press(cite("[1]"));
   await press(sheet.getByRole("button", { name: "Open paper" }));
   await page.locator(".cite-read .fr-text").getByText("Some of them copy whole sentences").waitFor();
+  const line = await page.locator(".cite-read mark.fr-hl").first().evaluate((el) => {
+    el.scrollIntoView({ block: "center" });
+    const r = el.getClientRects()[0];
+    return { x: r.left + 20, y: r.top + r.height / 2 };
+  });
+  await page.mouse.click(line.x, line.y);
+  await page.locator(".fr-pop").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".fr-pop").waitFor({ state: "detached" });
+  assert.ok(await page.locator(".cite-read").isVisible());
+  await page.keyboard.press("Escape");
+  await page.locator(".cite-read").waitFor({ state: "detached" });
   assert.deepEqual(errors, []);
   await page.close();
 });

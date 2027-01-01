@@ -141,13 +141,16 @@ export type PdfSource =
   | { state: "ready"; url: string; zoteroItemKey: string | null }
   | { state: "missing"; reason: string; zoteroItemKey: string | null };
 
-export async function findLessonPdf(lesson: Pick<Lesson, "doi" | "title"> & { zoteroItemKey?: string | null }): Promise<PdfSource> {
+export async function findLessonPdf(lesson: Pick<Lesson, "doi" | "title"> & { zoteroItemKey?: string | null; author?: string | null; year?: number | null }): Promise<PdfSource> {
   // Where the PDF is does not change between visits, so the answer is remembered: a lesson opened
   // before starts loading its PDF at once instead of searching the Zotero library again.
   const remembered = lesson.doi ? readPdfPlace(lesson.doi) : null;
   if (remembered) return { state: "ready", url: `/api/zotero-pdf?key=${encodeURIComponent(remembered.pdf)}`, zoteroItemKey: remembered.item };
+  const more = Object.entries({ author: lesson.author, year: lesson.year, item: lesson.zoteroItemKey })
+    .map(([k, v]) => (v ? `&${k}=${encodeURIComponent(v)}` : ""))
+    .join("");
   try {
-    const res = await fetch(`/api/zotero-pdf?doi=${encodeURIComponent(lesson.doi)}&title=${encodeURIComponent(lesson.title)}${lesson.zoteroItemKey ? `&item=${encodeURIComponent(lesson.zoteroItemKey)}` : ""}`);
+    const res = await fetch(`/api/zotero-pdf?doi=${encodeURIComponent(lesson.doi)}&title=${encodeURIComponent(lesson.title)}${more}`);
     const data = await res.json().catch(() => null);
     if (!res.ok || !data?.ok) return { state: "missing", reason: String(data?.error ?? `Zotero could not be asked for the PDF (HTTP ${res.status}).`), zoteroItemKey: null };
     if (data.configured === false) return { state: "missing", reason: "This deployment has no Zotero API key, so the PDF cannot be fetched.", zoteroItemKey: null };

@@ -33,6 +33,18 @@ export async function settleTable(deps, table, { column = "paper_id", where = ""
   }
 }
 
+/** The id of the record the database now has of one work, by the same rules; its own id when there is no other. */
+export async function currentId(deps, id) {
+  if (!id.startsWith("scr-")) return id;
+  try {
+    const [row] = await deps.query("SELECT p.id FROM screening_log s JOIN papers p ON p.id = s.paper_id WHERE s.id = ? AND s.decision = 'include'", [id]);
+    if (row) return String(row.id);
+    return (isCitedWorkId(id) && (await recordsByIdentifier(deps, [id])).get(id)) || id;
+  } catch {
+    return id;
+  }
+}
+
 /** The record of each cited work the database knows by its DOI or arXiv id. */
 async function recordsByIdentifier(deps, ids) {
   const byValue = new Map();

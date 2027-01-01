@@ -514,7 +514,7 @@ export function createCitedPaperHandler(given = {}) {
         const late = adding && Date.now() - Date.parse(adding) > LATE_MS;
         paper = { ...shown, zotero_item_key: paper.zotero_item_key ?? null, zotero_pdf_key: paper.zotero_pdf_key ?? null, highlight_id, ...(adding ? { adding: true, ...(late ? { late } : {}) } : {}) };
       }
-      if (paper && !paper.abstract && failed()) return res.status(200).json({ ok: true, found: true, partial: true, paper });
+      if (paper && (!paper.abstract || !paper.authors.length) && failed()) return res.status(200).json({ ok: true, found: true, partial: true, paper });
       return res.status(200).json(paper ? { ok: true, found: true, paper } : { ok: true, found: false });
     } catch (err) {
       return res.status(502).json({ ok: false, error: err instanceof Error ? err.message : String(err) });

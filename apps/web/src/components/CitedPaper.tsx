@@ -7,18 +7,18 @@
 // /api/cited-paper, and where nothing is found the printed entry is what there is. The abstract takes
 // highlights as it does everywhere else, whether or not the paper is in the library, and a paper that is
 // not can be added to it from here. Open paper shows it in full over the text (CitedPaperReader.tsx).
-import React, { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Citation, Reference } from "../utils/citations";
 import { addToLibrary, checkAdded, citedDate, lookUpReference, type CitedPaperDetails, type Lookup } from "../utils/citedPaper";
+import { useAbstractHighlights } from "../utils/abstractHighlightStore";
+import { moveLocalMarks } from "../utils/paperMarks";
+import CitedPaperReader from "./CitedPaperReader";
 import { FindItButtons, OpenInZoteroLink } from "./FindItLinks";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 import { ZoteroIcon } from "./ActionIcons";
 import { useComposerKeys, type ComposerKeys } from "./memory/PromptComposer";
 import "./citedPaper.css";
-
-// The paper itself, with pdf.js: loaded only when one is opened.
-const CitedPaperReader = lazy(() => import("./CitedPaperReader"));
 
 const SOURCES: Record<CitedPaperDetails["source"], string> = {
   library: "your library",
@@ -104,9 +104,7 @@ export function useCitedPaper(refs: readonly Reference[], cites: ReadonlyArray<r
   return {
     openFrom,
     panel: reading ? (
-      <Suspense fallback={null}>
-        <CitedPaperReader paper={reading.paper} text={reading.text} onClose={leave} keys={keys} />
-      </Suspense>
+      <CitedPaperReader paper={reading.paper} text={reading.text} onClose={leave} keys={keys} />
     ) : opened && entries.length ? (
       <CitedPaper entries={entries} at={opened.at} onPick={(at) => setOpened((was) => was && { ...was, at })} onClose={close} onRead={read} keys={keys} />
     ) : null,
@@ -174,6 +172,14 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
   }, []);
 
   const p = look.state === "found" ? look.paper : null;
+  // It has come into the library since it was marked: what was marked on it is shown under its new id at once.
+  const moved = useAbstractHighlights()?.moved;
+  const [was, now] = [p?.was_id, p?.highlight_id];
+  useLayoutEffect(() => {
+    if (!was || !now) return;
+    moved?.(was, now);
+    moveLocalMarks(was, now);
+  }, [was, now, moved]);
   const authors = p?.authors ?? [];
   const shown = allAuthors ? authors : authors.slice(0, MAX_AUTHORS);
   const where = p ? [p.venue, citedDate(p)].filter(Boolean).join(", ") : "";
@@ -341,7 +347,7 @@ export const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onC
     <div className="cite-places">
       <div className="cite-places-row">
         {onRead && (
-          <button type="button" className="ext-link cite-open" onClick={onRead}>
+          <button type="button" className="ext-link cite-open" disabled={busy} onClick={onRead}>
             Open paper
           </button>
         )}

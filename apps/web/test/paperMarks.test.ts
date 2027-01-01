@@ -12,6 +12,7 @@ import {
   findQuote,
   markRanges,
   mergeMarks,
+  moveLocalMarks,
   splitByMarks,
   type PaperMark,
 } from "../src/utils/paperMarks.ts";
@@ -186,4 +187,17 @@ test("/api/paper-marks refuses bad input and answers unconfigured without a data
     (await marksApi(false)({ method: "GET", query: { work: "W1" } })).body,
     { ok: true, configured: false },
   );
+});
+
+test("changes still to send go along when a paper's id changes", () => {
+  const kept = new Map<string, string>();
+  (globalThis as any).localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) };
+  const at = (id: string) => `lit_paper_marks_v1:${id}`;
+  kept.set(at("old"), JSON.stringify({ marks: [mark("a", 1, "sent"), mark("b", 1, "waiting")], save: ["b"], remove: ["gone"] }));
+  kept.set(at("new"), JSON.stringify({ marks: [mark("c", 2, "there"), mark("gone", 2, "x")], save: ["c"], remove: [] }));
+  moveLocalMarks("old", "new");
+  const now = JSON.parse(kept.get(at("new"))!);
+  assert.deepEqual([now.marks.map((m: PaperMark) => m.id), now.save, now.remove], [["c", "b"], ["c", "b"], ["gone"]]);
+  assert.equal(kept.has(at("old")), false);
+  delete (globalThis as any).localStorage;
 });

@@ -190,9 +190,9 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
     let wasFull = !!document.fullscreenElement;
     const onFull = () => {
       if (wasFull && !document.fullscreenElement && !touchFirst) {
-        // The browser keeps Escape for itself in full screen. With a figure open, it was meant for that.
-        const figure = document.querySelector<HTMLElement>(".figv-close");
-        if (figure) figure.click();
+        // The browser keeps Escape for itself in full screen. With a figure or a cited paper open, it was meant for that.
+        const over = [...document.querySelectorAll<HTMLElement>(".figv-close, .cite-close, .cite-read-back")].pop();
+        if (over) over.click();
         else exit.current();
       }
       wasFull = !!document.fullscreenElement;

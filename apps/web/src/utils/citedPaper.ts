@@ -22,6 +22,8 @@ export interface CitedPaperDetails {
   zotero_pdf_key: string | null;
   /** What highlights on its abstract are kept under, in the library or not. */
   highlight_id: string | null;
+  /** What `highlight_id` was before the paper came into the library, when that was while this page was open. */
+  was_id?: string;
   /** The owner has added it, and it is not in the library yet. */
   adding?: boolean;
   /** And should be by now: it can be sent again. */
@@ -70,6 +72,9 @@ export async function lookUpReference(text: string, afresh = false): Promise<Loo
     const body = (await res.json()) as { ok?: boolean; found?: boolean; partial?: boolean; paper?: unknown };
     if (!res.ok || !body.ok) return { state: "error" };
     const paper = body.found ? readDetails(body.paper) : null;
+    const before = had?.answer.state === "found" ? had.answer.paper : null;
+    const was = before?.highlight_id !== paper?.highlight_id ? before?.highlight_id : before?.was_id;
+    if (paper && was) paper.was_id = was;
     const answer: Lookup = paper ? { state: "found", paper } : { state: "none" };
     if (!body.partial) known.set(text, { answer, until: paper?.library_id && paper.zotero_item_key ? Infinity : Date.now() + KEEP_MS });
     return answer;
@@ -78,14 +83,10 @@ export async function lookUpReference(text: string, afresh = false): Promise<Loo
   }
 }
 
-/** The paper once the library has it (or its addition has stopped), for one being added; null while nothing has changed. */
+/** The paper once the library has it (or it is not being added any more), for one being added; null while nothing has changed. */
 export async function checkAdded(text: string): Promise<CitedPaperDetails | null> {
-  const had = known.get(text);
   const now = await lookUpReference(text, true);
-  if (now.state === "found" && (now.paper.library_id || now.paper.late)) return now.paper;
-  // An answer from before the addition was saved does not take its place.
-  if (had) known.set(text, had);
-  return null;
+  return now.state === "found" && (now.paper.library_id || now.paper.late || !now.paper.adding) ? now.paper : null;
 }
 
 export type Added = { state: "added"; paper: CitedPaperDetails } | { state: "passcode" } | { state: "failed"; why: string };

@@ -18,7 +18,7 @@ import {
   query,
   writeBatch,
 } from "../_db.js";
-import { settleTable } from "../_settle.js";
+import { currentId, settleTable } from "../_settle.js";
 
 const MARK_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const COLOR = /^[a-z]{3,12}$/;
@@ -55,6 +55,24 @@ export function createPaperMarksHandler(
     ready = true;
   }
 
+  /**
+   * Moves marks to the papers their works have become, and gives the id this work's are under now: a browser
+   * may still have it open under the old one. A reading list entry may keep the id of its screening record, and
+   * its marks are looked for under that.
+   */
+  async function settled(work) {
+    await settleTable(deps, "paper_marks", {
+      column: "work_id",
+      where: " AND work_id NOT IN (SELECT item_id FROM reading_list)",
+    });
+    const at = await currentId(deps, work);
+    if (at === work) return work;
+    const listed = await deps
+      .query("SELECT 1 AS yes FROM reading_list WHERE item_id = ?", [work])
+      .catch(() => [{ yes: 1 }]);
+    return listed.length ? work : at;
+  }
+
   async function marksOf(work) {
     const rows = await deps.query(
       "SELECT id, page, quote, color, comment, updated_at FROM paper_marks WHERE work_id = ? ORDER BY page, created_at, id",
@@ -87,15 +105,13 @@ export function createPaperMarksHandler(
             .status(400)
             .json({ ok: false, error: "Pass the work's id." });
         await ensureTable();
-        // A reading list entry may keep the id of its screening record: its marks are looked for under that.
-        await settleTable(deps, "paper_marks", { column: "work_id", where: " AND work_id NOT IN (SELECT item_id FROM reading_list)" });
         return res
           .status(200)
           .json({
             ok: true,
             configured: true,
             work,
-            marks: await marksOf(work),
+            marks: await marksOf(await settled(work)),
           });
       }
 
@@ -122,6 +138,8 @@ export function createPaperMarksHandler(
           .status(400)
           .json({ ok: false, error: `At most ${MAX_MARKS} marks at a time.` });
 
+      await ensureTable();
+      const at = await settled(work);
       const now = new Date().toISOString();
       const statements = [];
       for (const m of save) {
@@ -144,7 +162,7 @@ export function createPaperMarksHandler(
         statements.push({
           sql: `INSERT INTO paper_marks (work_id, id, page, quote, color, comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(work_id, id) DO UPDATE SET page = excluded.page, quote = excluded.quote, color = excluded.color, comment = excluded.comment, updated_at = excluded.updated_at`,
-          args: [work, m.id, page, m.quote, m.color, m.comment ?? "", now, now],
+          args: [at, m.id, page, m.quote, m.color, m.comment ?? "", now, now],
         });
       }
       for (const id of remove) {
@@ -152,14 +170,13 @@ export function createPaperMarksHandler(
           return res.status(400).json({ ok: false, error: "Bad mark id." });
         statements.push({
           sql: "DELETE FROM paper_marks WHERE work_id = ? AND id = ?",
-          args: [work, id],
+          args: [at, id],
         });
       }
-      await ensureTable();
       await deps.writeBatch(statements);
       return res
         .status(200)
-        .json({ ok: true, configured: true, work, marks: await marksOf(work) });
+        .json({ ok: true, configured: true, work, marks: await marksOf(at) });
     } catch (err) {
       return res
         .status(500)

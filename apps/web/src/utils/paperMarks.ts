@@ -126,6 +126,26 @@ function writeLocal(work: string, s: Stored): void {
   }
 }
 
+/** Takes what is kept here for a work, its changes still to send included, along to the id it has now. */
+export function moveLocalMarks(from: string, to: string): void {
+  if (from === to) return;
+  const old = readLocal(from);
+  if (old.save.length || old.remove.length) {
+    const now = readLocal(to);
+    const waiting = old.marks.filter((m) => old.save.includes(m.id));
+    writeLocal(to, {
+      marks: [...now.marks.filter((m) => !old.save.includes(m.id) && !old.remove.includes(m.id)), ...waiting],
+      save: [...new Set([...now.save, ...old.save])],
+      remove: [...new Set([...now.remove, ...old.remove])],
+    });
+  }
+  try {
+    localStorage.removeItem(KEY(from));
+  } catch {
+    // No storage: nothing was kept.
+  }
+}
+
 /** What the database holds, with the changes still to send laid over it. */
 export function mergeMarks(
   server: readonly PaperMark[],
