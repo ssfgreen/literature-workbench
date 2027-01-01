@@ -8,9 +8,10 @@ import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } f
 import { createPortal } from "react-dom";
 import { citedDate, type CitedPaperDetails } from "../utils/citedPaper";
 import { useFocusIndex } from "../utils/focusReadingStore";
-import { PaperPlaces, tabWithin } from "./CitedPaper";
+import { PaperPlaces, tabWithin, whileWriting } from "./CitedPaper";
 import { FocusReadingText } from "./FocusReading";
 import { HighlightableAbstract } from "./HighlightableAbstract";
+import { CardNote } from "./PaperNote";
 import type { ComposerKeys } from "./memory/PromptComposer";
 import "./citedPaper.css";
 
@@ -64,6 +65,8 @@ const CitedPaperReader: React.FC<Props> = ({ paper: found, text, onClose, keys }
     keys.current = (e) => {
       // Something is open over this, and the keys are its own.
       if (open[open.length - 1] !== me.current || document.querySelector(".cite-panel, .figv, .ah-pop, .mm-back")) return false;
+      const writing = whileWriting(shell.current, e);
+      if (writing !== null) return writing;
       if (e.key === "Escape") {
         if (document.querySelector(".fr-pop, .learn-passage-pop")) return false;
         e.preventDefault();
@@ -119,6 +122,7 @@ const CitedPaperReader: React.FC<Props> = ({ paper: found, text, onClose, keys }
           <div className="pp-muted">{paper.authors.join(", ") || "Unknown authors"}</div>
           {where && <div className="pp-muted">{where}</div>}
           <PaperPlaces text={text} paper={paper} onChange={setPaper} />
+          <CardNote printed={text} paper={paper} />
         </header>
         <main className="fr-page-main">
           {!abstract && <p className="fr-status">No abstract was found for this work.</p>}

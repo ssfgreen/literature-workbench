@@ -32,6 +32,15 @@
 .cite-places .ext-link:disabled { opacity: 0.55; cursor: default; }
 .cite-places .cite-open { border-color: var(--ink); background: var(--ink); color: var(--panel); font-weight: 600; }
 .cite-places .cite-no-zotero { color: var(--ink-faint); }
+.cite-note { margin-top: 12px; }
+.cite-note .proj-rich-wrap, .paper-note .proj-rich-wrap { min-height: 0; margin: 0; }
+.cite-note .proj-rich-host, .paper-note .proj-rich-host { min-height: 44px; }
+.cite-note .proj-rich { cursor: text; }
+.cite-note .proj-fmt-btn { white-space: nowrap; }
+.cite-body .proj-rich p:not(:last-child) { margin-bottom: 0.55em; }
+.cite-read .cite-note { max-width: 68ch; }
+/* Its height is kept when it is empty: a line that goes as the field is left would move Close from under the finger. */
+.paper-note .paper-note-line { min-height: 1.5em; margin: 6px 0 0; font-size: 12px; color: var(--ink-faint); }
 .cite-adding { color: var(--ink-muted); font-size: 13px; }
 .cite-body .cite-faint { margin-top: 12px; font-size: 13px; color: var(--ink-faint); }
 .cite-body .cite-links { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 10px; }

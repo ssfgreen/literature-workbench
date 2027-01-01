@@ -251,7 +251,8 @@ export function fromCrossref(m) {
   const doi = normalizeDoi(m.DOI) ?? null;
   return {
     title: sub && !title.toLowerCase().includes(decode(sub).toLowerCase()) ? `${title}: ${decode(sub)}` : title,
-    authors: (m.author ?? []).map((a) => a.name ?? [a.given, a.family].filter(Boolean).join(" ")).filter(Boolean),
+    // An edited book has editors and no authors.
+    authors: (m.author?.length ? m.author : (m.editor ?? [])).map((a) => a.name ?? [a.given, a.family].filter(Boolean).join(" ")).filter(Boolean),
     year: Number(parts?.[0]) || null,
     date: dateOf(parts),
     venue: m["container-title"]?.[0] ? decode(m["container-title"][0]) : text(m.publisher),
@@ -378,7 +379,7 @@ function indexes(deps, until) {
       if (/^10\.48550\/arxiv\./i.test(doi)) continue;
       const [cr, oa] = await Promise.all([crossrefDoi(doi), openAlexDoi(doi)]);
       const hit = [cr, oa].find((p) => p && namedBy(ref, p, true));
-      if (hit) return { ...hit, abstract: hit.abstract ?? oa?.abstract ?? null, date: hit.date ?? oa?.date ?? null, venue: hit.venue ?? oa?.venue ?? null };
+      if (hit) return { ...hit, authors: hit.authors.length ? hit.authors : (oa?.authors ?? []), abstract: hit.abstract ?? oa?.abstract ?? null, date: hit.date ?? oa?.date ?? null, venue: hit.venue ?? oa?.venue ?? null };
     }
     const ax = arxiv ? await arxivPaper(arxiv) : null;
     if (ax && namedBy(ref, ax, true)) return ax;
@@ -393,8 +394,8 @@ function indexes(deps, until) {
     fits.sort((a, b) => titleTokens(b.title).length - titleTokens(a.title).length || near(b) - near(a) || Number(!!b.abstract) - Number(!!a.abstract));
     const hit = fits[0];
     if (!hit) return null;
-    const twin = fits.find((p) => p.abstract && loosen(p.title) === loosen(hit.title));
-    return { ...hit, abstract: hit.abstract ?? twin?.abstract ?? null };
+    const twins = fits.filter((p) => loosen(p.title) === loosen(hit.title));
+    return { ...hit, authors: hit.authors.length ? hit.authors : (twins.find((p) => p.authors.length)?.authors ?? []), abstract: hit.abstract ?? twins.find((p) => p.abstract)?.abstract ?? null };
   }
 
   return { byId, byWords, openAlexDoi, semanticScholar, failed: () => failed };
@@ -562,7 +563,11 @@ export function createCitedPaperHandler(given = {}) {
         paper = own
           ? { ...own, authors: own.authors.length ? own.authors : (found?.authors ?? []), year: own.year ?? found?.year ?? null, abstract: own.abstract ?? found?.abstract ?? null, date: found?.date ?? null, venue: own.venue ?? found?.venue ?? null, doi: own.doi ?? found?.doi ?? null, url: own.url ?? found?.url ?? null }
           : found;
-        if (paper && !paper.abstract && paper.doi) paper.abstract = (await openAlexDoi(paper.doi))?.abstract ?? (await semanticScholar(paper.doi));
+        if (paper?.doi && !(paper.abstract && paper.authors.length)) {
+          const same = await openAlexDoi(paper.doi);
+          if (!paper.authors.length) paper.authors = same?.authors ?? [];
+          paper.abstract ??= same?.abstract ?? (await semanticScholar(paper.doi));
+        }
       }
       // A service that failed may have had it: that is not "no such paper", nor "no abstract" for good.
       if (!paper && failed()) return res.status(503).json({ ok: false, error: "The paper indexes could not be reached." });

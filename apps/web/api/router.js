@@ -18,6 +18,7 @@ import learnNotes from "./_routes/learn-notes.js";
 import memory from "./_routes/memory.js";
 import ownFeed from "./_routes/own-feed.js";
 import paperMarks from "./_routes/paper-marks.js";
+import paperNotes from "./_routes/paper-notes.js";
 import noteReview from "./_routes/note-review.js";
 import projects from "./_routes/projects.js";
 import readingList from "./_routes/reading-list.js";
@@ -46,6 +47,7 @@ export const ROUTES = {
   memory,
   "own-feed": ownFeed,
   "paper-marks": paperMarks,
+  "paper-notes": paperNotes,
   "note-review": noteReview,
   projects,
   "reading-list": readingList,

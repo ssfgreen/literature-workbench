@@ -37,8 +37,8 @@ interface Props {
   /** The paper's Zotero item, if any: the note is copied there as a child note on the next Zotero sync. */
   zoteroItemKey?: string | null;
   compact?: boolean;
-  /** Shows the passage of one of the owner's commented highlights, which are listed at the end of the note. */
-  onOpenMark: (h: NotedHighlight) => void;
+  /** Shows the passage of one of the owner's commented highlights, which are then listed at the end of the note. */
+  onOpenMark?: (h: NotedHighlight) => void;
 }
 
 /**
@@ -140,7 +140,7 @@ export const ReadingNote: React.FC<Props> = ({ list, paperId, title, zoteroItemK
         onBlur={flush}
         onEscape={() => (document.activeElement as HTMLElement | null)?.blur()}
         onFinish={flush}
-        after={<HighlightNotes work={paperId} paperId={paperId} onOpen={onOpenMark} />}
+        after={onOpenMark && <HighlightNotes work={paperId} paperId={paperId} onOpen={onOpenMark} />}
       />
       <p className="reading-note-where">
         {list.mode === "browser"

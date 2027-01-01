@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { timeoutSignal } from "./timeoutSignal";
 import { classifyGet, describeFailure } from "./storeStatus";
 import { isSignedOut } from "./signedOut";
@@ -305,6 +305,9 @@ export async function postReadingList(
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
+
+/** The list, for what is opened far from App: a cited paper's card. */
+export const ReadingListContext = createContext<ReadingList | null>(null);
 
 /**
  * The reading list for the whole app: loaded once, changed optimistically. A change shows at once;

@@ -21,6 +21,7 @@ const EXPECTED_ROUTES = [
   "note-review",
   "own-feed",
   "paper-marks",
+  "paper-notes",
   "projects",
   "reading-list",
   "reading-list-sync",

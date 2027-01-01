@@ -56,9 +56,10 @@ import {
 import { buildLibraryLinks } from "./utils/libraryLinks";
 import { normalizeVenue, VENUE_CLUSTERS, type VenueClusterId } from "./utils/venues";
 import { applyScreeningDecisions, loadScreeningDecisions, saveScreeningDecisions, type ScreeningRemote } from "./utils/screeningStore";
-import { useReadingList } from "./utils/readingListStore";
+import { ReadingListContext, useReadingList } from "./utils/readingListStore";
 import { RevealStatus } from "./components/RevealStatus";
 import { CatalogueContext } from "./utils/paperWorks";
+import { sendWaitingNotes } from "./utils/paperNotes";
 import { AbstractHighlightsContext, useAbstractHighlightStore } from "./utils/abstractHighlightStore";
 import {
   applyLiveZotero,
@@ -272,6 +273,12 @@ export const App: React.FC = () => {
     }
   });
   const readingList = useReadingList();
+  useEffect(() => {
+    const sendThem = () => void sendWaitingNotes();
+    sendThem();
+    window.addEventListener("online", sendThem);
+    return () => window.removeEventListener("online", sendThem);
+  }, []);
   const abstractHighlights = useAbstractHighlightStore();
   // The graph's own filters count too: held back candidates shown, PRISMA provenance, venues, and a depth set by a ?depth= link.
   const graphOwnCount =
@@ -1341,6 +1348,7 @@ export const App: React.FC = () => {
 
   return (
     <AbstractHighlightsContext.Provider value={abstractHighlights}>
+    <ReadingListContext.Provider value={readingList}>
     <CatalogueContext.Provider value={mergedNodes}>
     <div className="app-shell">
       <header className={`topbar ${navOpen ? "nav-open" : ""}`} ref={topbarRef}>
@@ -1989,6 +1997,7 @@ export const App: React.FC = () => {
       <RevealStatus />
     </div>
     </CatalogueContext.Provider>
+    </ReadingListContext.Provider>
     </AbstractHighlightsContext.Provider>
   );
 };

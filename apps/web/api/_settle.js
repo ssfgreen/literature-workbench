@@ -4,9 +4,9 @@ import { liveWorksOnly } from "./_works.js";
 /**
  * Moves what the owner wrote about a work to the record the database now has of it: from a screening record to
  * the paper it became, and from a work known only from a reference list to its paper or screening record,
- * however that came in. `column` is the one that names the work, and `where` what is left where it is.
+ * however that came in. `column` is the one that names the work, and `where` what is left where it is. `keepBoth`: a row whose new id is taken stays under its old one.
  */
-export async function settleTable(deps, table, { column = "paper_id", where = "" } = {}) {
+export async function settleTable(deps, table, { column = "paper_id", where = "", keepBoth = false } = {}) {
   try {
     const rows = await deps.query(
       `SELECT t.old, p.id AS now
@@ -23,7 +23,9 @@ export async function settleTable(deps, table, { column = "paper_id", where = ""
     const apart =
       table === "abstract_highlights"
         ? ` AND NOT EXISTS (SELECT 1 FROM abstract_highlights x WHERE x.paper_id = ? AND x.deleted_at IS NULL AND x.start < abstract_highlights."end" AND x."end" > abstract_highlights.start)`
-        : "";
+        : keepBoth
+          ? ` AND NOT EXISTS (SELECT 1 FROM ${table} x WHERE x.${column} = ?)`
+          : "";
     // OR REPLACE: a mark changed in a browser that still had the old id is the newer of the two.
     await deps.writeBatch([...moves].map(([old, now]) => ({ sql: `UPDATE OR REPLACE ${table} SET ${column} = ? WHERE ${column} = ?${apart}`, args: [now, old, ...(apart ? [now] : [])] })));
   } catch (err) {
