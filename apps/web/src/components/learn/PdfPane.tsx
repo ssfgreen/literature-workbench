@@ -19,6 +19,8 @@ import {
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { HighlightHead } from "../HighlightableAbstract";
 import { ownMarkProps, quoteOf, useOwnMarks } from "../TextMarks";
+import { useFadedText } from "../../utils/fadedText";
+import "../fadedText.css";
 import { dropLeadingAbstract } from "../../utils/agentPassages";
 import {
   markRanges,
@@ -94,6 +96,8 @@ interface Props {
   fixedView?: "pdf" | "text" | "figures";
   /** Set into another page (focus mode): no bar, and the text sits on that page's own background. */
   embedded?: boolean;
+  /** Text: leave the text around the passages at full strength. */
+  undimmed?: boolean;
   /** The reader's own highlights and comments on the text, when they can be made here. */
   marks?: PaperMarks;
   /** The catalogue's id of the paper, for memory prompts, where the marks are kept under another. */
@@ -162,6 +166,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       onError,
       plain,
       embedded,
+      undimmed,
       marks,
       promptPaper,
       fixedView,
@@ -621,6 +626,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
               pageText={pageText}
               highlights={highlights}
               marking={marking}
+              undimmed={undimmed}
               condensed={(condense ?? (condensed && !plain)) && view === "text"}
               passagesExpected={condense !== undefined}
               keepHeadings={keepHeadings}
@@ -946,6 +952,7 @@ interface TextViewProps {
   pageText: (n: number) => Promise<PdfTextItem[]>;
   highlights: PdfHighlight[];
   marking: PdfMarking;
+  undimmed?: boolean;
   condensed: boolean;
   /** The host condenses only while passages are expected, so none marked yet means they are on the way. */
   passagesExpected?: boolean;
@@ -970,8 +977,8 @@ interface PageItems {
 }
 
 /**
- * What is inside an element, for measuring. The spans around faded and unfaded text have no box of
- * their own (learn.css says why), so their own getClientRects() is empty.
+ * What is inside an element, for measuring. The span around a passage has no box of its own
+ * (learn.css says why), so their own getClientRects() is empty.
  */
 function contentsOf(el: Element): Range {
   const range = document.createRange();
@@ -1017,6 +1024,7 @@ const TextView: React.FC<TextViewProps> = ({
   pageText,
   highlights,
   marking,
+  undimmed,
   condensed,
   passagesExpected,
   keepHeadings,
@@ -1181,6 +1189,12 @@ const TextView: React.FC<TextViewProps> = ({
         )
       : b.segments.map((s) => ({ ...s, own: [] as string[] }));
   const dim = marking === "focus" && highlights.length > 0;
+  useFadedText(
+    root,
+    "[data-block]",
+    ".learn-key, .own-mark, .learn-more, .learn-text-page",
+    dim && !undimmed,
+  );
   // Each passage's dots sit just before its first words: put them on the line those words are on, after
   // every render and whenever the text reflows (a resize, the fonts arriving).
   const hasText = pages.length > 0;
@@ -1209,7 +1223,7 @@ const TextView: React.FC<TextViewProps> = ({
   return (
     <article
       ref={root}
-      className={`learn-text ${dim ? "is-dim" : ""} ${marking === "highlight" ? "is-highlight" : ""} ${condensed ? "is-condensed" : ""} ${marks ? own.scope.className : ""}`}
+      className={`learn-text ${dim && !undimmed ? "is-dim" : ""} ${marking === "highlight" ? "is-highlight" : ""} ${condensed ? "is-condensed" : ""} ${marks ? own.scope.className : ""}`}
       style={{ fontSize: `${Math.round(17 * fontScale)}px` }}
       onPointerDown={marks ? own.scope.onPointerDown : undefined}
       onClick={
@@ -1416,14 +1430,18 @@ const TextView: React.FC<TextViewProps> = ({
                     <span
                       className="learn-key"
                       data-hl={describePassage ? s.marks[0] : undefined}
-                      style={{
-                        ["--learn-hl" as string]: colours.get(s.marks[0]),
-                      }}
+                      // Only where it is used: a span that changes nothing keeps its words selectable (learn.css).
+                      style={
+                        marking === "highlight"
+                          ? { ["--learn-hl" as string]: colours.get(s.marks[0]) }
+                          : undefined
+                      }
                     >
                       {body}
                     </span>
                   ) : (
-                    <span className="learn-rest">{body}</span>
+                    // No span: it would keep an iPhone from selecting the words (learn.css, .learn-key).
+                    body
                   )}
                 </React.Fragment>
               );

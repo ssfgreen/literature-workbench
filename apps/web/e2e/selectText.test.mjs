@@ -116,8 +116,9 @@ async function openFullText({ pdf }) {
  * it is in (WebKit: RenderInline::borderBoundingBox in RenderObject::hasEmptyVisibleRectRespectingParentFrames).
  * If that is scrolled out of view the selection is dropped, though the words themselves are in view.
  */
+const INHERITED = ["color", "cursor", "font-family", "font-size", "font-style", "font-weight", "letter-spacing", "line-height", "pointer-events", "text-align", "user-select", "visibility", "white-space", "word-spacing", "--learn-hl", "--learn-fade", "--fr", "--ah"];
 const select = (page, words) =>
-  page.evaluate(async (words) => {
+  page.evaluate(async ({ words, INHERITED }) => {
     const root = document.querySelector(".learn-text, .fr-text");
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let node = walk.nextNode();
@@ -137,9 +138,13 @@ const select = (page, words) =>
 
     let box = node.parentElement;
     while (getComputedStyle(box).display === "contents") box = box.parentElement;
-    let { left, top, width, height } = box.getBoundingClientRect();
-    if (getComputedStyle(box).display === "inline") {
-      let block = box.parentElement;
+    // Safari (26 at least) puts an inline box of its own around words in a display: contents element that
+    // inherits anything but what the box around it has (createInheritedDisplayContentsStyleIfNeeded).
+    const given = (el) => INHERITED.map((p) => getComputedStyle(el).getPropertyValue(p)).join("|");
+    const wrapped = given(node.parentElement) !== given(box);
+    let { left, top, width, height } = wrapped ? range.getBoundingClientRect() : box.getBoundingClientRect();
+    if (wrapped || getComputedStyle(box).display === "inline") {
+      let block = wrapped ? box : box.parentElement;
       while (/^(inline|contents)$/.test(getComputedStyle(block).display)) block = block.parentElement;
       ({ left, top } = block.getBoundingClientRect());
     }
@@ -152,7 +157,7 @@ const select = (page, words) =>
     getSelection().removeAllRanges();
     getSelection().addRange(range);
     return { underFinger: !!hit && hit.contains(node), selectable, safariShows };
-  }, words);
+  }, { words, INHERITED });
 
 const switchTo = async (page, name, on) => {
   const button = page.getByRole("button", { name });
@@ -201,16 +206,40 @@ test("on a phone, dimming fades the text around the passages and not the passage
   const { page, errors } = await openFullText({ pdf: true });
   await page.locator(".learn-text [data-hl]").first().waitFor();
   await switchTo(page, "Whole text", true);
-  const colours = async (dim) => {
-    await switchTo(page, "Dim the rest", dim);
-    await page.waitForTimeout(300);
-    return page.evaluate(() => [".learn-rest", ".learn-key"].map((s) => getComputedStyle(document.querySelector(`.learn-text ${s}`)).color));
+  // How dark the darkest pixel of some words is on the screen, from 0 (black) to 255: what the eye sees.
+  const darkest = async (words) => {
+    await select(page, words);
+    const box = await page.evaluate(() => {
+      const { x, y, width, height } = getSelection().getRangeAt(0).getClientRects()[0];
+      getSelection().removeAllRanges();
+      return { x, y, width, height };
+    });
+    await page.getByRole("dialog", { name: "Highlight the selection" }).waitFor({ state: "detached" });
+    const png = (await page.screenshot({ clip: box })).toString("base64");
+    return page.evaluate(async (png) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height }).getContext("2d");
+      c.drawImage(img, 0, 0);
+      const { data } = c.getImageData(0, 0, img.width, img.height);
+      let least = 255;
+      for (let i = 0; i < data.length; i += 4) least = Math.min(least, data[i]);
+      return least;
+    }, png);
   };
-  const [rest, passage] = await colours(true);
-  assert.notEqual(rest, passage);
-  const [plain, same] = await colours(false);
-  assert.equal(plain, passage);
-  assert.equal(same, passage);
+  // Safari does not fade words beside a block of the same paragraph (learn.css, .learn-text-page).
+  const beside = await page.evaluate(() =>
+    [...document.querySelectorAll(".learn-text [data-block] *")].map((el) => [el.className, getComputedStyle(el)]).filter(([, s]) => s.display === "block" && !/absolute|fixed/.test(s.position)).map(([name]) => name)
+  );
+  assert.deepEqual(beside, []);
+  const [, [, passage], [, faded]] = PLACES;
+  await switchTo(page, "Dim the rest", true);
+  assert.ok((await darkest(faded)) > 130, "faded with dimming on");
+  assert.ok((await darkest(passage)) < 80, "a passage is not faded");
+  await switchTo(page, "Dim the rest", false);
+  assert.ok((await darkest(faded)) < 80, "nothing is faded with dimming off");
+  await switchTo(page, "Dim the rest", true);
   // A tap on a passage still says why it was picked, beside the passage.
   const at = await page.evaluate(() => {
     const el = document.querySelector(".learn-text [data-hl]:not(.learn-text-dot)");

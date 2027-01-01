@@ -16,6 +16,8 @@ import { canReadPdf } from "../utils/pdfSource";
 import { loadFocusPrefs, saveFocusPrefs, useFocusIndex, useFocusPaper, type FocusHighlightSet, type FocusIndexRow, type FocusPrefs, type FocusText } from "../utils/focusReadingStore";
 import { findQuote, markRanges, splitByMarks, usePaperMarks, type MarkRange, type PaperMark, type PaperMarks } from "../utils/paperMarks";
 import { ownMarkProps, quoteOf, SavedWhere, useOwnMarks } from "./TextMarks";
+import { useFadedText } from "../utils/fadedText";
+import "./fadedText.css";
 import "./focusReading.css";
 
 /** The four colours the agent may use, with the abstract palette's labels. */
@@ -96,8 +98,11 @@ interface OwnBlock {
   active: string | null;
 }
 
-/** The runs of one block, cut at the highlights; text outside a highlight is dimmable unless `steady`. */
-function Inline({ runs, hls, steady, own }: { runs: Run[]; hls: FocusHighlight[]; steady?: boolean; own?: OwnBlock }): React.ReactElement {
+/**
+ * The runs of one block, cut at the highlights. Text outside a highlight gets a span that dims it, unless
+ * `bare`: a heading, never dimmed, or running text, dimmed by painting it (useFadedText).
+ */
+function Inline({ runs, hls, bare, own }: { runs: Run[]; hls: FocusHighlight[]; bare?: boolean; own?: OwnBlock }): React.ReactElement {
   const cut = cutRuns(runs, hls);
   // Cut again at the owner's own marks, when the block has any.
   const pieces = own?.ranges.length ? splitByMarks(cut, own.ranges) : cut.map((p) => ({ ...p, own: [] as string[] }));
@@ -125,7 +130,7 @@ function Inline({ runs, hls, steady, own }: { runs: Run[]; hls: FocusHighlight[]
           {group}
         </mark>
       );
-    } else if (steady) out.push(<React.Fragment key={i}>{group}</React.Fragment>);
+    } else if (bare) out.push(<React.Fragment key={i}>{group}</React.Fragment>);
     else
       out.push(
         <span key={i} className="fr-rest">
@@ -150,20 +155,20 @@ const BlockView = React.memo(function BlockView({ block, hls, marker, index, own
       // Headings are never dimmed: they keep the reader oriented.
       return (
         <Tag className={`fr-h fr-h${Math.min(block.level, 4)}`} data-mblock={index}>
-          <Inline runs={block.runs} hls={hls} steady own={own} />
+          <Inline runs={block.runs} hls={hls} bare own={own} />
         </Tag>
       );
     }
     case "paragraph":
       return (
         <p className="fr-p" data-mblock={index}>
-          <Inline runs={block.runs} hls={hls} own={own} />
+          <Inline runs={block.runs} hls={hls} bare own={own} />
         </p>
       );
     case "quote":
       return (
         <blockquote className="fr-quote" data-mblock={index}>
-          <Inline runs={block.runs} hls={hls} own={own} />
+          <Inline runs={block.runs} hls={hls} bare own={own} />
         </blockquote>
       );
     case "list_item":
@@ -173,7 +178,7 @@ const BlockView = React.memo(function BlockView({ block, hls, marker, index, own
             {marker}
           </span>
           <span data-mblock={index}>
-            <Inline runs={block.runs} hls={hls} own={own} />
+            <Inline runs={block.runs} hls={hls} bare own={own} />
           </span>
         </div>
       );
@@ -683,6 +688,7 @@ function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: R
 
   const popH = pop ? bySeq.get(pop.seq) : undefined;
   const dimmed = has && prefs.dim;
+  useFadedText(col, ".fr-p, .fr-quote, .fr-li > [data-mblock]", ".fr-hl, .own-mark", dimmed);
   const model = set?.model ?? null;
   const when = shortDate(set?.created_at ?? null);
 

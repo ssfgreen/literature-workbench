@@ -134,7 +134,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, 
       : `${placement.placed} of ${placement.total} passages placed`;
 
   return (
-    <div className={`proj-focus-fulltext fpr ${has && !prefs.dim ? "fpr-undimmed" : ""}`}>
+    <div className="proj-focus-fulltext fpr">
       {has && (
         <div className="fr-toolbar fpr-toolbar" role="toolbar" aria-label="Focus reading">
           <span className="fr-prov" title={`Picked by ${model ?? "an AI model"}. An agent draft: these are not your highlights and are never sent to Zotero.`}>
@@ -199,6 +199,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, 
       <PaperReader
         key={workId}
         textOnly
+        undimmed={!prefs.dim}
         workId={workId}
         promptPaper={promptPaper ?? paperId}
         paper={paper}

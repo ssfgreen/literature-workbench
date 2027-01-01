@@ -348,7 +348,7 @@ test("in the full text, a passage's marker is level with the line the passage st
     const whole = page.getByRole("button", { name: "Whole text" });
     await page.locator(".learn-text .learn-key").first().waitFor();
     if ((await whole.getAttribute("aria-pressed")) !== "true") await whole.click();
-    await page.locator(".learn-text .learn-rest").first().waitFor();
+    await page.locator(".learn-text", { hasText: "Readers often keep notes" }).waitFor();
 
     // The middle of the marker against the passage's first line, and the paragraph's first line.
     const measure = () =>

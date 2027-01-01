@@ -94,15 +94,16 @@
 .learn-text strong { font-weight: 700; }
 .learn-text-h strong { font-weight: inherit; }
 .learn-text .learn-mono { font-family: var(--font-mono); font-size: 0.86em; background: none; padding: 0; }
-/* The spans in a paragraph have no box of their own, or words in them cannot be selected by touch on an
-   iPhone or iPad. Before it shows a selection, Safari there checks that the nearest box around the words is
-   in view, and takes a span's box to be at the top of its paragraph: once that has scrolled away, it drops
-   the selection of words in plain sight (WebKit, hasEmptyVisibleRectRespectingParentFrames). With
-   display: contents the nearest box is the paragraph. Text is faded by its colour, as opacity needs a box. */
-.learn-text .learn-rest, .learn-text.is-dim .learn-key, .learn-text :is(.learn-rest, .learn-key) :is(em, strong, code) { display: contents; }
-.learn-text.is-dim .learn-rest { color: color-mix(in srgb, currentColor calc((1 - var(--learn-fade, 0.66)) * 100%), transparent); }
+/* A passage's span has no box of its own, and the text around it has no span at all, or words deep in a
+   long paragraph cannot be selected by touch on an iPhone or iPad. Before it shows a selection, Safari there
+   checks that the nearest box around the words is in view, and takes a span's box to be at the top of its
+   paragraph: once that has scrolled away, it drops the selection of words in plain sight (WebKit,
+   hasEmptyVisibleRectRespectingParentFrames). With display: contents the nearest box is the paragraph, but
+   (up to Safari 26 at least) only while the span inherits everything unchanged: a colour, a cursor or a
+   custom property set on it brings a box back. So the text around the passages is faded by painting it
+   (utils/fadedText.ts, fadedText.css). */
+.learn-text:not(.is-highlight) .learn-key { display: contents; }
 .learn-text.is-highlight .learn-key { background: color-mix(in srgb, var(--learn-hl, #ffd400) 40%, transparent); border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-.learn-text.is-dim .learn-text-h .learn-rest { color: color-mix(in srgb, currentColor calc(max(0.6, 1 - var(--learn-fade, 0.66)) * 100%), transparent); }
 .learn-more { position: absolute; left: 100%; margin-left: 8px; display: inline-flex; flex-direction: column; gap: 2px; }
 .learn-more.is-before { top: 0.2em; }
 .learn-more.is-after { bottom: 0.2em; }
@@ -229,11 +230,16 @@
 .learn-pdf.is-embedded .learn-pdf-page { position: static; order: -1; align-self: flex-end; flex: none; margin: 0 14px 2px 0; padding: 1px 0; font-size: 11px; line-height: 1.4; color: var(--ink-faint); background: none; border-radius: 0; }
 .learn-pdf.is-embedded .learn-pdf-scroll { scrollbar-width: thin; }
 .learn-pdf.is-embedded .learn-text { max-width: none; margin: 0; padding: 6px 30px 60px 28px; background: transparent; box-shadow: none; min-height: 0; color: inherit; font-family: var(--focus-font, var(--serif, Georgia, serif)); font-size: clamp(16px, 1.4vw, 18.5px) !important; line-height: 1.7; }
-.learn-pdf.is-embedded .learn-text-page { position: static; display: block; margin: 0 0 0.3em; }
+/* Above the paragraph, in room made for it. Not a block among the words: Safari would put them in a nameless
+   block of their own, and not fade them (a painted highlight takes its style from the block's element). */
+.learn-pdf.is-embedded .learn-text-page { right: auto; left: 0; top: 0; margin: 0; }
+.learn-pdf.is-embedded :has(> .learn-text-page) { padding-top: 13px; }
 .learn-pdf.is-embedded .learn-figure { background: #fff; }
 
 /* A highlight's pop-up (focus reading's agent passages): colour, meaning and why. */
-.learn-text [data-hl] { cursor: pointer; }
+.learn-text-dot[data-hl] { cursor: pointer; }
+/* Not on touch screens, where it would only keep a passage's words from being selected (see .learn-key). */
+@media (hover: hover) { .learn-text [data-hl] { cursor: pointer; } }
 .learn-passage-pop { position: absolute; z-index: 8; width: min(320px, calc(100% - 16px)); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--panel, #fff); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); font: 12.5px/1.4 var(--sans, system-ui, sans-serif); color: var(--ink); text-align: left; }
 .learn-passage-pop p { margin: 0; }
 /* The owner's abstract before the text, flowing into it. */
