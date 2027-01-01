@@ -413,7 +413,13 @@ test("what is open over the text closes on going to the abstract", async () => {
 
 /** A finger (real touches, so that the page would scroll if the handle let it) or the mouse, by the options. */
 async function pointer(page, options) {
-  if (!options.hasTouch) return { down: async (x, y) => (await page.mouse.move(x, y), page.mouse.down()), move: (x, y) => page.mouse.move(x, y, { steps: 6 }), up: () => page.mouse.up() };
+  // The handle moves in the frame after the pointer does, and what follows the scrolling in the ones after that.
+  const drawn = () => page.evaluate(() => new Promise((done) => {
+    let n = 4;
+    const next = () => (n-- ? requestAnimationFrame(next) : done());
+    next();
+  }));
+  if (!options.hasTouch) return { down: async (x, y) => (await page.mouse.move(x, y), page.mouse.down()), move: async (x, y) => (await page.mouse.move(x, y, { steps: 6 }), drawn()), up: () => page.mouse.up() };
   const cdp = await page.context().newCDPSession(page);
   const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
   let at;
@@ -422,6 +428,7 @@ async function pointer(page, options) {
     move: async (x, y) => {
       const from = at;
       for (let i = 1; i <= 6; i++) await send("touchMove", [(at = { x: from.x + ((x - from.x) * i) / 6, y: from.y + ((y - from.y) * i) / 6 })]);
+      await drawn();
     },
     up: () => send("touchEnd", []),
   };
