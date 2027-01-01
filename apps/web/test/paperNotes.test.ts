@@ -22,7 +22,7 @@ async function library() {
     "CREATE TABLE work_identifiers (scheme TEXT, value TEXT, work_id TEXT)",
   ])
     await query(sql);
-  return { client, query, get: (id: string, was = "") => call("GET", { id, was }), save: (body: unknown) => call("POST", {}, body) };
+  return { client, query, get: (id: string, was = "") => call("GET", { id, was }), all: () => call("GET", { all: "1" }), save: (body: unknown) => call("POST", {}, body) };
 }
 
 const work = { title: "Knowing what readers know", year: 2001, doi: "10.1234/know.1" };
@@ -97,5 +97,28 @@ test("a change made to an older note is refused with the newer one, and bad requ
   const two = await Promise.all(["C", "D"].map((note) => lib.save({ id, note, base: "A" })));
   assert.deepEqual(two.map((x) => x.code).sort(), [200, 409], "of two saves at one moment, one is told of the other");
   for (const bad of [{ id: "no spaces", note: "x", base: "" }, { id, note: 3, base: "" }, { id, note: "x" }, { id, note: "x".repeat(20001), base: "A" }]) assert.equal((await lib.save(bad)).code, 400);
+  lib.client.close();
+});
+
+test("all notes are listed, the last changed first, with the reference they were written at, also from a table made before", async () => {
+  const lib = await library();
+  await lib.query("CREATE TABLE paper_notes (paper_id TEXT PRIMARY KEY, note TEXT NOT NULL, paper_title TEXT, also_ids TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)");
+  await lib.query("INSERT INTO paper_notes VALUES ('p1', 'Old', 'An older paper', '', '2026-01-01', '2026-01-01')");
+  await lib.save({ id, note: "Follow up", base: "", paper_title: work.title, printed: "Sample, B. 2001. Knowing what readers know." });
+  // Changed on the paper's page, where no reference is printed: the one it has is kept.
+  await lib.save({ id, note: "Followed", base: "Follow up" });
+  assert.deepEqual(
+    (await lib.all()).notes.map((n: any) => [n.id, n.note, n.title, n.printed, n.doi]),
+    [[id, "Followed", work.title, "Sample, B. 2001. Knowing what readers know.", work.doi], ["p1", "Old", "An older paper", null, null]],
+  );
+  lib.client.close();
+});
+
+test("a library paper's note stays with it when its card is opened while the paper cannot be found", async () => {
+  const lib = await library();
+  const printed = citedWorkId({ title: "Sample, B. 2001. Knowing what readers know." });
+  await lib.save({ id: "sample2001knowing", was: [printed], note: "One", base: "", paper_title: work.title });
+  await lib.save({ id: printed, note: "Two", base: "One", paper_title: "" });
+  assert.deepEqual((await lib.query("SELECT paper_id, note, paper_title FROM paper_notes")).map((r) => ({ ...r })), [{ paper_id: "sample2001knowing", note: "Two", paper_title: work.title }]);
   lib.client.close();
 });

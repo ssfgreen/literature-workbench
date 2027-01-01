@@ -14,6 +14,8 @@ export interface WaitingNote {
   /** Other ids the same work may have a note under. */
   was: string[];
   title: string;
+  /** The reference as a paper prints it. */
+  printed?: string;
   note: string;
   /** The saved note it was made to. */
   base: string;
@@ -116,7 +118,7 @@ export async function saveNote(w: WaitingNote, passcode?: string): Promise<Saved
 }
 
 async function post(w: WaitingNote, passcode?: string): Promise<SavedNote> {
-  const body = JSON.stringify({ id: w.id, was: w.was, note: w.note, base: w.base, paper_title: w.title });
+  const body = JSON.stringify({ id: w.id, was: w.was, note: w.note, base: w.base, paper_title: w.title, printed: w.printed });
   try {
     const res = await fetch("/api/paper-notes", {
       method: "POST",
@@ -144,5 +146,27 @@ export async function sendWaitingNotes(): Promise<void> {
     // As it is now: it may have been changed or saved since.
     const w = readWaiting()[key];
     if (w && (await saveNote(w)).state === "saved") dropWaiting([w.id], w.note);
+  }
+}
+
+export interface ListedNote {
+  id: string;
+  note: string;
+  title: string | null;
+  printed: string | null;
+  doi: string | null;
+}
+
+/** Every note on a cited work, the last changed first, once the saves on their way are in; null when it cannot be read. */
+export async function listNotes(): Promise<ListedNote[] | null> {
+  while (onTheirWay.size) await Promise.allSettled([...onTheirWay.values()]);
+  try {
+    const res = await fetch("/api/paper-notes?all=1", { cache: "no-store", signal: timeoutSignal(20000) });
+    const data = (res.headers.get("content-type") || "").includes("application/json") ? ((await res.json()) as Record<string, unknown>) : null;
+    const kind = classifyGet(res.status, data);
+    if (kind === "unconfigured") return [];
+    return kind === "ok" && Array.isArray(data?.notes) ? (data.notes as ListedNote[]).filter((n) => typeof n?.id === "string" && typeof n.note === "string") : null;
+  } catch {
+    return null;
   }
 }
