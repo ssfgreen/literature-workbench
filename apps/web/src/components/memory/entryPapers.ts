@@ -35,6 +35,11 @@ const NONE: ReadonlyMap<string, EntryPaper> = new Map();
 
 /** The papers behind those of `ids` the catalogue does not know. The reading lists are read only when there are some. */
 export function useEntryPapers(ids: readonly string[], nodes: ReadonlyMap<string, PaperNode>): ReadonlyMap<string, EntryPaper> {
+  return useEntryPapersLoad(ids, nodes).papers;
+}
+
+/** As useEntryPapers, with whether the reading lists are still being read. */
+export function useEntryPapersLoad(ids: readonly string[], nodes: ReadonlyMap<string, PaperNode>): { papers: ReadonlyMap<string, EntryPaper>; loading: boolean } {
   const [seeds, setSeeds] = useState<readonly ProjectSeed[] | null>(null);
   const unknown = nodes.size ? [...new Set(ids)].filter((id) => !nodes.has(id)).join("\n") : "";
   useEffect(() => {
@@ -49,5 +54,6 @@ export function useEntryPapers(ids: readonly string[], nodes: ReadonlyMap<string
       live = false;
     };
   }, [unknown, seeds]);
-  return useMemo(() => (unknown && seeds ? entryPapers(unknown.split("\n"), seeds, [...nodes.values()]) : NONE), [unknown, seeds, nodes]);
+  const papers = useMemo(() => (unknown && seeds ? entryPapers(unknown.split("\n"), seeds, [...nodes.values()]) : NONE), [unknown, seeds, nodes]);
+  return { papers, loading: !!unknown && !seeds };
 }

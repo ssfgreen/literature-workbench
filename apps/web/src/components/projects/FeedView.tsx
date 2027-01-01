@@ -1,4 +1,5 @@
-// The Feed view of a project: its idea cards as one column to scroll, each in a shape that suits
+// The Feed view of a project, in two parts: the owner's own highlights and notes (OwnFeed.tsx), which it
+// opens on, and the rest of this file: the project's idea cards as one column to scroll, each in a shape that suits
 // its quotation, with some brought together as a pair or a thread on one keyword.
 //
 // Three voices are on a card and each is marked with its own small icon: the authors' words (the
@@ -15,6 +16,8 @@ import {
 import { composePrompt } from "../../utils/memoryStore";
 import type { ProjectCtx } from "./ctx";
 import type { HeaderSlotProps } from "./ProjectHeader";
+import { OwnFeed } from "./OwnFeed";
+import { Svg } from "./feedParts";
 import "./feed.css";
 
 /** The header row shows nothing of the feed's own: its tabs sit above the column. */
@@ -25,12 +28,6 @@ const PAGE = 12;
 
 type Voice = "author" | "agent" | "you";
 const VOICE_LABEL: Record<Voice, string> = { author: "The authors' words", agent: "AI summary (agent draft)", you: "Your comment" };
-
-const Svg: React.FC<{ children: React.ReactNode; size?: number; fill?: string }> = ({ children, size = 20, fill = "none" }) => (
-  <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    {children}
-  </svg>
-);
 
 /** The small mark at the start of a block of text that says whose words they are. */
 const VoiceIcon: React.FC<{ voice: Voice }> = ({ voice }) => (
@@ -59,7 +56,34 @@ const todayKey = (): string => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 };
 
+/** Which feed is open, kept while the page lives so that coming back from a paper finds it again. Mine to begin with. */
+let openFeed: "mine" | "ideas" = "mine";
+
 export const FeedView: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
+  const [which, setWhich] = useState(openFeed);
+  const choose = (to: typeof which) => {
+    openFeed = to;
+    setWhich(to);
+  };
+  return (
+    <div className="fd-root">
+      <div className="fd-col">
+        <div className="fd-which" role="group" aria-label="Which feed">
+          <button type="button" aria-pressed={which === "mine"} onClick={() => choose("mine")}>
+            My highlights
+          </button>
+          <button type="button" aria-pressed={which === "ideas"} onClick={() => choose("ideas")}>
+            Idea cards
+          </button>
+        </div>
+        {which === "mine" ? <OwnFeed key={`${ctx.seed.id}|${ctx.section ?? ""}`} ctx={ctx} /> : <IdeasFeed ctx={ctx} />}
+      </div>
+    </div>
+  );
+};
+
+/** The project's idea cards: an agent's pick of passages, with what the owner liked, saved and wrote on them. */
+const IdeasFeed: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const { seed, links } = ctx;
   const project = seed.notes_from ?? seed.id;
   const desk = useDesk(project);
@@ -107,8 +131,7 @@ export const FeedView: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   }, [hasMore, shown]);
 
   return (
-    <div className="fd-root">
-      <div className="fd-col">
+    <>
         <div className="fd-top">
           <div className="fd-tabs" role="group" aria-label="Which ideas">
             {(
@@ -159,8 +182,7 @@ export const FeedView: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
             That is all {cards.length} {cards.length === 1 ? "idea" : "ideas"} for today. The order changes each day.
           </p>
         )}
-      </div>
-    </div>
+    </>
   );
 };
 

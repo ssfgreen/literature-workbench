@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { notesPlain } from "../src/utils/notesText.ts";
+import { notesPlain, simplerNote, unescaped } from "../src/utils/notesText.ts";
 
 test("notesPlain: Markdown marks drop away, the words stay", () => {
   assert.equal(notesPlain("## Key claim\n\n**Offloading** helps *only* when `x` is <u>low</u>.\n- one\n- two"), "Key claim Offloading helps only when x is low. one two");
@@ -40,4 +40,10 @@ test("notesPlain: escaped characters stay as they are", () => {
 test("notesPlain: plain notes with _ or * inside words are left alone", () => {
   assert.equal(notesPlain("check NASA_TLX_raw and 2*3*4 effect"), "check NASA_TLX_raw and 2*3*4 effect");
   assert.equal(notesPlain("a **bold** and _soft_ word"), "a bold and soft word");
+});
+
+test("a note for the feed keeps its words and loses what the small reader does not know", () => {
+  const md = "See [the rota](https://example.org/x), H<sub>2</sub>O, ~~not~~ and 5 \\* 3 \\* 2 **bold** \\<b>";
+  assert.equal(unescaped(simplerNote(md)), "See the rota, H2O, not and 5 * 3 * 2 **bold** <b>");
+  assert.ok(!simplerNote("\\*a\\*").includes("*"), "an escaped star is no emphasis");
 });

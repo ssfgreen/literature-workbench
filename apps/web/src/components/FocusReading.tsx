@@ -970,7 +970,7 @@ export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | n
     shell.current?.scrollTo?.(0, 0);
   }, [paperId]);
   useEffect(() => {
-    if (mark) revealMark(mark);
+    if (mark) revealMark(mark, paperId);
     return cancelReveal;
   }, [paperId, mark]);
   return (

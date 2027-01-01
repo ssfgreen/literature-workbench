@@ -35,6 +35,7 @@ import {
   newSchedule,
 } from "@lit-workbench/core/dist/memory.js";
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
+import { readHighlights } from "../_highlights.js";
 
 const CREATE = [
   `CREATE TABLE IF NOT EXISTS memory_prompts (
@@ -101,7 +102,6 @@ const BAD_PROMPT = "Bad prompt.";
 const BAD_GRADE = "Bad grade.";
 const BAD_DAY = "This device's date looks wrong.";
 
-const isMissing = (err) => /no such (table|column)/i.test(err instanceof Error ? err.message : String(err));
 const isId = (v) => typeof v === "string" && MEMORY_ID.test(v);
 const utcDay = () => new Date().toISOString().slice(0, 10);
 /** No time zone is more than a day ahead of UTC. */
@@ -189,38 +189,6 @@ const promptOut = (r) => ({
   updated_at: String(r.updated_at),
 });
 
-const zoteroHighlights = (where) => `SELECT 'zotero' AS kind, attachment_key || '/' || key AS ref, paper_id, text AS quote, comment, colour_class AS colour,
-          page_index + 1 AS page, date_modified AS at
-     FROM zotero_annotations WHERE type IN ('highlight', 'underline') AND length(text) >= 12 ${where}
-     ORDER BY date_modified DESC, key LIMIT 300`;
-
-// The owner's highlights, a query for each place they are made in, with one to fall back on. A highlight
-// made on an abstract here and pushed to Zotero comes back as a Zotero row: it is listed once, as the
-// abstract's. Without that table (or its zotero_key) there is nothing to leave out.
-const HIGHLIGHTS = [
-  // Without the title column (the highlights API adds it), no title.
-  ["paper_title", "NULL"].map((title) => `SELECT 'abstract' AS kind, id AS ref, paper_id, quote, comment, colour, NULL AS page, updated_at AS at, ${title} AS title
-     FROM abstract_highlights WHERE deleted_at IS NULL ORDER BY updated_at DESC, id LIMIT 200`),
-  [
-    zoteroHighlights("AND key NOT IN (SELECT zotero_key FROM abstract_highlights WHERE zotero_key IS NOT NULL AND deleted_at IS NULL)"),
-    zoteroHighlights(""),
-  ],
-  [`SELECT 'text' AS kind, id AS ref, work_id AS paper_id, quote, comment, color AS colour, page, updated_at AS at
-     FROM paper_marks ORDER BY updated_at DESC, id LIMIT 100`],
-];
-
-const highlightOut = (r) => ({
-  kind: String(r.kind),
-  ref: String(r.ref),
-  paper_id: String(r.paper_id),
-  quote: String(r.quote),
-  comment: strOrNull(r.comment),
-  colour: String(r.colour),
-  page: intOrNull(r.page),
-  when: String(r.at ?? ""),
-  ...(r.title ? { title: String(r.title) } : {}),
-});
-
 /**
  * The handler, with its database calls passed in so that the tests can run it against a local libSQL
  * file. The deployed function uses the shared client in _db.js.
@@ -243,38 +211,6 @@ export function createMemoryHandler(deps = { dbConfigured, query, writeBatch }) 
       prompts: rows.map(promptOut),
       stats: { counted_30: Number(counts.counted), remembered_30: Number(counts.remembered) },
     };
-  }
-
-  /** Titles from the screening log, by its record ids; none without that table. */
-  async function titlesOf(ids) {
-    if (!ids.length) return new Map();
-    try {
-      const rows = await deps.query(`SELECT id, title FROM screening_log WHERE title <> '' AND id IN (${ids.map(() => "?").join(", ")})`, ids);
-      return new Map(rows.map((r) => [String(r.id), String(r.title)]));
-    } catch (err) {
-      if (isMissing(err)) return new Map();
-      throw err;
-    }
-  }
-
-  async function highlights() {
-    const lists = await Promise.all(
-      HIGHLIGHTS.map(async (queries) => {
-        for (const sql of queries) {
-          try {
-            return (await deps.query(sql)).map(highlightOut);
-          } catch (err) {
-            if (!isMissing(err)) throw err;
-          }
-        }
-        return [];
-      }),
-    );
-    const time = (h) => Date.parse(h.when) || 0;
-    const all = lists.flat().sort((a, b) => time(b) - time(a));
-    // A work set aside in screening is not in the graph, so the page would only have its id to show.
-    const titles = await titlesOf([...new Set(all.map((h) => h.paper_id))]);
-    return all.map((h) => (titles.has(h.paper_id) ? { ...h, title: titles.get(h.paper_id) } : h));
   }
 
   /** The rows of `table` whose `column` is one of `ids`, by that column. */
@@ -389,7 +325,7 @@ export function createMemoryHandler(deps = { dbConfigured, query, writeBatch }) 
         return await write(req, res);
       }
       await ensureTables();
-      if (req.query?.highlights === "1") return res.status(200).json({ ok: true, configured: true, highlights: await highlights() });
+      if (req.query?.highlights === "1") return res.status(200).json({ ok: true, configured: true, highlights: await readHighlights(deps.query) });
       return res.status(200).json({ ok: true, configured: true, ...(await everything()) });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : "Could not reach the database." });

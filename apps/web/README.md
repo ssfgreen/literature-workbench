@@ -48,7 +48,16 @@ Read, then a project, then Desk, lays the project out as a desk of index cards t
 
 ## Feed view
 
-Read, then a project, then Feed, shows the same idea cards as one column to scroll: a quick way to get to grips with a list, on a desk or a phone. It reads `/api/idea-cards` like the Desk and adds nothing to a card.
+Read, then a project, then Feed, opens on My highlights: a set of 20 of your own highlights and notes for the day, each with its type, its paper and a line that says why it is there. Idea cards, beside it, is the feed of the project's idea cards described further down. How the set is chosen, and what is a guess in it, is in [docs/specs/own-feed.md](../../docs/specs/own-feed.md).
+
+- Each card is laid out by how long its quotation and its comment are: a few words as a term, a short quotation large, a comment that answers it or leads it, a margin note, a folded long passage, a section of a note, or two papers side by side.
+- Tap the line under a card to see its score in parts. How these are chosen, at the top, has a slider for each part and turns off the hiding of comments on highlights that come back.
+- The arrows ask for more or less like it, the question mark writes a Memory prompt from it, and the cross hides it (with Undo). The paper's title opens the passage in the abstract or the full text, and Back returns to the same place in the feed.
+- It reads and writes `/api/own-feed`. What was shown and answered is kept in the table `own_feed_events`; highlights and notes are never changed.
+
+### Idea cards
+
+The second tab shows the same idea cards as one column to scroll: a quick way to get to grips with a list, on a desk or a phone. It reads `/api/idea-cards` like the Desk and adds nothing to a card.
 
 - A card takes its shape from its own quotation: a short one stands alone in large type, one that gives a percentage leads with the figure, a long passage is folded with "Read the whole passage", and the rest lead with the idea line. Where a keyword runs through several papers, some of its cards are brought together: a thread of three or four quotations in order of year, or two takes from papers ten or more years apart.
 - Whose words are which is marked on every block of text with a small icon: the authors' words (the verbatim quotation, always in the serif face), the AI summary (the card's idea line, an agent draft) and your own comment.

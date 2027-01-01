@@ -33,6 +33,23 @@ export async function settleTable(deps, table, { column = "paper_id", where = ""
   }
 }
 
+/** As currentId, for many at once: only those that have moved on. */
+export async function currentIds(deps, ids) {
+  const out = new Map();
+  try {
+    for (let i = 0; i < ids.length; i += 400) {
+      const some = ids.slice(i, i + 400);
+      const rows = await deps.query(`SELECT s.id, p.id AS now FROM screening_log s JOIN papers p ON p.id = s.paper_id WHERE s.decision = 'include' AND s.id IN (${some.map(() => "?").join(", ")})`, some);
+      for (const r of rows) out.set(String(r.id), String(r.now));
+      const cited = some.filter((id) => !out.has(id) && isCitedWorkId(id));
+      if (cited.length) for (const [old, now] of await recordsByIdentifier(deps, cited)) out.set(old, now);
+    }
+  } catch {
+    // As for one: the rest stay under the id they have.
+  }
+  return out;
+}
+
 /** The id of the record the database now has of one work, by the same rules; its own id when there is no other. */
 export async function currentId(deps, id) {
   if (!id.startsWith("scr-")) return id;

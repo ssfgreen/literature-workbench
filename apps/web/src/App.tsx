@@ -206,13 +206,13 @@ export const App: React.FC = () => {
   const [review, setReview] = useState(initial.review ?? false);
   // The tab the paper page was opened from, for its Back button.
   const [pageFrom, setPageFrom] = useState<TabKey>("graph");
-  const openPaperPage = (id: string) => {
+  const openPaperPage = (id: string, markId?: string) => {
     if (tab !== "paper") setPageFrom(tab);
     setSelectedId(id);
     setTab("paper");
     setReader(false);
     setReaderAt(null);
-    setMark(null);
+    setMark(markId ?? null);
   };
   // Focus reading: the paper's full text with the agent's key passages (?tab=paper&reader=1).
   const [reader, setReader] = useState(initial.reader);
@@ -1646,6 +1646,7 @@ export const App: React.FC = () => {
           <ProjectView
             list={readingList}
             nodes={allNodesMap}
+            papersPending={data.partial === "core" && bgStatus.kind !== "error"}
             onOpenPage={openPaperPage}
             onOpenReader={openReader}
             onSelectPaper={showInGraph}

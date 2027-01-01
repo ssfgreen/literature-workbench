@@ -36,7 +36,8 @@ function localHandler(configured = true) {
   return { call, post: (update: unknown[]) => call("POST", { project: "example-project", update }), cleanup };
 }
 
-const withoutTime = (rows: ProjectEntryState[]) => rows.map(({ updated_at: _t, ...rest }) => rest);
+/** Without the clock: that a note has its own time still counts. */
+const withoutTime = (rows: ProjectEntryState[]) => rows.map(({ updated_at: _t, notes_updated_at, ...rest }) => ({ ...rest, dated: notes_updated_at !== undefined }));
 
 test("cleanUpdates takes the key priority on a list's own row", () => {
   const own = [{ entry_id: "list:dis2027-p1:a", priority: "key" }];
@@ -107,6 +108,19 @@ test("the guard on a real database: a stale write is refused and the newer text 
     // Another project's rows are its own.
     const other = await call("GET", undefined, { project: "other" });
     assert.deepEqual(other.body.rows, []);
+  } finally {
+    cleanup();
+  }
+});
+
+test("a change of status leaves the time of the note as it was", async () => {
+  const { post, cleanup } = localHandler();
+  try {
+    const noted = (await post([{ entry_id: "a", notes: "first", base_rev: 0 }])).body.rows[0];
+    await new Promise((r) => setTimeout(r, 5));
+    const done = (await post([{ entry_id: "a", status: "done" }])).body.rows[0];
+    assert.equal(done.notes_updated_at, noted.notes_updated_at);
+    assert.notEqual(done.updated_at, noted.updated_at);
   } finally {
     cleanup();
   }
