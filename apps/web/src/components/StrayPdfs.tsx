@@ -131,9 +131,10 @@ const OpenStray: React.FC<{ stray: StrayPdf; busy: boolean; act: Act; find: (tex
         )}
       </p>
       {stray.action !== null && stray.action !== "duplicate" && stray.reasons.length > 0 && <p className="stray-note">Please check: {stray.reasons.join(" ")}</p>}
+      {stray.action === null && stray.reasons.length > 0 && <p className="stray-note">{stray.reasons.join(" ")}</p>}
       <div className="stray-buttons">
         {stray.action === "attach" && (
-          <button type="button" className="discover-action is-main" disabled={busy} onClick={() => void act({ do: "attach", key: stray.key })}>
+          <button type="button" className="discover-action is-main" disabled={busy} onClick={() => void act({ do: "attach", key: stray.key, target: target?.key })}>
             File it there
           </button>
         )}
@@ -143,7 +144,7 @@ const OpenStray: React.FC<{ stray: StrayPdf; busy: boolean; act: Act; find: (tex
           </button>
         )}
         {stray.action === "duplicate" && (
-          <button type="button" className="discover-action is-main" disabled={busy} onClick={() => void act({ do: "bin", key: stray.key })}>
+          <button type="button" className="discover-action is-main" disabled={busy} onClick={() => void act({ do: "bin", key: stray.key, target: target?.key })}>
             Move this copy to the bin
           </button>
         )}
@@ -176,18 +177,19 @@ export const StrayPdfs: React.FC<{ settledJob?: string | null }> = ({ settledJob
     void load();
   }, [load, settledJob]);
 
-  const ask = async (body: StrayRequest, passcode?: string) => {
+  /** `again`: what to do with the passcode once it is typed. */
+  const ask = async (body: StrayRequest, passcode: string | undefined, again: (code: string) => void) => {
     setBusy(true);
     setSaid(null);
     const r = await askStrays(body, passcode);
     setBusy(false);
-    if (r.passcodeRequired) setBlocked(() => (c: string) => void (body.do === "find" ? ask(body, c) : act(body, c)));
+    if (r.passcodeRequired) setBlocked(() => again);
     else setBlocked(null);
     if (!r.ok && !(r.passcodeRequired && !passcode)) setSaid({ text: r.error || "That did not work. Try again.", bad: true });
     return r;
   };
   const act = async (body: StrayRequest, passcode?: string) => {
-    const r = await ask(body, passcode);
+    const r = await ask(body, passcode, (c) => void act(body, c));
     if (r.passcodeRequired) return false;
     if (r.ok && r.under && body.do !== "bin") setSaid({ text: `Filed under “${r.under}”${r.existing ? ", which Zotero had already" : ""}. The next Zotero sync brings it in here.`, bad: false });
     else if (r.ok && body.do === "bin") setSaid({ text: "Moved to Zotero’s bin.", bad: false });
@@ -195,10 +197,14 @@ export const StrayPdfs: React.FC<{ settledJob?: string | null }> = ({ settledJob
     await load();
     return r.ok;
   };
-  const find = async (text: string) => {
-    const r = await ask({ do: "find", text });
-    return r.ok ? (r.records ?? []) : null;
-  };
+  const find = (text: string) =>
+    new Promise<StrayItem[] | null>((resolve) => {
+      const go = async (passcode?: string) => {
+        const r = await ask({ do: "find", text }, passcode, (c) => void go(c));
+        if (!r.passcodeRequired) resolve(r.ok ? (r.records ?? []) : null);
+      };
+      void go();
+    });
 
   if (!list || !list.strays.length) return null;
   const waiting = list.strays.filter((s) => s.state === "open");
@@ -237,7 +243,8 @@ export const StrayPdfs: React.FC<{ settledJob?: string | null }> = ({ settledJob
         {waiting.length > 0 && (
           <ul className="stray-list">
             {waiting.map((s) => (
-              <OpenStray key={`${s.key}-${s.updated_at}`} stray={s} busy={busy} act={act} find={find} />
+              // (Not by when it was updated: the worker does that each run, and a form being filled in would be cleared.)
+              <OpenStray key={`${s.key}-${s.action}-${s.target?.key ?? s.item?.title ?? ""}`} stray={s} busy={busy} act={act} find={find} />
             ))}
           </ul>
         )}

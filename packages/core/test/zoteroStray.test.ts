@@ -10,6 +10,7 @@ import {
   findRecords,
   identifyStray,
   planStray,
+  recoverStray,
   printedIds,
   undoStray,
   type StrayEvidence,
@@ -105,6 +106,35 @@ test("found by title: sure when title and every author are on the page and there
   assert.match(await unsure(ev({ pages: [`Supplementary material for\n${PAGE}`] }), [work()]), /beside it/);
   // The preprint of it is the same work, not a second version to choose between.
   assert.equal((await identifyStray(ev(), sources([work(), work({ DOI: "10.2139/ssrn.1", type: "posted-content" })]))).sure, true);
+});
+
+test("another paper whose title this one's contains, or differs from by a number, is never certain", async () => {
+  const older = work({ DOI: "10.1234/old.1", title: ["Calibrated trust in library gadgets"], issued: { "date-parts": [[2004]] } });
+  const pdf = (title: string, more = "") => ev({ pages: [`${title}\nAda Example and Ben Sample\nUniversity of Nowhere\nAbstract. We look again at the gadgets of the library, and at who trusts them.${more}`], headline: title });
+  const unsure = async (e: StrayEvidence, works: Array<ReturnType<typeof work>>) => assert.equal((await identifyStray(e, sources(works))).sure, false);
+  assert.equal((await identifyStray(pdf("Calibrated trust in library gadgets"), sources([older]))).sure, true);
+  await unsure(pdf("Calibrated trust in library gadgets: Ten years on with students"), [older]);
+  // The rest of the title is set smaller, so that only the page gives it.
+  await unsure({ ...pdf("Calibrated trust in library gadgets\nTen years on with students"), headline: "Calibrated trust in library gadgets" }, [older]);
+  await unsure(pdf("Calibrated trust in library gadgets: Part 1"), [work({ title: ["Calibrated trust in library gadgets: Part 2"] })]);
+  // A footnote names the paper it builds on, with its DOI.
+  await unsure(pdf("Calibrated trust in library gadgets: Ten years on with students", "\nExtends Example and Sample, Calibrated trust in library gadgets, doi:10.1234/old.1"), [older]);
+  // A chapter prints the DOI, title and author of its book.
+  await unsure({ ...pdf("Calibrated trust in library gadgets", "\ndoi:10.1234/old.1"), headline: "Plans" }, [work({ ...older, type: "book" })]);
+
+  // Both are known, and Zotero holds only the older: the PDF does not go under it.
+  const e = pdf("Calibrated trust in library gadgets: Ten years on with students");
+  const found = await identifyStray(e, sources([older, work({ DOI: "10.1234/new.1", title: ["Calibrated trust in library gadgets: Ten years on with students"], issued: { "date-parts": [[2020]] } })]));
+  assert.equal(found.records[0].DOI, "10.1234/new.1");
+  const plan = planStray(stray(), e, found, { entries: [entry("ENTRY001", { title: "Calibrated trust in library gadgets", DOI: "10.1234/old.1", date: "2004" })], attachments: [] });
+  assert.deepEqual([plan.action, plan.item?.DOI], ["create", "10.1234/new.1"]);
+});
+
+test("an entry matched by title alone is certain only with the same title and the same kind of record", async () => {
+  const found = await identifyStray(ev(), sources([work()]));
+  const at = (over: Record<string, unknown>) => planStray(stray(), ev(), found, { entries: [entry("ENTRY001", { DOI: "", ...over })], attachments: [] });
+  assert.deepEqual([at({}).action, at({}).sure], ["attach", true]);
+  for (const over of [{ title: "Why readers keep notes: Five small studies, ten years on" }, { itemType: "preprint" }]) assert.notEqual(at(over).action === "attach" && at(over).sure, true, JSON.stringify(over));
 });
 
 test("a comment on a paper is not the paper, though it names its DOI, title and author", async () => {
@@ -239,6 +269,29 @@ test("undoing keeps an entry that was edited or used since, and one that was the
   const again = await fileStray(y.call, "STRAY001", { kind: "attach", itemKey: "ENTRY001" });
   y.at.get("STRAY001")!.data.parentItem = "ENTRY002";
   await assert.rejects(undoStray(y.call, "STRAY001", again), StrayGoneError);
+});
+
+test("an undo that was cut short can be finished", async () => {
+  let down = true;
+  const z = library({ STRAY001: { ...PDF } }, (m, p) => (down && m === "GET" && p === "/items/NEWENTRY" ? new Error("timeout") : undefined));
+  const done = await fileStray(z.call, "STRAY001", { kind: "create", item: { itemType: "book", title: "A" } });
+  await assert.rejects(undoStray(z.call, "STRAY001", done), /timeout/);
+  down = false;
+  assert.deepEqual(await undoStray(z.call, "STRAY001", done), { entryKept: false });
+  assert.equal(z.at.get("NEWENTRY")!.data.deleted, 1);
+});
+
+test("what is about to be done is told first, can be called off, and is recognised afterwards", async () => {
+  const z = library({ STRAY001: { ...PDF } });
+  const make = { kind: "create" as const, item: { itemType: "book", title: "Notes on gadgets" } };
+  await assert.rejects(fileStray(z.call, "STRAY001", make, () => Promise.reject(new Error("no"))), /no/);
+  assert.deepEqual(z.writes, []);
+  let intent: any;
+  await fileStray(z.call, "STRAY001", make, async (i) => void (intent = { ...i, title: "Notes on gadgets" }));
+  const back = await recoverStray(z.call, "STRAY001", intent);
+  assert.deepEqual([back?.itemKey, back?.collections, back?.created], ["NEWENTRY", ["COLL0001"], undefined]);
+  // Filed by hand somewhere else instead: not ours to undo.
+  assert.equal(await recoverStray(z.call, "STRAY001", { ...intent, title: "Another work" }), null);
 });
 
 test("a PDF filed by hand meanwhile is not moved", async () => {

@@ -15,10 +15,12 @@ import {
   CREATE_STRAYS_TABLE,
   STRAY_MODE_KEY,
   StrayGoneError,
+  draftItem,
   fileStray,
   identifyStray,
   isStray,
   planStray,
+  recoverStray,
   undoStray,
   type StrayDone,
   type StrayEvidence,
@@ -34,6 +36,8 @@ import {
 const MAX_MB = 60;
 /** How much of each page is kept: enough to find the title and authors on it again. */
 const KEEP_CHARS = 3000;
+/** No further PDF is started after this long: the worker's step is stopped at 6 minutes. The rest wait for the next run. */
+const BUDGET_MS = 4 * 60_000;
 
 export interface StraysResult {
   strays: number;
@@ -42,6 +46,8 @@ export interface StraysResult {
   filed: Array<{ key: string; name: string; under: string; created: boolean }>;
   open: Array<{ key: string; name: string; action: StrayProposal["action"]; sure: boolean; to: string | null; reasons: string[] }>;
   failed: Array<{ key: string; name: string; reason: string }>;
+  /** Not reached in the time there is. */
+  waiting: number;
   auto: boolean;
   dry_run: boolean;
 }
@@ -110,12 +116,14 @@ interface Row {
   state: StrayState;
   evidence: StrayEvidence;
   found: StrayFound;
+  done: StrayDone | null;
+  updated: string;
 }
 
 async function loadRows(db: DbClient): Promise<Map<string, Row>> {
   try {
-    const { rows } = await db.execute("SELECT attachment_key, state, evidence, found FROM zotero_strays");
-    return new Map(rows.map((r) => [String(r[0]), { state: String(r[1]) as StrayState, evidence: JSON.parse(String(r[2])), found: JSON.parse(String(r[3])) }]));
+    const { rows } = await db.execute("SELECT attachment_key, state, evidence, found, done, updated_at FROM zotero_strays");
+    return new Map(rows.map((r) => [String(r[0]), { state: String(r[1]) as StrayState, evidence: JSON.parse(String(r[2])), found: JSON.parse(String(r[3])), done: r[4] ? JSON.parse(String(r[4])) : null, updated: String(r[5]) }]));
   } catch (err) {
     if (/no such table/i.test(err instanceof Error ? err.message : String(err))) return new Map();
     throw err;
@@ -140,21 +148,29 @@ export async function runStrays(opts: { dryRun?: boolean; fileSure?: boolean; on
   const base = `${zoteroApiBase()}/users/${userId}`;
   const call = zoteroCall(userId);
   const auto = Boolean(opts.fileSure) || (await readAuto(db));
-  const result: StraysResult = { strays: 0, identified: 0, filed: [], open: [], failed: [], auto, dry_run: Boolean(opts.dryRun) };
+  const result: StraysResult = { strays: 0, identified: 0, filed: [], open: [], failed: [], waiting: 0, auto, dry_run: Boolean(opts.dryRun) };
 
+  const until = Date.now() + BUDGET_MS;
+  // The list before the library: what the owner does on the site in between is then seen in Zotero, not undone here.
+  const rows = await loadRows(db);
   const attachments = (await fetchAllZoteroParallel<ZoteroApiItem>(`${base}/items?itemType=attachment`, "attachments", 4, { consistent: true })).items;
   const strays = attachments.filter((a) => isStray(a) && (!opts.only || a.key === opts.only));
   result.strays = strays.length;
-  const rows = await loadRows(db);
   const now = () => new Date().toISOString();
   if (!opts.dryRun) {
     await db.execute(CREATE_STRAYS_TABLE);
     // Filed or deleted by hand in Zotero since.
     const still = new Set(attachments.filter(isStray).map((a) => a.key));
+    const move = (key: string, row: Row, state: StrayState, done: StrayDone | null, by: string | null) =>
+      db.execute("UPDATE zotero_strays SET state = ?, done = ?, decided_by = ?, updated_at = ? WHERE attachment_key = ? AND state = ? AND updated_at = ?", [state, done ? JSON.stringify(done) : null, by, now(), key, row.state, row.updated]);
     for (const [key, row] of rows) {
-      // Filed here and taken out again in Zotero: the owner's decision, so it is left alone from now on.
-      if (row.state === "filed" && still.has(key)) await db.execute("UPDATE zotero_strays SET state = 'left', done = NULL, decided_by = 'owner', updated_at = ? WHERE attachment_key = ? AND state = 'filed'", [now(), key]);
-      if (row.state === "open" && !still.has(key)) await db.execute("UPDATE zotero_strays SET state = 'gone', updated_at = ? WHERE attachment_key = ? AND state = 'open'", [now(), key]);
+      // Filed or binned here and put back in Zotero: the owner's decision, so it is left alone from now on.
+      if ((row.state === "filed" || row.state === "binned") && still.has(key)) await move(key, row, "left", null, "owner");
+      if (row.state === "open" && !still.has(key)) {
+        const done = row.done && (await recoverStray(call, key, row.done));
+        if (done) await move(key, row, done.kind === "bin" ? "binned" : "filed", done, done.by ?? "owner");
+        else await move(key, row, "gone", null, null);
+      }
     }
   }
   const todo = strays.filter((s) => {
@@ -168,7 +184,11 @@ export async function runStrays(opts: { dryRun?: boolean; fileSure?: boolean; on
   );
   const lib: StrayLibrary = { entries, attachments };
 
-  for (const stray of todo) {
+  for (const [n, stray] of todo.entries()) {
+    if (Date.now() > until) {
+      result.waiting = todo.length - n;
+      break;
+    }
     const name = stray.data.title || stray.data.filename || stray.key;
     try {
       const had = rows.get(stray.key);
@@ -181,18 +201,23 @@ export async function runStrays(opts: { dryRun?: boolean; fileSure?: boolean; on
         result.identified++;
       }
       const proposal = planStray(stray, evidence, found, lib);
+      const t = now();
       if (!opts.dryRun) {
-        const t = now();
         await db.execute(
           `INSERT INTO zotero_strays (attachment_key, state, name, evidence, found, proposal, created_at, updated_at) VALUES (?, 'open', ?, ?, ?, ?, ?, ?)
-           ON CONFLICT (attachment_key) DO UPDATE SET state = 'open', name = excluded.name, evidence = excluded.evidence, found = excluded.found, proposal = excluded.proposal, updated_at = excluded.updated_at
+           ON CONFLICT (attachment_key) DO UPDATE SET state = 'open', name = excluded.name, evidence = excluded.evidence, found = excluded.found, proposal = excluded.proposal, done = NULL, updated_at = excluded.updated_at
            WHERE zotero_strays.state IN ('open', 'gone')`,
           [stray.key, name, JSON.stringify(evidence), JSON.stringify(found), JSON.stringify(proposal), t, t]
         );
       }
       if (auto && proposal.sure && !opts.dryRun && (proposal.action === "attach" || proposal.action === "create")) {
-        const done = await fileStray(call, stray.key, proposal.action === "attach" ? { kind: "attach", itemKey: proposal.target!.key } : { kind: "create", item: proposal.item! });
-        await recordDone(db, stray.key, { ...done, title: proposal.target?.title ?? proposal.item?.title });
+        const title = proposal.target?.title ?? proposal.item?.title;
+        const done = await fileStray(call, stray.key, proposal.action === "attach" ? { kind: "attach", itemKey: proposal.target!.key } : { kind: "create", item: proposal.item! }, async (intent) => {
+          // The owner may have settled it on the site since: then it is theirs.
+          const { affected } = await db.execute("UPDATE zotero_strays SET done = ? WHERE attachment_key = ? AND state = 'open' AND updated_at = ?", [JSON.stringify({ ...intent, title, by: "auto" }), stray.key, t]);
+          if (!affected) throw new StrayGoneError("Settled on the site meanwhile.");
+        });
+        await recordDone(db, stray.key, { ...done, title });
         // The next PDF of this run may be of the same paper.
         stray.data.parentItem = done.itemKey;
         if (done.created) entries.push({ key: done.itemKey!, version: done.itemVersion ?? 0, data: { ...(proposal.item as ZoteroApiItem["data"]), key: done.itemKey! } });
@@ -202,7 +227,15 @@ export async function runStrays(opts: { dryRun?: boolean; fileSure?: boolean; on
       result.open.push({ key: stray.key, name, action: proposal.action, sure: proposal.sure, to: whereTo(proposal), reasons: proposal.reasons });
     } catch (err) {
       if (err instanceof StrayGoneError) continue;
-      result.failed.push({ key: stray.key, name, reason: err instanceof Error ? err.message : String(err) });
+      const reason = err instanceof Error ? err.message : String(err);
+      result.failed.push({ key: stray.key, name, reason });
+      // On the list all the same, for the owner to name by hand; with no pages kept it is read again next time.
+      if (!opts.dryRun && !rows.has(stray.key)) {
+        const proposal: StrayProposal = { action: null, sure: false, reasons: [`It could not be looked up yet, and will be tried again: ${reason}`], item: draftItem({ pages: [], title: stray.data.title, filename: stray.data.filename, url: stray.data.url || undefined }), options: [] };
+        await db
+          .execute("INSERT OR IGNORE INTO zotero_strays (attachment_key, state, name, evidence, found, proposal, created_at, updated_at) VALUES (?, 'open', ?, ?, ?, ?, ?, ?)", [stray.key, name, JSON.stringify({ pages: [] }), JSON.stringify({ records: [], sure: false, reasons: [] }), JSON.stringify(proposal), now(), now()])
+          .catch(() => undefined);
+      }
     }
   }
   return result;

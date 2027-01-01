@@ -716,6 +716,13 @@ async function resyncPaper({ apiKey, userId, body, save, token }) {
   const now = new Date().toISOString();
   // Never downgrade a confirmed PDF on the same item, or when the attachment list could not be read.
   const sameItem = zotero.zoteroItemKey === rec.zotero_item_key;
+  // A second PDF under the entry does not take the place of the one the paper was converted from.
+  if (zotero.zoteroPdfKey) {
+    const pdfByParent = new Map([[zotero.zoteroItemKey, { key: zotero.zoteroPdfKey, filename: zotero.pdfFilename }]]);
+    await keepConvertedPdfs({ apiKey, userId, papers: [rec], pdfByParent });
+    const use = pdfByParent.get(zotero.zoteroItemKey);
+    if (use.key !== zotero.zoteroPdfKey) Object.assign(zotero, { zoteroPdfKey: use.key, pdfFilename: use.filename, pdfSyncedToCloud: true });
+  }
   const hasPdf = zotero.hasPdf || (rec.zotero_status === "in_zotero_pdf" && (sameItem || zotero.pdfKnown === false));
   const changed = applyZoteroState(
     rec,

@@ -12,9 +12,9 @@ process.env.TURSO_DATABASE_URL = turso.url;
 process.env.ZOTERO_API_KEY = "test-key-not-real";
 process.env.ZOTERO_API_BASE = "https://zotero.example";
 
-/** A one page PDF of Helvetica lines. */
+/** A one page PDF of Helvetica lines, the first of them larger. */
 function textPdf(lines: string[]): string {
-  const content = `BT /F1 11 Tf 60 720 Td 14 TL\n${lines.map((l) => `(${l.replace(/[\\()]/g, "\\$&")}) Tj T*`).join("\n")}\nET`;
+  const content = `BT /F1 11 Tf 60 720 Td 14 TL\n${lines.map((l, i) => `/F1 ${i ? 11 : 18} Tf (${l.replace(/[\\()]/g, "\\$&")}) Tj T*`).join("\n")}\nET`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -55,6 +55,8 @@ let items: Map<string, Item>;
 let version: number;
 let log: string[];
 let crossrefDown: boolean;
+/** Called with every request to Zotero, before it is answered. */
+let meanwhile: (request: string) => void = () => undefined;
 const attachment = (filename: string, over = {}) => ({ itemType: "attachment", linkMode: "imported_file", contentType: "application/pdf", title: filename, filename, md5: filename, tags: [], collections: ["COLL0001"], ...over });
 const add = (key: string, data: Record<string, any>) => items.set(key, { version: ++version, data: { key, ...data } });
 const writes = () => log.filter((l) => !l.startsWith("GET"));
@@ -64,6 +66,7 @@ beforeEach(() => {
   version = 10;
   log = [];
   crossrefDown = false;
+  meanwhile = () => undefined;
   add("STRAY001", attachment("one.pdf"));
   add("STRAY002", attachment("two.pdf"));
   turso.db.exec("DROP TABLE IF EXISTS zotero_strays; CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT); DELETE FROM meta;");
@@ -83,6 +86,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (url.hostname !== "zotero.example") return realFetch(input, init);
   const method = init?.method ?? "GET";
   log.push(`${method} ${url.pathname}`);
+  meanwhile(`${method} ${url.pathname}${url.search}`);
   if (url.pathname === "/keys/current") return json({ userID: 1 });
   const [, key, sub] = url.pathname.match(/^\/users\/1\/items(?:\/(\w+))?(?:\/(\w+))?$/) ?? [];
   const shown = ([k, i]: [string, Item]) => ({ key: k, version: i.version, data: i.data, meta: { numChildren: [...items.values()].filter((c) => c.data.parentItem === k).length } });
@@ -161,13 +165,49 @@ test("taken out of its entry by hand in Zotero, it is left alone; filed by hand,
   assert.deepEqual(rows(), { STRAY001: "left", STRAY002: "gone" });
 });
 
+test("what the owner does on the site during a run stands", async () => {
+  // Filed on the site just before the library is read: the undo it needs is kept.
+  await runStrays();
+  const done = JSON.stringify({ kind: "attach", itemKey: "ENTRY001", collections: ["COLL0001"] });
+  add("ENTRY001", { itemType: "book", title: "Notes" });
+  meanwhile = (r) => {
+    if (!r.includes("itemType=attachment") || items.get("STRAY002")!.data.parentItem) return;
+    items.get("STRAY002")!.data.parentItem = "ENTRY001";
+    turso.db.prepare("UPDATE zotero_strays SET state = 'filed', done = ?, updated_at = '2027' WHERE attachment_key = 'STRAY002'").run(done);
+  };
+  await runStrays();
+  assert.deepEqual({ ...turso.db.prepare("SELECT state, done FROM zotero_strays WHERE attachment_key = 'STRAY002'").get() }, { state: "filed", done });
+
+  // "Leave it as it is", pressed while it is about to be filed.
+  meanwhile = (r) => {
+    if (r === "GET /users/1/items/STRAY001") turso.db.exec("UPDATE zotero_strays SET state = 'left', updated_at = '2027' WHERE attachment_key = 'STRAY001'");
+  };
+  log = [];
+  assert.deepEqual((await runStrays({ fileSure: true })).filed, []);
+  assert.deepEqual(writes(), []);
+  assert.equal(rows().STRAY001, "left");
+});
+
+test("filed, but the run was stopped before it was written down: the next one finds it, and it can be undone", async () => {
+  await runStrays({ fileSure: true });
+  const { itemKey, created, itemVersion, ...intent } = JSON.parse(String(turso.db.prepare("SELECT done FROM zotero_strays WHERE attachment_key = 'STRAY001'").get()!.done));
+  turso.db.prepare("UPDATE zotero_strays SET state = 'open', done = ? WHERE attachment_key = 'STRAY001'").run(JSON.stringify(intent));
+  await runStrays();
+  assert.equal(rows().STRAY001, "filed");
+  await undoStrayRun("STRAY001");
+  assert.equal(items.get("STRAY001")!.data.parentItem, false);
+});
+
 test("when an index does not answer, the PDF is a failure to try again, not one that is not known", async () => {
   crossrefDown = true;
   add("STRAY003", attachment("three.pdf"));
   FILES.STRAY003 = textPdf(["Another paper of some length on notes", "Ada Example", "doi:10.1234/other.2", filler, filler]);
   const res = await runStrays({ only: "STRAY003" });
   assert.equal(res.failed.length, 1);
-  assert.deepEqual(rows(), {});
+  // It is on the list with the reason, and looked up again next time.
+  assert.match(String(turso.db.prepare("SELECT proposal FROM zotero_strays").get()!.proposal), /tried again/);
+  crossrefDown = false;
+  assert.equal((await runStrays({ only: "STRAY003" })).identified, 1);
 });
 
 test("a second PDF filed under an entry does not replace the one the paper was converted from", async () => {

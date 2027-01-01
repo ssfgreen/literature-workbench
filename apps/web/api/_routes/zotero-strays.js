@@ -5,10 +5,10 @@
 // here the owner settles the ones it was not sure of, and can undo what was done.
 //
 //   GET                                -> { ok, configured, auto, strays: [...] }
-//   POST { do: "attach", key }         -> files the PDF under the entry proposed
+//   POST { do: "attach", key, target } -> files the PDF under the entry proposed (`target`: the one that was shown)
 //   POST { do: "create", key, item }   -> files it under a new entry with these details, or under the one Zotero
 //                                         has for them already (`existing: true`)
-//   POST { do: "bin", key }            -> moves the PDF to Zotero's bin: only for a second copy of a filed one
+//   POST { do: "bin", key, target }    -> moves the PDF to Zotero's bin: only for a second copy of a filed one
 //   POST { do: "leave" | "reopen", key }
 //   POST { do: "undo", key }           -> puts everything back; the PDF is then left alone
 //   POST { do: "find", text }          -> { ok, records } for a DOI, an arXiv id or a title
@@ -19,7 +19,7 @@
 
 import { normalizeTitle } from "@lit-workbench/core/dist/normalize.js";
 import { formatCreators, parseYear, zoteroItemArxivId, zoteroItemDoi } from "@lit-workbench/core/dist/zoteroItem.js";
-import { STRAY_MODE_KEY, StrayGoneError, cleanItem, fileStray, findRecords, undoStray } from "@lit-workbench/core/dist/zoteroStray.js";
+import { STRAY_MODE_KEY, StrayGoneError, cleanItem, fileStray, findRecords, sameTitle, undoStray } from "@lit-workbench/core/dist/zoteroStray.js";
 import { dbConfigured, parseBody, passcodeOk, query } from "../_db.js";
 import { parseJsonSafe } from "../_http.js";
 import { checkPaperInZotero, resolveZoteroUserId, zoteroCall } from "../_zotero.js";
@@ -27,6 +27,8 @@ import { checkPaperInZotero, resolveZoteroUserId, zoteroCall } from "../_zotero.
 const KEY_PATTERN = /^[A-Z0-9]{8}$/;
 /** How long what was done stays on the list, to be undone. */
 const DONE_DAYS = 30;
+
+class SettledError extends Error {}
 
 const noTable = (err) => /no such table/i.test(err instanceof Error ? err.message : String(err));
 
@@ -91,7 +93,13 @@ async function existingEntry(zotero, item) {
   // A title in another script cannot be compared; with no identifier either there is nothing to go by.
   if (!doi && !arxivId && !normalizeTitle(item.title)) return null;
   const hit = await checkPaperInZotero({ ...zotero, doi, arxivId, title: item.title, authors: formatCreators(item.creators), year: parseYear(item.date) });
-  return hit.found ? { key: hit.zoteroItemKey, title: hit.title } : null;
+  if (!hit.found) return null;
+  // The same work by identifier, or by its title with none that differs. Anything less like it is another
+  // work or version: the owner has said which this is, and may just have turned that one down.
+  const same = (a, b) => Boolean(a && b) && String(a).toLowerCase() === String(b).toLowerCase();
+  const differ = (a, b) => Boolean(a && b) && !same(a, b);
+  const is = same(hit.doi, doi) || same(hit.arxivId, arxivId) || (sameTitle(hit.title, item.title) && !differ(hit.doi, doi) && !differ(hit.arxivId, arxivId));
+  return is ? { key: hit.zoteroItemKey, title: hit.title } : null;
 }
 
 export default async function handler(req, res) {
@@ -142,7 +150,8 @@ export default async function handler(req, res) {
 
     if (body.do === "leave" || body.do === "reopen") {
       const state = body.do === "leave" ? "left" : "open";
-      await settle(key, state, null);
+      const set = await query("UPDATE zotero_strays SET state = ?, done = NULL, decided_by = 'owner', updated_at = ? WHERE attachment_key = ? AND state = ? RETURNING state", [state, new Date().toISOString(), key, row.state]);
+      if (!set.length) return bad(409, "This PDF has been dealt with already.");
       return res.status(200).json({ ok: true, state });
     }
 
@@ -155,9 +164,16 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true, state: "left", entryKept });
       }
       const proposal = parseJsonSafe(row.proposal, {}) ?? {};
+      // Written down before Zotero is changed: if this request is cut short, the worker finds out what was done.
+      const before = (title) => async (intent) => {
+        const set = await query("UPDATE zotero_strays SET done = ?, updated_at = ? WHERE attachment_key = ? AND state = 'open' RETURNING state", [JSON.stringify({ ...intent, title, by: "owner" }), new Date().toISOString(), key]);
+        if (!set.length) throw new SettledError("This PDF has been dealt with already.");
+      };
+      // The worker may have thought again since the page was loaded.
+      if ((body.do === "attach" || body.do === "bin") && proposal.target?.key && body.target !== proposal.target.key) return bad(409, "What is proposed for this PDF has changed. Look again.");
       if (body.do === "bin") {
         if (proposal.action !== "duplicate" || !proposal.copyOf) return bad(400, "Only a second copy of a filed PDF is moved to the bin from here.");
-        const done = await fileStray(call, key, { kind: "bin", copyOf: proposal.copyOf });
+        const done = await fileStray(call, key, { kind: "bin", copyOf: proposal.copyOf }, before(proposal.target?.title));
         await settle(key, "binned", { ...done, title: proposal.target?.title });
         return res.status(200).json({ ok: true, state: "binned", under: proposal.target?.title ?? null });
       }
@@ -176,10 +192,11 @@ export default async function handler(req, res) {
         action = has ? { kind: "attach", itemKey: has.key } : { kind: "create", item };
         title = has?.title ?? item.title;
       }
-      const done = await fileStray(call, key, action);
+      const done = await fileStray(call, key, action, before(title));
       await settle(key, "filed", { ...done, title });
       return res.status(200).json({ ok: true, state: "filed", under: title, existing });
     } catch (err) {
+      if (err instanceof SettledError) return bad(409, err.message);
       if (!(err instanceof StrayGoneError)) throw err;
       await query("UPDATE zotero_strays SET state = 'gone', updated_at = ? WHERE attachment_key = ? AND state = ?", [new Date().toISOString(), key, row.state]);
       return res.status(409).json({ ok: false, gone: true, error: err.message });

@@ -54,9 +54,11 @@ export function readFirstPages(bytes: Uint8Array): Pages | null {
         // A drop capital or a logo is large too: the title has some length.
         const sizes = [...new Set(lines.map(size))].sort((a, b) => b - a);
         for (const s of sizes) {
-          const t = lines.filter((l) => size(l) === s).map((l) => l.text.trim()).join(" ");
+          const large = lines.filter((l) => size(l) === s);
+          const t = large.map((l) => l.text.trim()).join(" ");
           if (t.length >= 8) {
-            headline = t.slice(0, 250);
+            // More lines than a title has: the page is all of one size, which says nothing of its title.
+            headline = large.length > 7 ? "" : t.slice(0, 250);
             break;
           }
         }

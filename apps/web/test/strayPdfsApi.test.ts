@@ -31,8 +31,11 @@ before(() => {
       items.set("MADE0001", { version: 50, data: JSON.parse(String(init!.body))[0] });
       return json({ successful: { "0": { key: "MADE0001", version: 50 } } });
     }
-    if (key === "top") return searchDown ? json({}, 500) : json([...items].filter(([, i]) => !i.data.parentItem && i.data.itemType !== "attachment" && !i.data.deleted).map(([k, i]) => ({ key: k, ...i })));
+    if (key === "top") return searchDown ? json({}, 500) : json([...items].filter(([, i]) => !i.data.parentItem && !i.data.deleted).map(([k, i]) => ({ key: k, ...i })));
     if (sub === "children") return json([...items].filter(([, i]) => i.data.parentItem === key).map(([k, i]) => ({ key: k, ...i })));
+    const keys = url.searchParams.get("itemKey")?.split(",");
+    if (keys) return json(keys.filter((k) => items.has(k)).map((k) => ({ key: k, ...items.get(k)! })));
+    if (sub === "file") return new Response(null, { status: 302 });
     const it = items.get(key);
     if (!it) return json({}, 404);
     if (method === "GET") return json({ key, ...it });
@@ -104,13 +107,36 @@ test("an entry Zotero has for the paper is used, never a second one; a search th
   assert.deepEqual(writes, []);
 });
 
+test("a PDF with the paper's own title is not taken for its entry", async () => {
+  reset();
+  items.get("STRAY001")!.data.title = ITEM.title;
+  assert.equal((await ask({ do: "create", key: "STRAY001", item: ITEM })).body.ok, true);
+  assert.equal(items.get("STRAY001")!.data.parentItem, "MADE0001");
+});
+
+test("the owner's choice stands over an entry that is only like it", async () => {
+  reset();
+  items.set("ENTRY001", { version: 1, data: { ...ITEM, DOI: "10.1234/old.1" } });
+  const chosen = { ...ITEM, title: `${ITEM.title}: ten years on`, DOI: "10.1234/new.1" };
+  assert.equal((await ask({ do: "create", key: "STRAY001", item: chosen })).body.existing, false);
+  assert.equal(items.get("STRAY001")!.data.parentItem, "MADE0001");
+});
+
+test("it files only under the entry that was shown", async () => {
+  reset({ action: "attach", sure: false, reasons: [], target: { key: "ENTRY001", title: "Notes", authors: [] }, options: [] });
+  items.set("ENTRY001", { version: 1, data: { itemType: "book", title: "Notes" } });
+  assert.equal((await ask({ do: "attach", key: "STRAY001", target: "ENTRY002" })).status, 409);
+  assert.deepEqual(writes, []);
+  assert.equal((await ask({ do: "attach", key: "STRAY001", target: "ENTRY001" })).body.under, "Notes");
+});
+
 test("only a second copy can go to the bin", async () => {
   reset();
   assert.equal((await ask({ do: "bin", key: "STRAY001" })).status, 400);
   assert.deepEqual(writes, []);
   reset({ action: "duplicate", sure: false, reasons: [], target: { key: "ENTRY001", title: "Notes", authors: [] }, copyOf: "OTHERPDF", options: [] });
   items.set("OTHERPDF", { version: 1, data: { itemType: "attachment", parentItem: "ENTRY001", md5: "aaa" } });
-  assert.equal((await ask({ do: "bin", key: "STRAY001" })).body.state, "binned");
+  assert.equal((await ask({ do: "bin", key: "STRAY001", target: "ENTRY001" })).body.state, "binned");
   assert.equal(items.get("STRAY001")!.data.deleted, 1);
 });
 
@@ -146,4 +172,21 @@ test("authors as typed", () => {
   assert.deepEqual(two.map((c) => c.lastName), ["Example", "Sample"]);
   assert.equal(typedAuthors(two), "Ada B. Example; Ben Sample");
   assert.equal(byline(["A", "B", "C"], 2019), "A et al., 2019");
+});
+
+test("checking one paper keeps the PDF it was converted from, when a second is filed under its entry", async () => {
+  const { default: resync } = await import("../api/_routes/zotero-resync.js");
+  reset();
+  items.set("ENTRY001", { version: 1, data: { ...ITEM } });
+  items.get("STRAY001")!.data.parentItem = "ENTRY001";
+  items.set("INUSE001", { version: 1, data: { itemType: "attachment", contentType: "application/pdf", parentItem: "ENTRY001", md5: "bbb" } });
+  const rec = { id: "used2019", title: ITEM.title, zotero_item_key: "ENTRY001", zotero_pdf_key: "INUSE001", zotero_pdf_synced: true, zotero_status: "in_zotero_pdf", markdown_path: "_markdown/used.md" };
+  turso.db.exec("DROP TABLE IF EXISTS papers; CREATE TABLE papers (id TEXT PRIMARY KEY, data TEXT, zotero_status TEXT, zotero_item_key TEXT, zotero_pdf_key TEXT, updated_at TEXT)");
+  turso.db.prepare("INSERT INTO papers (id, data) VALUES (?, ?)").run(rec.id, JSON.stringify(rec));
+  const out = { status: 0, body: null as any };
+  const res = { setHeader() {}, getHeader() {}, status: (code: number) => ((out.status = code), { json: (b: unknown) => ((out.body = b), undefined) }) };
+  await resync({ method: "POST", body: { paperId: rec.id, title: ITEM.title, zoteroItemKey: "ENTRY001" }, headers: {}, query: {} } as never, res as never);
+  assert.equal(out.status, 200, JSON.stringify(out.body));
+  assert.equal(out.body.zotero.zoteroPdfKey, "INUSE001");
+  assert.equal(JSON.parse(String(turso.db.prepare("SELECT data FROM papers").get()!.data)).zotero_pdf_key, "INUSE001");
 });

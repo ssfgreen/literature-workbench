@@ -53,7 +53,8 @@ export interface StrayList {
 }
 
 export type StrayRequest =
-  | { do: "attach" | "bin" | "leave" | "reopen" | "undo"; key: string }
+  | { do: "attach" | "bin"; key: string; target?: string }
+  | { do: "leave" | "reopen" | "undo"; key: string }
   | { do: "create"; key: string; item: StrayItem }
   | { do: "find"; text: string }
   | { do: "auto"; on: boolean };

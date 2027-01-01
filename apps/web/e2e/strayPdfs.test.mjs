@@ -91,7 +91,7 @@ test("on a phone: confirm one, correct one, name one by hand, then undo", async 
   await box.getByLabel("Sync passcode").fill("secret");
   await box.getByRole("button", { name: "Unlock" }).tap();
   await box.getByText("Filed under “Readers and their notes”").waitFor();
-  assert.deepEqual(db.posts, [{ do: "attach", key: "STRAY001" }]);
+  assert.deepEqual(db.posts, [{ do: "attach", key: "STRAY001", target: "ENTRY001" }]);
 
   await card("STRAY002").getByRole("button", { name: "It’s something else" }).tap();
   await card("STRAY002").getByLabel("DOI, arXiv link or title").fill("10.1234/22.1");
@@ -113,6 +113,18 @@ test("on a phone: confirm one, correct one, name one by hand, then undo", async 
   await page.close();
 });
 
+test("a search made before the passcode was typed shows what it found", async () => {
+  const { page, db, box } = await open(PHONE, [stray("STRAY001", { item: { itemType: "document", title: "", creators: [] } })]);
+  db.locked = true;
+  await box.getByRole("button", { name: /1 PDF in Zotero has no entry/ }).tap();
+  await box.getByLabel("DOI, arXiv link or title").fill("gadgets");
+  await box.getByRole("button", { name: "Find" }).tap();
+  await box.getByLabel("Sync passcode").fill("secret");
+  await box.getByRole("button", { name: "Unlock" }).tap();
+  await box.getByText("Gadgets in the library").waitFor();
+  await page.close();
+});
+
 test("a second copy is offered for the bin, and the setting is the owner's to turn on", async () => {
   const { page, db, box } = await open({ viewport: { width: 1280, height: 900 } }, [stray("STRAY001", { action: "duplicate", target: { key: "ENTRY001", title: "Readers and their notes", authors: ["Ada Example"], year: 2019, itemType: "book", hasPdf: true } })]);
   await box.getByRole("button", { name: /1 PDF in Zotero has no entry/ }).click();
@@ -123,6 +135,6 @@ test("a second copy is offered for the bin, and the setting is the owner's to tu
   assert.deepEqual(db.posts, [{ do: "auto", on: true }]);
   await box.getByRole("button", { name: "Move this copy to the bin" }).click();
   await box.getByText("Moved to Zotero’s bin.").waitFor();
-  assert.deepEqual(db.posts.at(-1), { do: "bin", key: "STRAY001" });
+  assert.deepEqual(db.posts.at(-1), { do: "bin", key: "STRAY001", target: "ENTRY001" });
   await page.close();
 });

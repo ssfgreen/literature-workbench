@@ -16,7 +16,7 @@
 // entry that has a PDF already, two published versions, a book known by its title only) is not.
 import { cleanAbstract } from "./abstractPolicy.ts";
 import { clean, crossrefItem, type CrossrefFull } from "./crossrefItem.ts";
-import { firstSurname, isPreprintDoi, titleDice, titleMatchScore, titleTokens } from "./match.ts";
+import { firstSurname, isPreprintDoi, titleDice, titleTokens } from "./match.ts";
 import { normalizeArxivId, normalizeDoi } from "./normalize.ts";
 import { doiFromUrl, formatCreators, isPdfAttachment, matchStrength, parseYear, zoteroCopyPreference, zoteroItemArxivId, zoteroItemDoi } from "./zoteroItem.ts";
 
@@ -143,6 +143,48 @@ function onPages(e: StrayEvidence, item: ZoteroData): { title: boolean; firstAut
   return { title, firstAuthor: authors.length > 0 && found.includes(authors[0]), allAuthors: authors.length > 0 && found.length === authors.length };
 }
 
+/** The numbers in a title, which tell "Part 1" from "Part 2" where the words do not. */
+const numbersIn = (t: string) => (wordsOf(t).match(/\b(\d+|i{1,3}|iv|vi{0,3}|ix|x|one|two|three|four|five)\b/g) ?? []).join(" ");
+
+/** One work's title, give or take a word; never one that only contains the other ("... ten years on", "Part 2"). */
+export const sameTitle = (a: unknown, b: unknown): boolean =>
+  titleDice(String(a ?? ""), String(b ?? "")) >= 0.95 && numbersIn(String(a ?? "")) === numbersIn(String(b ?? ""));
+
+/** On the page the whole title is followed by its first author: no more of a longer title stands between. */
+function thenAuthor(e: StrayEvidence, item: ZoteroData): boolean {
+  const plain = letters(String(item.title ?? ""));
+  const first = (item.creators ?? []).find((c: ZoteroData) => c.creatorType !== "editor");
+  const surname = letters(firstSurname(formatCreators(item.creators).slice(0, 1)) ?? "");
+  if (!plain || !surname) return false;
+  const initial = letters(first?.firstName ?? "")[0];
+  return e.pages.slice(0, 2).some((p) => {
+    const text = letters(p.slice(0, AUTHOR_ZONE));
+    for (let i = text.indexOf(plain); i >= 0; i = text.indexOf(plain, i + 1)) {
+      const rest = text.slice(i + plain.length);
+      const at = rest.indexOf(surname);
+      const between = at < 0 ? "-" : rest.slice(0, at).replace(/^\d+/, "").replace(/^by/, "");
+      if (between === "" || (between.length <= 20 && between[0] === initial)) return true;
+    }
+    return false;
+  });
+}
+
+/** Why the record's title may not be the PDF's own: a longer or a sibling one is easily taken for it. */
+function titleDoubts(e: StrayEvidence, item: ZoteroData): string[] {
+  const title = String(item.title ?? "");
+  const tokens = titleTokens(title);
+  const [headline, meta] = [asTitle(e.headline), asTitle(e.metaTitle)];
+  const exact = thenAuthor(e, item);
+  const holds = (t: string, part: string[]) => part.every((w) => titleTokens(t).includes(w));
+  if ([headline, meta].some((t) => t && !sameTitle(t, title) && holds(t, tokens))) return ["The PDF's own title is longer, or differs by a number."];
+  const agrees =
+    [headline, meta, asTitle(e.filename), asTitle(e.title)].some((t) => sameTitle(t, title)) ||
+    // A subtitle set smaller is not in the headline.
+    Boolean(exact && headline && titleTokens(headline).length >= 3 && holds(title, titleTokens(headline)));
+  if (!agrees) return ["Only the text of its first page gives this title."];
+  return exact ? [] : ["Its first page does not give the title and the first author together."];
+}
+
 /** The identifiers the PDF carries as its own: in its address, its properties, or on its first page. */
 export function printedIds(e: StrayEvidence): { arxivId?: string; dois: string[] } {
   const first = e.pages[0] ?? "";
@@ -251,19 +293,23 @@ export async function identifyStray(e: StrayEvidence, src: StraySources): Promis
 
   const { arxivId, dois } = printedIds(e);
   const named: ZoteroData[] = [];
+  // Named by an identifier on the page, but perhaps as a work it builds on, or the book it is a chapter of.
+  const printed: ZoteroData[] = [];
   for (const look of [...(arxivId ? [() => byArxivId(arxivId, src)] : []), ...dois.map((d) => () => byDoi(d, src))]) {
     const d = await look();
     if (!d) continue;
     const at = onPages(e, d);
     if (at.title && (at.firstAuthor || !formatCreators(d.creators).length)) {
-      return isBeside(d) ? { records: [d], sure: false, reasons: [besideReason] } : { records: [d], sure: true, reasons: [] };
+      const fromAddress = (arxivId && zoteroItemArxivId(d) === arxivId && /arxiv\.org/i.test(e.url ?? "")) || (d.DOI && doiFromUrl(e.url)?.toLowerCase() === String(d.DOI).toLowerCase());
+      if (!isBeside(d) && d.itemType !== "book" && (fromAddress || !titleDoubts(e, d).length)) return { records: [d], sure: true, reasons: [] };
+      printed.push(d);
     }
     // The address of an arXiv PDF says what it is even when its pages cannot be read.
     if (unreadable && arxivId) named.push(d);
   }
   if (named.length) return { records: named, sure: false, reasons: ["Its pages could not be read, so only its web address says what it is."] };
 
-  const fits: ZoteroData[] = [];
+  const fits: ZoteroData[] = [...printed];
   const guesses = titleGuesses(e);
   for (const guess of guesses) {
     const author = asTitle(e.metaAuthor);
@@ -288,10 +334,10 @@ export async function identifyStray(e: StrayEvidence, src: StraySources): Promis
   const best = fits[0];
   const reasons: string[] = [];
   if (isBeside(best)) reasons.push(besideReason);
-  if (size(best) < 4) reasons.push("It was found by a short title only.");
+  if (size(best) < 4 && !printed.includes(best)) reasons.push("It was found by a short title only.");
   if (!onPages(e, best).allAuthors) reasons.push("Not all of the authors are named on its first pages.");
   if (best.itemType === "book") reasons.push("It is a book, which has editions and parts.");
-  if (![e.metaTitle, e.headline, e.filename, e.title].some((t) => titleMatchScore(asTitle(t) ?? "", best.title) >= 0.85)) reasons.push("Only the text of its first page gives this title.");
+  reasons.push(...titleDoubts(e, best));
   if (fits.slice(1).some((d) => titleDice(d.title, best.title) >= 0.95 && standing(d) > 0)) reasons.push("It was published more than once under this title.");
   return { records: fits.slice(0, 5), sure: reasons.length === 0, reasons };
 }
@@ -347,11 +393,15 @@ export function planStray(stray: ZoteroEntry, e: StrayEvidence, found: StrayFoun
 
   const reasons = [...found.reasons];
   for (const d of found.records) {
+    // Other versions of the likeliest paper may be in Zotero in its place; another paper may not.
+    if (d !== found.records[0] && !sameTitle(d.title, found.records[0].title)) continue;
     const hit = entryFor(d, lib);
     if (!hit) continue;
     const target = strayTarget(hit.entry, lib);
     const own = zoteroItemDoi(hit.entry.data);
-    if (hit.strength < 2.5 && own && d.DOI && own.toLowerCase() !== String(d.DOI).toLowerCase()) reasons.push("Zotero has another version of this paper.");
+    const otherDoi = own && d.DOI && own.toLowerCase() !== String(d.DOI).toLowerCase();
+    if (hit.strength < 2.5 && !sameTitle(hit.entry.data.title, d.title)) reasons.push("This entry's title is not quite the same.");
+    else if (d !== found.records[0] || (hit.strength < 2.5 && (otherDoi || standing(hit.entry.data) !== standing(d)))) reasons.push("Zotero has another version of this paper.");
     if (target.hasPdf) reasons.push("This entry has another PDF already.");
     return { action: "attach", sure: found.sure && reasons.length === 0, reasons, target, options: found.records.filter((r) => r !== d) };
   }
@@ -434,6 +484,8 @@ export interface StrayDone {
   title?: string;
   /** The collections the PDF stood in. */
   collections: string[];
+  /** Who it was done for, until that is recorded beside it. */
+  by?: "auto" | "owner";
 }
 
 /** The PDF is no longer a stray (filed, binned or deleted in Zotero since). */
@@ -450,7 +502,11 @@ const refused = (what: string, r: { status: number; json: unknown }) =>
 
 const putInBin = (call: ZoteroCall, key: string, version?: number) => call("PATCH", `/items/${key}`, { deleted: 1 }, version);
 
-export async function fileStray(call: ZoteroCall, key: string, action: StrayAction): Promise<StrayDone> {
+/**
+ * `before` is given what is about to be done, just ahead of the first change, for the caller to record: if
+ * the run is then cut short, `recoverStray` can tell that it was done. It may throw to call it off.
+ */
+export async function fileStray(call: ZoteroCall, key: string, action: StrayAction, before?: (intent: StrayDone) => Promise<void>): Promise<StrayDone> {
   const now = await call("GET", `/items/${key}`);
   if (now.status === 404) throw new StrayGoneError("This PDF is no longer in Zotero.");
   if (now.status !== 200) throw refused("reading the PDF's record", now);
@@ -464,6 +520,7 @@ export async function fileStray(call: ZoteroCall, key: string, action: StrayActi
     const c = copy.json?.data;
     if (copy.status !== 200 || c.deleted || !c.parentItem || !c.md5 || c.md5 !== d.md5) throw new Error("The other copy of this file is no longer in Zotero, so this one was kept.");
     if (children.status !== 200 || !Array.isArray(children.json) || children.json.length) throw new Error("There are highlights or notes on this copy, so it was kept.");
+    await before?.({ kind: "bin", collections });
     const r = await putInBin(call, key, now.json.version);
     if (r.status >= 300) throw refused("moving the PDF to the bin", r);
     return { kind: "bin", collections };
@@ -472,6 +529,7 @@ export async function fileStray(call: ZoteroCall, key: string, action: StrayActi
   let itemKey: string;
   let itemVersion: number | undefined;
   if (action.kind === "create") {
+    await before?.({ kind: "create", collections });
     const r = await call("POST", "/items", [{ ...action.item, tags: [], collections, relations: {} }]);
     const made = r.json?.successful?.["0"];
     if (!made?.key) throw r.status >= 300 ? refused("making the entry", r) : new Error(`Zotero refused the entry: ${r.json?.failed?.["0"]?.message ?? "no reason given"}`);
@@ -483,6 +541,7 @@ export async function fileStray(call: ZoteroCall, key: string, action: StrayActi
     const e = entry.json?.data;
     if (entry.status !== 200) throw refused("reading the entry", entry);
     if (e.deleted || e.parentItem || ["attachment", "note", "annotation"].includes(e.itemType)) throw new Error("That entry is no longer in Zotero.");
+    await before?.({ kind: "attach", itemKey, collections });
   }
   // A child item stands in no collection of its own: it is where its entry is.
   const moved = await call("PATCH", `/items/${key}`, { parentItem: itemKey, collections: [] }, now.json.version).catch((err: unknown) => err as Error);
@@ -498,6 +557,19 @@ export async function fileStray(call: ZoteroCall, key: string, action: StrayActi
   return { kind: action.kind, itemKey, ...(action.kind === "create" ? { created: true, itemVersion } : {}), collections };
 }
 
+/** What `before` recorded, and the run was then cut short: what was done of it, or null when the PDF is elsewhere. */
+export async function recoverStray(call: ZoteroCall, key: string, intent: StrayDone): Promise<StrayDone | null> {
+  const now = await call("GET", `/items/${key}`);
+  if (now.status !== 200) return null;
+  const d = now.json.data as ZoteroData;
+  if (intent.kind === "bin") return d.deleted && !d.parentItem ? intent : null;
+  if (d.deleted || !d.parentItem) return null;
+  if (intent.kind === "attach") return d.parentItem === intent.itemKey ? intent : null;
+  const entry = await call("GET", `/items/${d.parentItem}`);
+  // (Its version at the time is not known, so undoing keeps the entry.)
+  return entry.status === 200 && sameTitle(entry.json.data?.title, intent.title) ? { ...intent, itemKey: d.parentItem } : null;
+}
+
 /** Puts a PDF back as it was. An entry made for it goes to the bin, unless it has been used or edited since. */
 export async function undoStray(call: ZoteroCall, key: string, done: StrayDone): Promise<{ entryKept: boolean }> {
   const now = await call("GET", `/items/${key}`);
@@ -508,9 +580,12 @@ export async function undoStray(call: ZoteroCall, key: string, done: StrayDone):
     if (r.status >= 300) throw refused("taking the PDF out of the bin", r);
     return { entryKept: false };
   }
-  if (now.json.data.parentItem !== done.itemKey) throw new StrayGoneError("This PDF has been moved in Zotero since, so it was left where it is.");
-  const r = await call("PATCH", `/items/${key}`, { parentItem: false, collections: done.collections }, now.json.version);
-  if (r.status >= 300) throw refused("taking the PDF out of the entry", r);
+  // Out already: an undo that was cut short, whose entry is still to be cleared away.
+  if (now.json.data.parentItem) {
+    if (now.json.data.parentItem !== done.itemKey) throw new StrayGoneError("This PDF has been moved in Zotero since, so it was left where it is.");
+    const r = await call("PATCH", `/items/${key}`, { parentItem: false, collections: done.collections }, now.json.version);
+    if (r.status >= 300) throw refused("taking the PDF out of the entry", r);
+  }
   if (!done.created) return { entryKept: false };
   const [entry, children] = [await call("GET", `/items/${done.itemKey}`), await call("GET", `/items/${done.itemKey}/children`)];
   const untouched = entry.status === 200 && entry.json.version === done.itemVersion && children.status === 200 && Array.isArray(children.json) && children.json.length === 0;

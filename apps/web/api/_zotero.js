@@ -100,7 +100,11 @@ export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, t
         })
       );
       for (const items of pages) {
-        if (Array.isArray(items)) for (const it of items) if (it?.data && !it.data.deleted) seen.set(it.key, it);
+        if (!Array.isArray(items)) continue;
+        for (const it of items) {
+          // A PDF with no entry is a top level item too, often with the work's own title; it is no entry.
+          if (it?.data && !it.data.deleted && !["attachment", "note", "annotation"].includes(it.data.itemType)) seen.set(it.key, it);
+        }
       }
       return bestZoteroMatch(paper, [...seen.values()]);
     };
