@@ -1,0 +1,81 @@
+/* The section and subsection being read (SectionTrail.tsx): two thin rows pinned at the top of a paper's
+   full text, and the outline they open. The anchor has no height, so the rows lie over the text's top
+   lines when they appear and nothing moves. */
+.st-anchor { position: sticky; top: 0; z-index: 4; height: 0; font-family: var(--font-sans); }
+.st-bar {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.st-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.st-row { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; font-size: 13px; line-height: 1; white-space: nowrap; }
+.st-sub { height: 28px; padding-left: 26px; background: var(--panel-alt); border-top: 1px solid var(--border); }
+.st-n { flex: none; min-width: 1.4em; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.st-n:empty { display: none; }
+.st-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; line-height: 1.4; }
+.st-sub .st-t { font-weight: 500; }
+.st-chev { flex: none; color: var(--ink-faint); font-size: 11px; }
+/* How far through the section the reading is. */
+.st-done { display: block; height: 2px; background: var(--border); }
+.st-done i { display: block; height: 2px; background: var(--ink); }
+
+/* The outline: every section, open to its subsections or folded. */
+.st-outline {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  margin-top: 4px;
+  max-width: 34em;
+  max-height: min(70vh, 560px);
+  max-height: min(70dvh, 560px);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(28, 25, 23, 0.22);
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.3;
+}
+.st-outline-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--ink-faint); }
+.st-outline-head > :first-child { font-weight: 600; color: var(--ink-muted); }
+.st-key { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-fold { margin-left: auto; flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--ink-muted); font: inherit; cursor: pointer; }
+.st-list { flex: 1; min-height: 0; margin: 0; padding: 4px 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.st-item { display: flex; align-items: stretch; }
+.st-item.is-within { background: var(--panel-alt); }
+.st-item.is-here { box-shadow: inset 3px 0 0 var(--ink); }
+.st-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 4px 6px 14px; border: none; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.st-go .st-n { min-width: 1.7em; }
+.st-go .st-t { white-space: normal; overflow: visible; font-weight: 600; }
+.st-item-sub .st-go { min-height: 38px; padding-left: 40px; padding-right: 44px; font-size: 13.5px; }
+.st-item-sub .st-go .st-t { font-weight: 400; }
+.st-item-sub .st-go .st-n { min-width: 2.2em; }
+.st-here { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--ink); color: var(--panel); font-size: 10.5px; font-weight: 600; }
+.st-count, .st-min { flex: none; color: var(--ink-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-min { min-width: 3.4em; text-align: right; }
+.st-toggle { flex: none; width: 44px; border: none; background: none; color: var(--ink-faint); font: inherit; font-size: 12px; cursor: pointer; }
+.st-go:focus-visible, .st-toggle:focus-visible, .st-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) {
+  .st-go:hover, .st-toggle:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+}
+.st-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* In the stored text's grid (FocusReading.tsx) the rows span the margin and the text, over its first line. */
+.fr-body > .st-anchor { grid-column: 1 / -1; grid-row: 1; }
+/* On a phone the page number's strip (projects.css) is stuck where the rows are: the number stays, at
+   the right of the first row, and the strip's own background goes. */
+@media (max-width: 1000px) {
+  .proj-focus-fulltext .learn-pdf.is-embedded:has(.st-bar) .learn-pdf-page { background: none; }
+}
