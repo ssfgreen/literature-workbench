@@ -18,7 +18,7 @@ interface Props {
   /** Selects parts of a heading that are not its words (a page number, margin dots). */
   ignore?: string;
   /** The agent's passages in the text: where each starts, and the ids that start there. */
-  passages?: { selector: string; ids: (el: HTMLElement) => string[] };
+  passages?: { selector: string; ids: (el: HTMLElement) => string[]; /** What they are, and whose: "AI focus · agent draft". */ label: string };
   /** Changes when the text is drawn again. */
   drawn: unknown;
   /** A bar stuck to the top of the view that this one sits under. */
@@ -54,6 +54,10 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
   const [unfolded, setUnfolded] = useState<Set<number>>(new Set());
   const [top, setTop] = useState(0);
   const [shared, setShared] = useState(0);
+  const [holds, setHolds] = useState<{ passages: number; minutes: number }[] | null>(null);
+  // The heading last jumped to, until it is read past or the reader scrolls: near the paper's end it
+  // cannot come up to the rows, and is still where the reader is.
+  const jumped = useRef<HTMLElement | null>(null);
 
   // The outline, from the headings as drawn. An effect, not a layout effect: the text is drawn after this
   // component, and its element is not in `root` until the whole commit is done.
@@ -96,13 +100,19 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
       if (!el || !at || !el.getClientRects().length) return;
       const from = at.getBoundingClientRect().top;
       const line = from + ROWS + AHEAD;
-      // Until the text's top has gone up under the rows' place they would only cover its first lines.
-      const box = scrollBox(el);
-      const stuck = from <= box.getBoundingClientRect().top + (parseFloat(getComputedStyle(at).top) || 0) + 1;
+      // Until the text's top has gone up past the rows' place they would only cover its first lines.
+      const stuck = el.getBoundingClientRect().top < from - 1;
       let last = -1;
       for (let i = 0; stuck && i < items.length; i++) {
         if (items[i].el.getBoundingClientRect().top > line) break;
         last = i;
+      }
+      const to = jumped.current ? items.findIndex((it) => it.el === jumped.current) : -1;
+      if (to < 0 || to <= last) jumped.current = null;
+      else {
+        const box = scrollBox(el);
+        const ended = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+        if (stuck && ended && items[to].el.getBoundingClientRect().top < box.getBoundingClientRect().bottom) last = to;
       }
       const now = placeIn(items, last < 0 ? 0 : items[last].at + 1);
       let done = 0;
@@ -123,16 +133,24 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
       measure();
       later();
     };
+    // The reader's own scrolling: the jump is over.
+    const moved = () => {
+      jumped.current = null;
+    };
     measure();
     read();
     const how = { capture: true, passive: true };
     window.addEventListener("scroll", later, how);
     window.addEventListener("resize", resized);
+    window.addEventListener("wheel", moved, how);
+    window.addEventListener("touchmove", moved, how);
     const ro = typeof ResizeObserver !== "undefined" && root.current ? new ResizeObserver(resized) : null;
     if (root.current) ro?.observe(root.current);
     return () => {
       window.removeEventListener("scroll", later, how);
       window.removeEventListener("resize", resized);
+      window.removeEventListener("wheel", moved, how);
+      window.removeEventListener("touchmove", moved, how);
       ro?.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
@@ -147,11 +165,18 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      // While the outline is open the page's own single-key shortcuts (next paper, dim) wait.
+      if (e.key !== "Escape") {
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key.length === 1 || e.key === "ArrowLeft" || e.key === "ArrowRight") && e.key !== " ") e.stopPropagation();
+        return;
+      }
       e.stopPropagation();
       close();
-      anchor.current?.querySelector<HTMLElement>(".st-bar")?.focus();
+      anchor.current?.querySelector<HTMLElement>(".st-bar")?.focus({ preventScroll: true });
     };
+    // Keys go to the outline: the place being read, or its first row.
+    const list = anchor.current?.querySelector<HTMLElement>(".st-outline");
+    (list?.querySelector<HTMLElement>('[aria-current="location"]') ?? list?.querySelector<HTMLElement>(".st-go"))?.focus({ preventScroll: true });
     const down = (e: PointerEvent) => {
       if (!(e.target instanceof Node) || !anchor.current?.contains(e.target)) close();
     };
@@ -163,10 +188,11 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
     };
   }, [open, close]);
 
-  // What each part holds, counted when the outline opens: key passages and minutes of reading.
-  const holds = useMemo(() => {
+  // What each part holds, counted when the outline opens and again if the text is drawn anew under it:
+  // key passages and minutes of reading.
+  useEffect(() => {
     const el = root.current;
-    if (!open || !el) return null;
+    if (!open || !el) return setHolds(null);
     const chars = items.map((it, i) => {
       const range = document.createRange();
       range.setStartBefore(it.el);
@@ -178,17 +204,19 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
     if (passages) {
       let i = -1;
       for (const p of el.querySelectorAll<HTMLElement>(passages.selector)) {
-        // Both lists are in the text's order: move on to the last heading before this passage.
-        while (items[i + 1] && items[i + 1].el.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) i++;
+        // Both lists are in the text's order: move on to the last heading at or before this passage.
+        while (items[i + 1] && (items[i + 1].el === p || items[i + 1].el.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING)) i++;
         if (i >= 0) for (const id of passages.ids(p)) ids[i].add(id);
       }
     }
-    return items.map((it, i) => {
-      // A section's count takes in its subsections.
-      const parts = it.depth === 1 ? items.map((x, j) => j).filter((j) => items[j].section === i) : [i];
-      const all = new Set(parts.flatMap((j) => [...ids[j]]));
-      return { passages: all.size, minutes: readingMinutes(parts.reduce((n, j) => n + chars[j], 0)) };
-    });
+    setHolds(
+      items.map((it, i) => {
+        // A section's count takes in its subsections.
+        const parts = it.depth === 1 ? items.map((_, j) => j).filter((j) => items[j].section === i) : [i];
+        const all = new Set(parts.flatMap((j) => [...ids[j]]));
+        return { passages: all.size, minutes: readingMinutes(parts.reduce((n, j) => n + chars[j], 0)) };
+      })
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, items, drawn]);
 
@@ -197,17 +225,19 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
     const at = anchor.current;
     if (!el || !at) return;
     const box = scrollBox(el);
-    const edge = box === el ? el.getBoundingClientRect().top : box.getBoundingClientRect().top;
-    const stuck = edge + (parseFloat(getComputedStyle(at).top) || 0);
+    // A sticky row's place is measured inside the padding of the box that scrolls.
+    const stuck = box.getBoundingClientRect().top + (parseFloat(getComputedStyle(box).paddingTop) || 0) + (parseFloat(getComputedStyle(at).top) || 0);
+    jumped.current = items[i].el;
     const smooth = !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
     box.scrollTo({ top: box.scrollTop + items[i].el.getBoundingClientRect().top - (stuck + ROWS + 8), behavior: smooth ? "smooth" : "auto" });
     close();
+    anchor.current?.querySelector<HTMLElement>(".st-bar")?.focus({ preventScroll: true });
   };
 
   if (!worth) return null;
   const section = place.section >= 0 ? items[place.section] : null;
   const sub = place.sub >= 0 ? items[place.sub] : null;
-  const hasSubs = (i: number) => items[i + 1]?.depth === 2;
+  const hasSubs = (i: number) => items.some((x) => x.depth === 2 && x.section === i);
   const allOpen = items.every((it, i) => it.depth !== 1 || !hasSubs(i) || unfolded.has(i));
   const label = (it: Item) => `${it.number ? `${it.number} ` : ""}${it.title}`;
 
@@ -244,7 +274,7 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
         <div className="st-outline" role="dialog" aria-label="Sections of this paper">
           <div className="st-outline-head">
             <span>Sections</span>
-            {passages && <span className="st-key">● AI focus passages</span>}
+            {passages && <span className="st-key">● {passages.label}</span>}
             <button
               type="button"
               className="st-fold"
@@ -266,10 +296,10 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
                     <span className="st-t">{it.title}</span>
                     {here && <span className="st-here">here</span>}
                     {h && h.passages > 0 && (
-                      <span className="st-count" title={`${h.passages} AI focus passages (an agent draft)`}>
+                      <span className="st-count" title={`${h.passages}: ${passages?.label ?? ""}`}>
                         <span aria-hidden="true">● </span>
                         {h.passages}
-                        <span className="st-sr"> AI focus passages</span>
+                        <span className="st-sr"> {passages?.label}</span>
                       </span>
                     )}
                     {h && it.depth === 1 && <span className="st-min">{h.minutes} min</span>}

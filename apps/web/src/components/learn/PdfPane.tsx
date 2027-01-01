@@ -730,10 +730,14 @@ const NONE: PdfHighlight[] = [];
 /** For the section rows (SectionTrail): a heading's level from its class, and where the passages start. */
 const headingLevelOf = (el: HTMLElement) =>
   Number(/is-l(\d)/.exec(el.className)?.[1]) || 3;
-const PASSAGE_STARTS = {
+const passageStarts = (label: string) => ({
   selector: "[data-starts]",
   ids: (el: HTMLElement) => (el.dataset.starts ?? "").split(" ").filter(Boolean),
-};
+  label,
+});
+/** The agent's passages in the full text (with pop-ups that say why), and a lesson's key passages. */
+const FOCUS_PASSAGES = passageStarts("AI focus · agent draft");
+const LESSON_PASSAGES = passageStarts("Key passages");
 
 interface PageProps {
   doc: PDFDocumentProxy;
@@ -1289,7 +1293,7 @@ const TextView: React.FC<TextViewProps> = ({
           levelOf={headingLevelOf}
           semantic
           ignore=".learn-text-page, .learn-text-dots, .learn-more"
-          passages={highlights.length ? PASSAGE_STARTS : undefined}
+          passages={highlights.length ? (describePassage ? FOCUS_PASSAGES : LESSON_PASSAGES) : undefined}
           drawn={blocks}
           beside={pageStrip}
         />

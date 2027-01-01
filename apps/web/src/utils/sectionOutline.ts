@@ -25,7 +25,8 @@ const NUMBERED = /^\s*((?:\d{1,2})(?:\.\d{1,2})*|[A-Z](?:\.\d{1,2})+)\.?\s+(\S.*
 /** Lines a converter marks as headings that are not places in the paper. */
 const FRONT = /^(ccs concepts|keywords|key words|acm reference format|index terms|additional key words)\b/i;
 /** Closing parts: sections, whatever they follow. */
-const BACK = /^(acknowledge?ments?|references|bibliography|appendix|appendices|funding|author contributions|data availability)\b/i;
+const BACK =
+  /^(conclusions?|concluding remarks|limitations|discussion|acknowledge?ments?|references|bibliography|appendix|appendices|funding|author contributions|data availability|disclosure|ethic(s|al)|conflicts? of interest|declarations?|supplementary)\b/i;
 const OPENING = /^(abstract|introduction)\b/i;
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim().replace(/\.$/, "");
@@ -58,23 +59,49 @@ export function sectionOutline(headings: HeadingIn[], semantic = false): Outline
   const out: OutlineItem[] = [];
   let prev: { level: number; depth: number } | null = null;
   let section = -1;
+  let title = semantic && from === 0;
+  /** The levels numbered headings of each depth were given, and where each numbered section is in the outline. */
+  const levels = new Map<number, Set<number>>();
+  const numberedAt = new Map<string, number>();
   for (let i = from; i < parsed.length; i++) {
     const h = parsed[i];
     if (!h.title || FRONT.test(h.title)) continue;
+    // The paper's title: the first heading of the highest level, and only that one (a journal that sets
+    // its section headings large gives them all that level).
+    if (title && h.level <= 1 && !h.number) {
+      title = false;
+      continue;
+    }
     let depth: number;
-    if (h.number) depth = h.number.split(".").length;
-    else if (BACK.test(h.title) || OPENING.test(h.title)) depth = 1;
+    if (h.number) {
+      depth = h.number.split(".").length;
+      levels.set(depth, (levels.get(depth) ?? new Set()).add(h.level));
+    } else if (BACK.test(h.title) || OPENING.test(h.title)) depth = 1;
     else if (semantic) depth = Math.max(1, h.level - 1);
     else if (!prev) depth = 1;
-    else if (h.level > prev.level) depth = prev.depth + 1;
-    else depth = Math.max(1, prev.depth - (prev.level - h.level));
-    if (semantic && h.level <= 1 && !h.number) continue; // the title
+    else {
+      // Set like the numbered headings of some depths: the one nearest the heading before it, and a
+      // section or subsection if it can be either (in a text where every heading has one level, a
+      // heading with no number after "2.1.1" is still a place).
+      const like = [...levels].filter(([, at]) => at.has(h.level)).map(([d]) => d);
+      const shown = like.filter((d) => d <= 2);
+      if (shown.length) depth = Math.min(Math.max(prev.depth, Math.min(...shown)), Math.max(...shown));
+      else if (like.length) depth = Math.min(...like);
+      else if (h.level > prev.level) depth = prev.depth + 1;
+      else depth = Math.max(1, prev.depth - (prev.level - h.level));
+    }
+    title = false;
     prev = { level: h.level, depth };
     if (depth > 2) continue;
+    // A numbered subsection belongs to the section of its number, whatever came between them.
+    const own = depth === 2 && h.number ? numberedAt.get(h.number.split(".")[0]) : undefined;
     // A subsection with no section above it stands as a section.
-    if (depth === 2 && section < 0) depth = 1;
-    if (depth === 1) section = out.length;
-    out.push({ at: i, depth: depth as 1 | 2, number: h.number, title: h.title, section });
+    if (depth === 2 && section < 0 && own === undefined) depth = 1;
+    if (depth === 1) {
+      section = out.length;
+      if (h.number) numberedAt.set(h.number, section);
+    }
+    out.push({ at: i, depth: depth as 1 | 2, number: h.number, title: h.title, section: own ?? section });
   }
   return out;
 }

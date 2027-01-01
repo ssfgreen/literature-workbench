@@ -84,7 +84,7 @@ function paperPdf(lines) {
   return `${out}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 }
 
-/** The reader open on the made-up paper: from its PDF in focus mode, or its stored Markdown on its own page. */
+/** The reader open on the made-up paper: from its PDF in focus mode ("pdf") or in a project's Read view ("read"), or its stored Markdown on its own page. */
 async function openReader(options, kind) {
   const page = await browser.newPage(options);
   page.setDefaultTimeout(8000);
@@ -95,8 +95,18 @@ async function openReader(options, kind) {
   });
   const body = (word) => Array.from({ length: LINES_EACH }, (_, i) => line(word, i));
   const markdown = `# ${TITLE}\n\n${PARTS.map(([head, word]) => `## ${head}\n\n${body(word).join(" ")}\n`).join("\n")}`;
-  const pdf = kind === "pdf";
-  const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" && pdf ? { ...n, zotero_pdf_key: "SMOKEPDF" } : n)) };
+  const pdf = kind !== "markdown";
+  const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" && pdf ? { ...n, doi: "10.5555/smoke.one", zotero_pdf_key: "SMOKEPDF" } : n)) };
+  // A project of one work, for the Read view.
+  const project = { id: "smoke-project", title: "Smoke project", file: "smoke-project.json", reading_list_tag: "smoke", works: 1 };
+  const seed = {
+    schema: 1, id: project.id, title: project.title, reading_list_tag: "smoke", source: { title: "A list", pasted: "2026-01-01" },
+    brief: "", reading_order: "", tag_legend: "", caveat: "", changes: [], verification: { intro: [], rows: [], truncated: false },
+    themes: [{ id: "t1", code: "T1", title: "A theme", summary: "", priority_notes: {} }],
+    entries: [{ id: "smoke-entry", theme: "t1", priority: "full", order: 1, source_tag: "in_library", citation: "Example 2021", authors: "Ada Example", year: 2021, title: "Smoke Test Paper One", doi: "10.5555/smoke.one", notes: [] }],
+  };
+  if (kind === "read")
+    await page.addInitScript(() => localStorage.setItem("lit_project_nav_v1", JSON.stringify({ project: "smoke-project", view: "read", entry: "smoke-entry", sideClosed: true })));
   // A passage in each part, and a second in "2.2": the outline counts them.
   const items = [...PARTS.map(([, word]) => QUOTE(word)), "Sentence 9 of the kitchen part says a little more"].map((quote, seq) => {
     const start = markdown.indexOf(quote);
@@ -110,6 +120,9 @@ async function openReader(options, kind) {
     switch (url.pathname) {
       case "/api/graph":
         return json(q.get("tier") === "candidates" ? CANDIDATE_PAYLOAD : payload);
+      case "/api/projects":
+        if (kind !== "read") break;
+        return json(q.has("index") ? { ok: true, configured: true, projects: [project] } : q.has("seed") ? seed : { ok: true, configured: true, rows: [] });
       case "/api/reading-list":
         return json({ ok: true, items: [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }] });
       case "/api/focus-reading":
@@ -125,9 +138,12 @@ async function openReader(options, kind) {
   });
   if (pdf) {
     await page.goto(`${BASE}/?tab=reading`);
-    await page.locator('[data-reading-row="smoke-paper-one"] [data-reading-title]').click();
-    await page.getByRole("dialog", { name: /^Focus mode/ }).waitFor();
-    await page.keyboard.press("f");
+    if (kind === "read") await page.locator(".proj-texttab", { hasText: "Full text" }).click();
+    else {
+      await page.locator('[data-reading-row="smoke-paper-one"] [data-reading-title]').click();
+      await page.getByRole("dialog", { name: /^Focus mode/ }).waitFor();
+      await page.keyboard.press("f");
+    }
     const whole = page.getByRole("button", { name: "Whole text" });
     await page.locator(".learn-text .learn-key").first().waitFor();
     if ((await whole.getAttribute("aria-pressed")) !== "true") await whole.click();
@@ -151,8 +167,8 @@ async function openReader(options, kind) {
 const rows = (bar) => bar.locator(".st-row").evaluateAll((els) => els.map((el) => el.innerText.replace(/\s+/g, " ").replace(/ [▾▴]$/, "").trim()));
 
 for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
-  for (const kind of ["pdf", "markdown"]) {
-    test(`on ${where}, the ${kind} text says which section is being read, and its outline folds and jumps`, async () => {
+  for (const kind of ["pdf", "read", "markdown"]) {
+    test(`on ${where}, the ${kind === "read" ? "Read view's" : kind} text says which section is being read, and its outline folds and jumps`, async () => {
       const { page, errors, heading, scrollPast, press, bar, outline } = await openReader(options, kind);
       const shot = (name) => process.env.SMOKE_SHOTS && page.screenshot({ path: `${process.env.SMOKE_SHOTS}/sections-${kind}-${options.viewport.width}-${name}.png` });
 
@@ -214,14 +230,25 @@ for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
           const b = document.querySelector(".st-bar").getBoundingClientRect();
           return h.top >= b.bottom - 1 && h.top < b.bottom + 40;
         },
-        kind === "pdf" ? ".learn-text-h" : ".fr-h"
+        kind === "markdown" ? ".fr-h" : ".learn-text-h"
       );
       assert.ok(await heading("3.1 Participants").isVisible());
 
-      // A press outside the outline closes it, and Escape does.
+      // The last part cannot come up to the rows: a jump to it still names it, until the reader scrolls.
+      await press(bar);
+      await press(outline.locator(".st-go", { hasText: "References" }));
+      await page.waitForFunction(() => [...document.querySelectorAll(".st-bar .st-t")].map((t) => t.textContent).join("|") === "References");
+
+      // Escape closes the outline and nothing else (focus mode stays), and so does a press outside it.
       await press(bar);
       await outline.waitFor();
       await page.keyboard.press("Escape");
+      await outline.waitFor({ state: "detached" });
+      if (kind === "pdf") assert.ok(await page.getByRole("dialog", { name: /^Focus mode/ }).isVisible(), "focus mode is still open");
+      await press(bar);
+      await outline.waitFor();
+      const text = await page.locator(kind === "markdown" ? ".fr-text" : ".learn-text").boundingBox();
+      await (options.hasTouch ? page.touchscreen.tap(text.x + text.width / 2, height - 200) : page.mouse.click(text.x + text.width / 2, height - 200));
       await outline.waitFor({ state: "detached" });
       assert.deepEqual(errors, []);
       await page.close();

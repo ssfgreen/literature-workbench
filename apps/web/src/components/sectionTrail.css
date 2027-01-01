@@ -21,7 +21,7 @@
 .st-sub { height: 28px; padding-left: 26px; background: var(--panel-alt); border-top: 1px solid var(--border); }
 .st-n { flex: none; min-width: 1.4em; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .st-n:empty { display: none; }
-.st-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.st-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; line-height: 1.4; }
 .st-sub .st-t { font-weight: 500; }
 .st-chev { flex: none; color: var(--ink-faint); font-size: 11px; }
 /* How far through the section the reading is. */

@@ -356,7 +356,7 @@ interface ReaderProps {
 
 /** For the section rows (SectionTrail): a heading's level from its class, and the agent's passages. */
 const frLevelOf = (el: HTMLElement) => Number(/fr-h(\d)/.exec(el.className)?.[1]) || 3;
-const FR_PASSAGES = { selector: "mark.fr-hl[data-seq]", ids: (el: HTMLElement) => [el.dataset.seq ?? ""] };
+const FR_PASSAGES = { selector: "mark.fr-hl[data-seq]", ids: (el: HTMLElement) => [el.dataset.seq ?? ""], label: "AI focus · agent draft" };
 
 const NO_RANGES: MarkRange[] = [];
 const NO_CITES: Citation[] = [];

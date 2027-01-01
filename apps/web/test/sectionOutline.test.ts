@@ -67,6 +67,22 @@ test("semantic levels: the title is left out, and a level is a depth", () => {
   assert.deepEqual(shape(outline), ["Introduction", "Method", "  Participants", "  3.1 Numbered all the same"]);
 });
 
+test("semantic levels: section headings set as large as a title are kept", () => {
+  const outline = sectionOutline([h("The Paper", 1), h("Introduction", 1), h("Methods", 1), h("Sampling", 3), h("Results", 1)], true);
+  assert.deepEqual(shape(outline), ["Introduction", "Methods", "  Sampling", "Results"]);
+});
+
+test("where every heading has one level, a heading with no number after a deep one is still a place", () => {
+  const outline = sectionOutline([h("1 One"), h("2 Two"), h("2.1 Part"), h("2.1.1 Deep"), h("A note on parts"), h("3 Three"), h("3.1 Part"), h("3.1.1 Deep"), h("Conclusion"), h("Disclosure statement")]);
+  assert.deepEqual(shape(outline), ["1 One", "2 Two", "  2.1 Part", "  A note on parts", "3 Three", "  3.1 Part", "Conclusion", "Disclosure statement"]);
+});
+
+test("a numbered subsection belongs to the section of its number, whatever came between", () => {
+  const outline = sectionOutline([h("1 One"), h("3 Method"), h("3.1 First"), h("NOTE TO READERS", 2), h("3.2 Second")]);
+  assert.deepEqual(shape(outline), ["1 One", "3 Method", "  3.1 First", "NOTE TO READERS", "  3.2 Second"]);
+  assert.equal(outline[outline[4].section].title, "Method");
+});
+
 test("a subsection with no section above it stands as a section", () => {
   assert.deepEqual(shape(sectionOutline([h("Participants", 3), h("Method", 2)], true)), ["Participants", "Method"]);
 });
