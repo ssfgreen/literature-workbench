@@ -21,12 +21,14 @@ interface Props {
   /** Other ids it may have a note under. */
   was: string[];
   title: string;
+  /** The reference as a paper prints it, kept with the note so that its card can be opened again. */
+  printed?: string;
   /** Show nothing unless there is a note. */
   onlyWritten?: boolean;
   frame?: (note: React.ReactNode) => React.ReactNode;
 }
 
-const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note, ...given }) => {
+const PaperNote: React.FC<Props> = ({ title, printed, onlyWritten, frame = (note) => note, ...given }) => {
   const [id] = useState(given.id);
   const [was] = useState(() => [...new Set(given.was)].filter((x) => x !== given.id && isCitedWorkId(x)));
   const ids = [id, ...was];
@@ -61,7 +63,7 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
     const known = knownNote(id);
     if (known !== undefined && known !== base.current && held.current.has(known)) {
       base.current = known;
-      if (note !== known) keepWaiting({ id, was, title, note, base: known });
+      if (note !== known) keepWaiting({ id, was, title, printed, note, base: known });
     }
     if (note === base.current && !unsure.current) {
       dropWaiting(ids, note);
@@ -69,7 +71,7 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
       return;
     }
     sending.current = true;
-    const r = await saveNote({ id, was, title, note, base: base.current }, passcode);
+    const r = await saveNote({ id, was, title, printed, note, base: base.current }, passcode);
     sending.current = false;
     unsure.current = r.state === "failed";
     if (r.state === "saved" || (r.state === "conflict" && held.current.has(r.theirs))) {
@@ -78,7 +80,7 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
         // Closed, and the same note is being written in another editor: what that one has is the newer.
         const waiting = waitingFor([id]);
         if (!live.current && waiting && waiting.note !== now.current) return;
-        keepWaiting({ id, was, title, note: now.current, base: base.current });
+        keepWaiting({ id, was, title, printed, note: now.current, base: base.current });
         return send();
       }
       dropWaiting(ids, note);
@@ -98,7 +100,7 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
     if (waiting && waiting.id !== id) {
       // Left under another id of this work: it goes on under this one.
       dropWaiting([waiting.id], waiting.note);
-      keepWaiting((waiting = { ...waiting, id, was, title }));
+      keepWaiting((waiting = { ...waiting, id, was, title, printed }));
     }
     if (r.state === "failed") {
       if (waiting) setValue(waiting.note);
@@ -143,7 +145,7 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
     now.current = md.trim() ? md : "";
     held.current.add(now.current);
     setValue(md);
-    keepWaiting({ id, was, title, note: now.current, base: base.current });
+    keepWaiting({ id, was, title, printed, note: now.current, base: base.current });
     if (status === "browser" || theirs !== null) return;
     if (status !== "passcode") setStatus("unsaved");
     window.clearTimeout(timer.current);
@@ -154,7 +156,7 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
     now.current = note;
     setValue(note);
     setStatus(note === base.current ? "saved" : "unsaved");
-    if (note !== base.current) keepWaiting({ id, was, title, note, base: base.current });
+    if (note !== base.current) keepWaiting({ id, was, title, printed, note, base: base.current });
     void send();
   };
 
@@ -257,7 +259,7 @@ export const CardNote: React.FC<{ printed: string; paper: (Work & { library_id: 
   return (
     <section className="cite-note" aria-label="Your note">
       {listed && !own && list && <ReadingNote list={list} paperId={listed} title={title} compact />}
-      <PaperNote id={id} was={was} title={title} onlyWritten={!!listed && !own} />
+      <PaperNote id={id} was={was} title={title} printed={printed} onlyWritten={!!listed && !own} />
     </section>
   );
 };

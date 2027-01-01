@@ -118,6 +118,8 @@ async function openReader(options, kind, marks = [], details = {}) {
         return q.get("paper_id")
           ? json({ ok: true, text: { format_version: 1, sha256: `cite-${kind}`, chars: markdown.length, pages: 1, body: markdown }, highlights })
           : json({ ok: true, papers: [{ paper_id: "smoke-paper-one", chars: markdown.length, pages: 1, kept: 1, coverage: 0.2 }] });
+      case "/api/annotations":
+        return json({ ok: true, configured: true, migrated: true, annotations: [], truncated: [] });
       case "/api/paper-marks":
         return json({ ok: true, configured: true, migrated: true, marks });
       case "/api/zotero-pdf":
@@ -146,6 +148,7 @@ async function openReader(options, kind, marks = [], details = {}) {
         const post = route.request().method() === "POST" ? route.request().postDataJSON() : null;
         if (post && db.holdNote) await db.holdNote;
         if (db.noteFails) return json({ ok: false, error: "The database is away" }, 500);
+        if (q.get("all")) return json({ ok: true, configured: true, notes: Object.entries(db.notes).map(([id, note]) => ({ id, note, title: id === "smoke-paper-one" ? "Smoke" : "Readers and their notes", printed: id === "smoke-paper-one" ? null : ENTRIES[0].slice(4), doi: null })) });
         const id = post?.id ?? q.get("id");
         const ids = [id, ...(post?.was ?? (q.get("was") ?? "").split(","))];
         const had = ids.map((x) => db.notes[x]).find(Boolean) ?? "";
@@ -865,3 +868,24 @@ test("a note cleared while an earlier try is being sent again stays cleared", as
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
+  test(`on ${where}, Highlights lists the notes on cited works, and opens the card or the paper`, async () => {
+    const { page, db, errors, press, sheet } = await openReader(options, "markdown");
+    db.notes = { "scr-doi:10.1234:notes.1": NOTE, "smoke-paper-one": "On one in the library" };
+    await page.goto(`${BASE}/?tab=highlights`);
+    const list = page.getByRole("region", { name: "Your notes on cited works" });
+    await list.getByText(NOTE).waitFor();
+    assert.match(await list.innerText(), /Not in library[\s\S]*In library/);
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/note-list-${options.viewport.width}.png` });
+    await press(list.getByRole("button", { name: "Readers and their notes" }));
+    await press(sheet.getByRole("textbox", { name: /^Your note on/ }));
+    await page.keyboard.press("End");
+    await page.keyboard.type("!");
+    await press(sheet.getByRole("button", { name: "Close" }));
+    await list.getByText(`${NOTE}!`).waitFor();
+    await press(list.getByRole("button", { name: "Smoke Test Paper One" }));
+    await page.locator("#pp-cited-note").getByText("On one in the library").waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+  });

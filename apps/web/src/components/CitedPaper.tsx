@@ -68,7 +68,7 @@ interface Opened {
 }
 
 /** The overlay and how to open it. `cites` are the citations of each block drawn, by the block's place. */
-export function useCitedPaper(refs: readonly Reference[], cites: ReadonlyArray<readonly Citation[]>): { openFrom: (target: EventTarget | null) => boolean; panel: React.ReactNode } {
+export function useCitedPaper(refs: readonly Reference[], cites: ReadonlyArray<readonly Citation[]>): { openFrom: (target: EventTarget | null) => boolean; /** Opens one of `refs` by its place, from a button. */ openAt: (ref: number, opener: HTMLElement) => void; panel: React.ReactNode } {
   const [opened, setOpened] = useState<Opened | null>(null);
   const [reading, setReading] = useState<{ paper: CitedPaperDetails; text: string; opener: HTMLElement | null } | null>(null);
   const keys = useComposerKeys();
@@ -84,6 +84,7 @@ export function useCitedPaper(refs: readonly Reference[], cites: ReadonlyArray<r
     setOpened({ refs: c.group, at: Math.max(0, c.group.indexOf(c.refs[0])), opener: el });
     return true;
   }, []);
+  const openAt = useCallback((ref: number, opener: HTMLElement) => setOpened({ refs: [ref], at: 0, opener }), []);
   const close = useCallback(() => {
     setOpened((was) => {
       was?.opener?.focus?.({ preventScroll: true });
@@ -105,6 +106,7 @@ export function useCitedPaper(refs: readonly Reference[], cites: ReadonlyArray<r
   const entries = opened?.refs.map((i) => refs[i]).filter(Boolean) ?? [];
   return {
     openFrom,
+    openAt,
     panel: reading ? (
       <CitedPaperReader paper={reading.paper} text={reading.text} onClose={leave} keys={keys} />
     ) : opened && entries.length ? (
