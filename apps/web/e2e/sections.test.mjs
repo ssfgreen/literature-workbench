@@ -407,3 +407,175 @@ test("what is open over the text closes on going to the abstract", async () => {
     await page.close();
   }
 });
+
+// The scrub handle: it comes up at the right edge while the text scrolls, fades when that stops, and
+// dragged takes the text with it, naming the sections and the one it is at.
+
+/** A finger (real touches, so that the page would scroll if the handle let it) or the mouse, by the options. */
+async function pointer(page, options) {
+  // The handle moves in the frame after the pointer does, and what follows the scrolling in the ones after that.
+  const drawn = () => page.evaluate(() => new Promise((done) => {
+    let n = 4;
+    const next = () => (n-- ? requestAnimationFrame(next) : done());
+    next();
+  }));
+  if (!options.hasTouch) return { down: async (x, y) => (await page.mouse.move(x, y), page.mouse.down()), move: async (x, y) => (await page.mouse.move(x, y, { steps: 6 }), drawn()), up: () => page.mouse.up() };
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  let at;
+  return {
+    down: (x, y) => send("touchStart", [(at = { x, y })]),
+    move: async (x, y) => {
+      const from = at;
+      for (let i = 1; i <= 6; i++) await send("touchMove", [(at = { x: from.x + ((x - from.x) * i) / 6, y: from.y + ((y - from.y) * i) / 6 })]);
+      await drawn();
+    },
+    up: () => send("touchEnd", []),
+  };
+}
+const middle = (b) => [b.x + b.width / 2, b.y + b.height / 2];
+const handleShown = (page) => page.waitForFunction(() => {
+  const el = document.querySelector(".sh.is-on");
+  return !!el && getComputedStyle(el).opacity === "1";
+});
+const handleGone = (page) => page.waitForFunction(() => getComputedStyle(document.querySelector(".sh")).visibility === "hidden");
+const handleHit = (page) => page.evaluate(() => {
+  const r = document.querySelector(".sh-grip").getBoundingClientRect();
+  return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".sh");
+});
+
+for (const [where, options] of [["a phone", PHONE], ["a tablet", TABLET], ["a desktop", DESK]])
+  for (const kind of ["read", "pdf", "read-stored", "markdown"]) {
+    test(`on ${where}, a handle comes up while the ${kind} text scrolls, and dragging it goes through the paper`, async () => {
+      const { page, errors, heading, scrollPast, bar } = await openReader(options, kind);
+      const shot = (name) => process.env.SMOKE_SHOTS && page.screenshot({ path: `${process.env.SMOKE_SHOTS}/scrub-${kind}-${options.viewport.width}-${name}.png` });
+      const { width, height } = options.viewport;
+      const grip = page.locator(".sh-grip");
+
+      await handleGone(page);
+      await scrollPast("2 Background", 40);
+      await handleShown(page);
+      await shot("shown");
+      const box = await grip.boundingBox();
+      assert.ok(box.width >= 40 && box.height >= 44, "finger-sized");
+      // At the right of the pane that scrolls (the notes may be beside it or under it), clear of its scroll bar.
+      const pane = await heading("2 Background").evaluate((el) => {
+        let p = el;
+        while (!/auto|scroll/.test(getComputedStyle(p).overflowY)) p = p.parentElement;
+        const r = p.getBoundingClientRect();
+        return { right: r.left + p.clientLeft + p.clientWidth, bottom: r.top + p.clientTop + p.clientHeight };
+      });
+      const clear = pane.right - (box.x + box.width);
+      assert.ok(clear >= 8 && clear <= 16 && box.x + box.width <= width - 8, `at the right, clear of the edge: ${clear}`);
+      const row = await bar.boundingBox();
+      assert.ok(box.y >= row.y + row.height, "under the section's row");
+      // Left alone it fades, and is then in the way of nothing.
+      await handleGone(page);
+      assert.equal(await handleHit(page), false, "nothing to touch once it has faded");
+
+      await scrollPast("2 Background", 60);
+      await handleShown(page);
+      const hand = await pointer(page, options);
+      const [x, y] = middle(await grip.boundingBox());
+      await hand.down(x, y);
+      await hand.move(x, y + 30);
+      const bubble = page.locator(".sh-bubble");
+      await bubble.waitFor();
+      const names = page.locator(".sh-name");
+      assert.deepEqual(await names.allInnerTexts(), ["1 Introduction", "2 Background", "3 Method", "4 Findings", "References"]);
+      const tops = await names.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+      assert.ok(tops.every((t, i) => !i || t - tops[i - 1] >= 24), `no name is over another: ${tops}`);
+
+      // To the name of a section: the handle is where the finger is, and the text, the bubble and the row are at that section.
+      const method = names.filter({ hasText: "3 Method" });
+      const to = middle(await method.boundingBox())[1] + 3;
+      await hand.move(x, to);
+      await page.waitForFunction(() => document.querySelector(".sh-bubble b")?.textContent === "3 Method");
+      assert.ok(Math.abs(middle(await grip.boundingBox())[1] - to) < 3, "the handle stays under the finger");
+      if (kind !== "markdown" && kind !== "read-stored") assert.match(await bubble.locator("em").innerText(), /^Page \d+ of \d+$/);
+      assert.equal(await bar.locator(".st-t").first().innerText(), "Method");
+      const at = await heading("3 Method").boundingBox();
+      assert.ok(at.y > 0 && at.y < height / 2, `the section is at the top of the text: ${at.y}`);
+      const said = await bubble.boundingBox();
+      assert.ok(said.x >= 0 && said.x + said.width <= x - 20, "what it says is beside the finger, on the screen");
+      await shot("dragging");
+
+      // Past the end of its track it is at the paper's last part, and past the top at its start.
+      await hand.move(x, height - 2);
+      await page.waitForFunction(() => document.querySelector(".sh-bubble b")?.textContent === "References");
+      await shot("end");
+      const end = await page.locator(kind === "pdf" || kind === "read" ? ".learn-text" : ".fr-text").evaluate((el) => el.getBoundingClientRect().bottom);
+      assert.ok(Math.abs(end - pane.bottom) < 60, `the text's end is at the bottom of its pane: ${end}, ${pane.bottom}`);
+      await hand.move(x, 2);
+      await page.waitForFunction(() => document.querySelector(".sh-bubble b")?.textContent === "Start");
+      assert.ok(await heading("1 Introduction").isVisible());
+      await hand.move(x, to);
+      await page.waitForFunction(() => document.querySelector(".sh-bubble b")?.textContent === "3 Method");
+
+      // Let go: the place stays, the names go, and then the handle.
+      await hand.up();
+      await bubble.waitFor({ state: "detached" });
+      const left = (await heading("3 Method").boundingBox()).y;
+      await handleGone(page);
+      assert.ok(Math.abs((await heading("3 Method").boundingBox()).y - left) < 2, "the text stays where it was let go");
+      assert.equal(await page.evaluate(() => String(getSelection())), "", "no words were selected");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "nothing slides sideways");
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+  }
+
+test("the scrub handle keeps out of the way of selected words, a tap and the open outline", async () => {
+  const { page, heading, scrollPast, press, bar, outline } = await openReader(PHONE, "read");
+  const grip = page.locator(".sh-grip");
+  // A tap on it, which was meant for the words under it, sends it away and moves nothing.
+  await scrollPast("3 Method", 60);
+  await handleShown(page);
+  const before = (await heading("3 Method").boundingBox()).y;
+  await page.touchscreen.tap(...middle(await grip.boundingBox()));
+  await page.waitForFunction(() => !document.querySelector(".sh.is-on"));
+  await handleGone(page);
+  assert.equal(await handleHit(page), false);
+  assert.ok(Math.abs((await heading("3 Method").boundingBox()).y - before) < 1);
+  // The outline is over the text: the handle is not over the outline.
+  await scrollPast("3 Method", 70);
+  await handleShown(page);
+  await press(bar);
+  await outline.waitFor();
+  await handleGone(page);
+  await page.keyboard.press("Escape");
+  // While words are selected, moving on through the text does not bring it up over the selection's handles.
+  await scrollPast("3 Method", 80);
+  await handleShown(page);
+  await heading("3.1 Participants").evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el.previousElementSibling);
+    getSelection().addRange(range);
+  });
+  await page.waitForFunction(() => !document.querySelector(".sh.is-on"));
+  await scrollPast("3 Method", 120);
+  await page.waitForTimeout(150);
+  assert.equal(await page.locator(".sh.is-on").count(), 0, "not while words are selected");
+  await page.evaluate(() => getSelection().removeAllRanges());
+  await scrollPast("3 Method", 160);
+  await handleShown(page);
+  await page.close();
+});
+
+test("dragging the handle with a mouse ends the search for the highlight the text was opened at", async () => {
+  const { page, scrollPast } = await openReader(DESK, "markdown");
+  await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one&reader=1&mark=not-drawn-yet`);
+  await page.locator(".fr-h", { hasText: "References" }).waitFor();
+  const looking = page.locator(".reveal-status", { hasText: "Finding the passage" });
+  await looking.waitFor();
+  await scrollPast("2 Background", 40);
+  await handleShown(page);
+  const hand = await pointer(page, DESK);
+  const [x, y] = middle(await page.locator(".sh-grip").boundingBox());
+  await hand.down(x, y);
+  await hand.move(x, y + 120);
+  await hand.up();
+  // Otherwise it goes on for half a minute, and would take the reader back.
+  await looking.waitFor({ state: "detached", timeout: 3000 });
+  await page.close();
+});
