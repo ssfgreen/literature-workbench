@@ -156,10 +156,45 @@ function fromRow(row, library) {
   };
 }
 
+/** Of the records an entry names, the one to show: one linked to a Zotero item before one that is not. */
+function pick(ref, rows, library, ids) {
+  const named = rows.map((row) => fromRow(row, library)).filter((p) => p && namedBy(ref, p, !!p.doi && ids.includes(p.doi)));
+  return named.find((p) => p.zotero_item_key) ?? named[0] ?? null;
+}
+
+/**
+ * The record of the work an entry gives a DOI or arXiv id for, through the identifier index: a lookup by key,
+ * where the search below reads every record. Null when the index has none, or is not there.
+ */
+async function byIdentifier(deps, ref, ids, arxiv) {
+  if (!ids.length) return null;
+  let works;
+  try {
+    works = await deps.query(
+      `SELECT w.work_id AS id, w.legacy_paper_id AS paper_id, w.legacy_screening_id AS screening_id, w.title, w.year, w.venue, w.data
+         FROM work_identifiers i JOIN works w ON w.work_id = i.work_id
+        WHERE ((i.scheme = 'doi' AND i.value IN (${ids.map(() => "?").join(", ")})) OR (i.scheme = 'arxiv' AND i.value = ?))${await liveWorksOnly(deps.query)}`,
+      [...ids, arxiv ?? ""],
+    );
+  } catch (err) {
+    if (/no such (table|column)/i.test(err instanceof Error ? err.message : String(err))) return null;
+    throw err;
+  }
+  const inLibrary = works.filter((w) => w.paper_id).map((w) => String(w.paper_id));
+  if (inLibrary.length) {
+    const rows = await deps.query(`SELECT id, title, year, venue, data FROM papers WHERE id IN (${inLibrary.map(() => "?").join(", ")})`, inLibrary);
+    const paper = pick(ref, rows, true, ids);
+    if (paper) return paper;
+  }
+  return pick(ref, works.filter((w) => !w.paper_id), false, ids);
+}
+
 async function inRecords(deps, ref, dois, arxiv) {
   const loose = loosen(ref);
   const arxivDoi = arxiv ? `10.48550/arxiv.${arxiv}` : null;
   const ids = [...dois, ...(arxivDoi ? [arxivDoi] : [])];
+  const known = await byIdentifier(deps, ref, ids, arxiv);
+  if (known) return known;
   const slots = ids.map(() => "?").join(", ") || "NULL";
   for (const [table, columns, library] of [
     ["papers", "id", true],
@@ -178,10 +213,8 @@ async function inRecords(deps, ref, dois, arxiv) {
       if (/no such table/i.test(err instanceof Error ? err.message : String(err))) continue;
       throw err;
     }
-    for (const row of rows) {
-      const p = fromRow(row, library);
-      if (p && namedBy(ref, p, !!p.doi && ids.includes(p.doi))) return p;
-    }
+    const p = pick(ref, rows, library, ids);
+    if (p) return p;
   }
   return null;
 }

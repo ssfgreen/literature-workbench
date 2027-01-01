@@ -13,6 +13,7 @@ import type { Citation, Reference } from "../utils/citations";
 import { addToLibrary, checkAdded, citedDate, lookUpReference, type CitedPaperDetails, type Lookup } from "../utils/citedPaper";
 import { useAbstractHighlights } from "../utils/abstractHighlightStore";
 import { moveLocalMarks } from "../utils/paperMarks";
+import { useZoteroLink, zoteroHint, zoteroLabel } from "../utils/zoteroLink";
 import CitedPaperReader from "./CitedPaperReader";
 import { FindItButtons, OpenInZoteroLink } from "./FindItLinks";
 import { HighlightableAbstract } from "./HighlightableAbstract";
@@ -342,7 +343,11 @@ export const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onC
     if (r.state === "added") onChange(r.paper);
   };
 
-  const work = { title: paper.title, authors: paper.authors, year: paper.year, doi: paper.doi ?? undefined, zotero_item_key: paper.zotero_item_key ?? undefined };
+  // Whether it is in Zotero: the record's own item, and where it has none (or there is no record, or the
+  // records could not be read) Zotero itself is asked. "Not in Zotero" is only said once Zotero has said so.
+  const { link, retry } = useZoteroLink({ title: paper.title, authors: paper.authors, year: paper.year, doi: paper.doi, zotero_item_key: paper.zotero_item_key, zotero_pdf_key: paper.zotero_pdf_key });
+  const inZotero = link.state === "linked";
+  const work = { title: paper.title, authors: paper.authors, year: paper.year, doi: paper.doi ?? undefined, zotero_item_key: inZotero ? link.key : undefined };
   return (
     <div className="cite-places">
       <div className="cite-places-row">
@@ -371,15 +376,23 @@ export const PaperPlaces: React.FC<{ text: string; paper: CitedPaperDetails; onC
             {busy ? "Adding..." : "Add to library"}
           </button>
         )}
-        {paper.zotero_item_key ? (
+        {inZotero ? (
           <OpenInZoteroLink work={work} />
+        ) : link.state === "checking" ? (
+          <span className="ext-link cite-no-zotero" role="status" title={zoteroHint(link)}>
+            <ZoteroIcon /> {zoteroLabel(link)}
+          </span>
+        ) : link.state === "unknown" && link.connected ? (
+          <button type="button" className="ext-link cite-no-zotero" title={zoteroHint(link)} onClick={retry}>
+            <ZoteroIcon /> {zoteroLabel(link)}
+          </button>
         ) : (
-          <button type="button" className="ext-link cite-no-zotero" aria-expanded={finding} aria-controls={finding ? findId : undefined} title="Not in Zotero: where to find it" onClick={() => setFinding(!finding)}>
-            <ZoteroIcon /> Not in Zotero
+          <button type="button" className="ext-link cite-no-zotero" aria-expanded={finding} aria-controls={finding ? findId : undefined} title={zoteroHint(link)} onClick={() => setFinding(!finding)}>
+            <ZoteroIcon /> {zoteroLabel(link)}
           </button>
         )}
       </div>
-      {finding && !paper.zotero_item_key && (
+      {finding && (link.state === "absent" || (link.state === "unknown" && !link.connected)) && (
         <div id={findId} role="group" aria-label="Find this paper">
           <FindItButtons work={work} all />
         </div>

@@ -124,6 +124,7 @@ async function openReader(options, kind, marks = [], details = {}) {
         // Where a cited paper's PDF is, by its DOI, and that PDF: one that cites a paper itself.
         if (!q.get("key")) {
           db.lookups.push(Object.fromEntries(q));
+          if (db.zoteroDown) return json({ ok: false, error: "Zotero could not be searched (HTTP 503); try again shortly." }, 502);
           const key = db.pdfs[q.get("doi")];
           return json({ ok: true, configured: true, found: !!key, hasPdf: !!key, pdfSyncedToCloud: !!key, zoteroItemKey: key ? "CITEITEM" : null, zoteroPdfKey: key ?? null });
         }
@@ -381,6 +382,31 @@ for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]]) {
   });
 }
 
+test("a cited paper that is in Zotero says so though no record of it has the link, and is never 'Not in Zotero' while Zotero cannot be asked", async () => {
+  // The records know no Zotero item for it (zotero_item_key: null): the card asks Zotero itself.
+  const { page, db, errors, cite, press, sheet } = await openReader(DESK, "markdown");
+  db.zoteroDown = true;
+  await press(cite("[1]"));
+  const unchecked = sheet.getByRole("button", { name: "Zotero not checked" });
+  await unchecked.waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "Not in Zotero" }).count(), 0, "a failed check is not an answer");
+  assert.equal(await sheet.getByRole("link", { name: "Open in Zotero" }).count(), 0);
+  // Zotero answers again, and has it: pressing the button asks again.
+  db.zoteroDown = false;
+  db.pdfs[DETAILS.doi] = "CITEDPDF";
+  await press(unchecked);
+  const open = sheet.getByRole("link", { name: "Open in Zotero" });
+  await open.waitFor();
+  assert.equal(await open.getAttribute("href"), "zotero://select/library/items/CITEITEM");
+  assert.equal(await sheet.getByRole("button", { name: /Not in Zotero|Zotero not checked/ }).count(), 0);
+  const asked = db.lookups.at(-1);
+  assert.deepEqual({ doi: asked.doi, title: asked.title, author: asked.author, year: asked.year }, { doi: DETAILS.doi, title: DETAILS.title, author: "Ada Example", year: "2019" }, "asked by DOI, title, first author and year");
+  // In the library or not is a separate matter: it is still offered for the library.
+  assert.equal(await sheet.getByRole("button", { name: "Add to library" }).count(), 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("a cited paper in the library and in Zotero opens in both, and its highlights are the paper's own", async () => {
   const { page, db, cite, press, sheet } = await openReader(DESK, "markdown", [], { library_id: "smoke-paper-two", highlight_id: "smoke-paper-two", zotero_item_key: "SMOKEKEY" });
   await press(cite("[1]"));
@@ -476,7 +502,8 @@ for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
       await open();
       const paper = page.locator(".cite-read");
       await paper.getByText("The cited paper has words of its own").waitFor();
-      assert.deepEqual(db.lookups, [{ doi: DETAILS.doi, title: DETAILS.title, author: "Ada Example", year: "2019", item: "CITEITEM" }]);
+      // (Focus mode asks Zotero about the paper being read, which the records do not link: that is another lookup.)
+      assert.deepEqual(db.lookups.filter((l) => l.doi === DETAILS.doi), [{ doi: DETAILS.doi, title: DETAILS.title, author: "Ada Example", year: "2019", item: "CITEITEM" }]);
       const words = await paper.innerText();
       for (const part of ["Readers and their notes", "Ada Example, Dee Mock", "Journal of Synthetic Studies, 11 May 2019", "remember where things are"]) assert.ok(words.includes(part), `shows "${part}"`);
       assert.equal(await page.locator(".cite-panel").count(), 0, "the card is put away");

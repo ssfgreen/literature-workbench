@@ -4,7 +4,7 @@
 // sends no CORS headers, so a browser cannot fetch it directly: the file is passed through here, with
 // the Zotero API key kept on the server.
 //
-//   GET ?doi=<doi>&title=<title>[&author=&year=][&item=<item key>] -> { ok, configured, found, hasPdf, pdfSyncedToCloud, zoteroItemKey, zoteroPdfKey }
+//   GET ?doi=<doi>&title=<title>[&author=&year=&arxiv=][&item=<item key>] -> { ok, configured, found, hasPdf, pdfSyncedToCloud, zoteroItemKey, zoteroPdfKey }
 //                                     where the paper is in Zotero (the same lookup the resync uses); `item`, the item
 //                                     it is linked to, is read first. Its first author and year help tell it
 //                                     from another paper of the same title
@@ -39,7 +39,9 @@ export default async function handler(req, res) {
       if (!doi && !title) return res.status(400).json({ ok: false, error: "Pass key, or doi and title." });
       res.setHeader("Cache-Control", "no-store");
       const author = first(req.query?.author);
-      const work = { apiKey, userId, doi, title, authors: typeof author === "string" && author ? [author.slice(0, 200)] : [], year: Number(first(req.query?.year)) || null };
+      const arxiv = first(req.query?.arxiv);
+      const arxivId = typeof arxiv === "string" && /^\d{4}\.\d{4,5}(v\d+)?$/.test(arxiv) ? arxiv.replace(/v\d+$/, "") : undefined;
+      const work = { apiKey, userId, doi, title, authors: typeof author === "string" && author ? [author.slice(0, 200)] : [], year: Number(first(req.query?.year)) || null, arxivId };
       const item = first(req.query?.item);
       const linked = typeof item === "string" && KEY_PATTERN.test(item) ? await checkPaperInZotero({ ...work, zoteroItemKey: item }) : null;
       // The linked item may be a saved web page, with the PDF on another copy.

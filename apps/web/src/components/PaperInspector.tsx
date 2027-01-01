@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { zoteroSelectUrl } from "../utils/zoteroLink";
 import {
   DISCIPLINE_COLORS,
   agentScreenOf,
@@ -328,7 +329,7 @@ export const PaperInspector: React.FC<Props> = ({
           </button>
         )}
         {paper.zotero_item_key && (
-          <a className="ext-link" href={`zotero://select/library/items/${paper.zotero_item_key}`}>
+          <a className="ext-link" href={zoteroSelectUrl(paper.zotero_item_key) ?? undefined}>
             Open in Zotero
           </a>
         )}

@@ -88,6 +88,7 @@ export function leaveFullScreen(): void {
 import { TextHops, TextTabs, useTextViews, type TextView } from "./TextViews";
 export { canReadPdf, type PdfSource } from "../../utils/pdfSource";
 import { canReadPdf, type PdfSource } from "../../utils/pdfSource";
+import { useZoteroLink, zoteroHint, zoteroLabel } from "../../utils/zoteroLink";
 
 type Work = Pick<PaperNode, "title" | "authors" | "year" | "doi" | "zotero_item_key" | "zotero_status"> &
   Partial<Pick<PaperNode, "id" | "work_type" | "awards" | "reading_guide">>;
@@ -316,6 +317,8 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
     );
 
   const z = work.work;
+  // The record's Zotero item, and where it has none, what Zotero itself says (see utils/zoteroLink.ts).
+  const { link: zoteroLink, retry: askZoteroAgain } = useZoteroLink(z);
   const abstract = work.abstract && work.paperId ? <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" /> : undefined;
   const hops = <TextHops shown={view} onShow={views.show} withFigures={canRead} off={!views.headGone} />;
   const markdown = hasText && work.paperId ? <FocusReadingText paperId={work.paperId} workId={work.id} keysPaused={keysPaused || !showFull} abstract={abstract} hops={hops} /> : undefined;
@@ -418,11 +421,11 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
       {/* With the keyboard up, pressing the bar keeps the cursor (and so the keyboard) in the notes. */}
       <footer className="proj-focus-bar" onMouseDown={fitted ? (ev) => ev.preventDefault() : undefined}>
         <div className="proj-focus-open">
-          {z.zotero_item_key ? (
+          {zoteroLink.state === "linked" ? (
             <a
               ref={zotero}
               className="proj-focus-quiet"
-              href={`zotero://select/library/items/${z.zotero_item_key}`}
+              href={zoteroLink.url}
               title={z.zotero_status === "in_zotero_no_pdf" ? "Open in Zotero, no PDF attached (o)" : "Open in Zotero (o)"}
             >
               Open in Zotero
@@ -443,10 +446,19 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
               </button>
             </>
           ) : null}
-          {z.zotero_item_key ? null : (
+          {zoteroLink.state === "linked" ? null : zoteroLink.state === "unknown" && zoteroLink.connected ? (
             <>
-              <span className="proj-focus-faint">Not in Zotero</span>
+              <button type="button" className="proj-focus-quiet" title={zoteroHint(zoteroLink)} onClick={askZoteroAgain}>
+                {zoteroLabel(zoteroLink)}
+              </button>
               <FindItButtons work={z} />
+            </>
+          ) : (
+            <>
+              <span className="proj-focus-faint" role="status" title={zoteroHint(zoteroLink)}>
+                {zoteroLabel(zoteroLink)}
+              </span>
+              {zoteroLink.state !== "checking" && <FindItButtons work={z} />}
             </>
           )}
         </div>

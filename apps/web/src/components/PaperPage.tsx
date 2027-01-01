@@ -6,6 +6,7 @@
 // An extraction whose paper you have not deep-read yet is collapsed by default (write first, then compare);
 // "Show extraction" asks /api/extractions with reveal=1 and opens it. Revealing does not change read depth.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { zoteroSelectUrl } from "../utils/zoteroLink";
 import { DISCIPLINE_COLORS, relevanceOf, type GraphEdge, type PaperNode, type ScreeningChoice } from "../types";
 import { buildEzproxyUrl, formatOwnerReadLabel } from "../utils/viewerConfig";
 import { useViewerConfig } from "../utils/useViewerConfig";
@@ -654,7 +655,7 @@ export const PaperPage: React.FC<Props> = ({
             ) : null;
           })()}
           {paper.zotero_item_key && (
-            <a className="ext-link" href={`zotero://select/library/items/${paper.zotero_item_key}`}>
+            <a className="ext-link" href={zoteroSelectUrl(paper.zotero_item_key) ?? undefined}>
               Open in Zotero
             </a>
           )}

@@ -197,7 +197,8 @@ export function recordArxivId(rec: { arxiv_id?: string | null; doi?: string | nu
 
 /**
  * How well a Zotero item matches a record: 3 = same DOI, 2.5 = same arXiv id, otherwise the title
- * score (0..1) when it clears the bar for its author evidence, else 0. The viewer's resync endpoint
+ * score (0..1) when it clears the bar for its author evidence, else 0. Without the first author in
+ * common, an item whose DOI or arXiv id differs from the record's is never a match. The viewer's resync endpoint
  * (`matchStrength` in zoteroItem.ts, called by apps/web/api/_zotero.js) applies this same function, so
  * the site and the worker link the same items.
  */
@@ -210,5 +211,10 @@ export function zoteroMatchStrength(rec: MatchableRecord, item: MatchableZoteroI
   if (score < 0.8) return 0;
   if (item.year && rec.year && Math.abs(item.year - rec.year) > 2) return 0;
   if (surnameMatches(firstSurname(rec.authors), item.authors)) return score;
+  // Two published DOIs that differ, or two arXiv ids that differ, with no first author in common: two
+  // works that share a title, however alike the titles are. (A preprint and its published version
+  // differ in DOI and are one work, so a preprint DOI on either side settles nothing.)
+  const idsDiffer = (!!rDoi && !!item.doi && !isPreprintDoi(rDoi) && !isPreprintDoi(item.doi)) || (!!rArxiv && !!item.arxivId);
+  if (idsDiffer) return 0;
   return titleDice(rec.title, item.title) >= NO_AUTHOR_DICE ? score : 0;
 }

@@ -96,6 +96,7 @@ import { LoadingOverlay, type LoadingStage } from "./components/LoadingOverlay";
 import { readCachedGraph, writeCachedGraph } from "./utils/graphCache";
 import { mergeCandidateTier } from "./utils/graphMerge";
 import type { CandidateTierPayload } from "./types";
+import { inheritZoteroLinks } from "./utils/zoteroLink";
 
 /** Where screening decisions are kept ("store" is the database), and whether the latest ones have reached it. */
 /** Read JSON `{ error }` or trimmed plain text (up to 200 chars) from a non-OK response and format `HTTP <status>: <detail>`. */
@@ -745,7 +746,9 @@ export const App: React.FC = () => {
   const zoteroJobs = useZoteroJobs(refreshLiveZotero);
 
   const mergedNodes = useMemo(() => {
-    return (data?.nodes ?? []).map((raw) => {
+    // A record with no Zotero item takes the item of another record of the same work (same DOI or arXiv id),
+    // so that every view of the work agrees on whether it is in Zotero.
+    return inheritZoteroLinks(data?.nodes ?? []).map((raw) => {
       const session = zoteroSession[raw.id];
       const live = liveZotero[raw.id];
       let n = applyLiveZotero(raw, live);
