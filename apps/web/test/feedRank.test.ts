@@ -62,8 +62,10 @@ test("D: what is not due yet stays away", () => {
 });
 
 test("E: a highlight whose Memory prompt is near waits, when the feed may read that", () => {
-  const due = (days: number) => ({ project: { memory: new Map([["text:e", addDays(TODAY, days)]]) } });
+  const due = (...days: number[]) => ({ project: { memory: new Map([["text:e", days.map((d) => addDays(TODAY, d))]]) } });
   assert.deepEqual(rank([item("e")], [], due(2)), []);
+  assert.deepEqual(rank([item("e")], [], due(-9)), [], "overdue: it is still to be answered");
+  assert.deepEqual(rank([item("e")], [], due(1, 60)), [], "whichever of its prompts it is");
   assert.equal(rank([item("e")], [], due(40)).flat().length, 1);
   assert.equal(rank([item("e")]).flat().length, 1, "without leave, prompts change nothing");
 });
@@ -187,9 +189,20 @@ test("after some are hidden, asking for more gives those not shown yet", () => {
   assert.deepEqual(next.map((p) => p.item.id).sort(), items.map((i) => i.id).filter((id) => !ids.includes(id)).sort());
 });
 
+test("a passage on the page that goes by another id since does not come again", () => {
+  const items = [item("m", { id: "text:new", also: ["zotero:A/K"] }), ...many(3)];
+  assert.ok(!rankFeed(items, [], PROJECT, TODAY, 2, EXACT, [["zotero:A/K"]]).flat().some((p) => p.item.id === "text:new"));
+});
+
+test("only the share of each weight counts", () => {
+  const w = FEED_DEFAULTS.weights;
+  const doubled = Object.fromEntries(Object.entries(w).map(([k, v]) => [k, v * 2])) as typeof w;
+  near(rank([item("a")], [], { config: { weights: doubled } })[0][0].score, rank([item("a")])[0][0].score);
+});
+
 test("a passage marked twice has one history, whichever mark it goes by now", () => {
   const one = item("m", { id: "zotero:A/K", also: ["text:m1"] });
   assert.deepEqual(underOneId([one], [["text:m1", "seen", ago(1)]]), [["zotero:A/K", "seen", ago(1)]]);
   assert.deepEqual(rank([one], [["text:m1", "hide", ago(9)]]), []);
-  assert.deepEqual(rank([one], [], { project: { memory: new Map([["text:m1", TODAY]]) } }), []);
+  assert.deepEqual(rank([one], [], { project: { memory: new Map([["text:m1", [TODAY]]]) } }), []);
 });

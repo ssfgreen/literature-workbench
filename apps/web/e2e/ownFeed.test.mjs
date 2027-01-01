@@ -61,7 +61,7 @@ const HIGHLIGHTS = [
   // Seen twice before, long enough ago: back, with the comment to recall.
   mark("back", { paper_id: "p5", quote: "Quartz clocks were read more often than sundials by every group but one", comment: "Use for habit", made: daysAgo(90) }),
 ];
-const NOTE = "## Use to me\n- Compare their rota with mine\n- Ask about the second term";
+const NOTE = "## Use to me\n- Compare [their rota](https://example.org/x) with mine\n- Ask about the second term";
 
 async function open(options, { events = [["text:back", "seen", daysAgo(60)], ["text:back", "seen", daysAgo(40)]], highlights = HIGHLIGHTS, post = 200, refuse = null, prompts = [] } = {}) {
   const page = await browser.newPage(options);
@@ -267,12 +267,12 @@ test("one answer the database will not take does not hold up the others", async 
 });
 
 test("a highlight whose Memory prompt is due stays away, until that is switched off", async () => {
-  const prompt = { id: "prompt-plain-1", paper_id: "p3", paper_label: "Example 2021", paper_title: "Invented Work 3", question: "What did they put it down to?", answer: "Habit.", source_kind: "text", source_ref: "plain", quote: null, page: 2, at_offset: null, state: "active", origin: "owner", level: 0, due_on: daysAgo(-1), anchor_on: daysAgo(0), reviews: 0, lapses: 0, created_at: `${daysAgo(0)}T08:00:00Z`, updated_at: `${daysAgo(0)}T08:00:00Z` };
+  const prompt = { id: "prompt-plain-1", paper_id: "p3", paper_label: "Example 2021", paper_title: "Invented Work 3", question: "What did they put it down to?", answer: "Habit.", source_kind: "text", source_ref: "plain", quote: null, page: 2, at_offset: null, state: "active", origin: "owner", level: 0, due_on: daysAgo(-1), anchor_on: daysAgo(0), reviews: 0, lapses: 0, created_at: `${daysAgo(5)}T08:00:00Z`, updated_at: `${daysAgo(0)}T08:00:00Z` };
   const { page, card, errors } = await open(PHONE, { prompts: [prompt] });
   assert.equal(await card("Those who kept").count(), 0);
   assert.equal(await card("Half the group").count(), 1);
   await page.getByRole("button", { name: "How these are chosen" }).tap();
-  await page.getByRole("checkbox", { name: /Memory prompt is due/ }).tap();
+  await page.getByRole("checkbox", { name: /before its Memory prompt is due/ }).tap();
   await card("Those who kept").waitFor();
   assert.deepEqual(errors, []);
   await page.close();

@@ -25,7 +25,7 @@ back, so the shape is borrowed and the numbers are not evidence.
 
 ## The score
 
-`score = 0.35 importance + 0.30 timing + 0.20 novelty + 0.05 taste + 0.10 chance`, each from 0 to 1. The
+`score = 0.35 importance + 0.30 timing + 0.20 novelty + 0.05 taste + 0.10 chance`, each from 0 to 1, over the sum of the weights. The
 owner can move the five weights in the page; they are kept in that browser.
 
 - **Importance**: 0.5 for the work's priority in the list (key 1, full 0.75, skim 0.45, cite 0.3, aside 0.15,
@@ -46,7 +46,8 @@ opening the passage keep the wait as it is, Less skips a step, Had forgotten goe
 prompt written from it sends it to the longest wait. Hidden items stay away. An item counts as seen when half of
 it has been in view for 1.2 seconds.
 
-Only earlier days count, so today's set does not change under the reader. Hiding is the exception.
+Only earlier days count, so today's set does not change under the reader. Hiding is the exception. A reload can still
+give another set when there is something new to choose from: a highlight or note made today, or a prompt reviewed.
 
 ## The day's set
 
@@ -61,8 +62,8 @@ tap, so that there is something to recall. A switch in the page turns this off.
 ## Memory
 
 Write a prompt from a card opens the Memory composer as it is anywhere else. The feed reads two things of a prompt:
-that a highlight has an active one, and the day it is due. The highlight stays away for 3 days either side of that
-day, since seeing the passage just before would turn recall into recognition, and once shown it otherwise waits the
+that a highlight has an active one, and the day it is due. The highlight stays away from 3 days before that
+day until the prompt has been reviewed, since seeing the passage just before would turn recall into recognition, and once shown it otherwise waits the
 longest interval. How a review went is never read, and nothing is written to Memory (docs/specs/memory.md, section 3,
 rule 4). It is on to begin with, and a switch in the page turns it off.
 

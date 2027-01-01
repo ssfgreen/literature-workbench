@@ -201,7 +201,7 @@ async function send(passcode?: string, leaving = false): Promise<void> {
   sending = true;
   let again = false;
   try {
-    const res = await fetch("/api/own-feed", { method: "POST", keepalive: leaving, headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcode) }, body: JSON.stringify(write.body) });
+    const res = await fetch("/api/own-feed", { method: "POST", signal: timeoutSignal(15000), keepalive: leaving, headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcode) }, body: JSON.stringify(write.body) });
     // One change it will never take must not hold up the rest: halve until it is alone, then drop it.
     const refused = res.status === 400;
     if (refused && write.sent.length > 1) {

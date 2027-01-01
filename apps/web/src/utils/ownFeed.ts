@@ -9,6 +9,7 @@ import { paletteOf } from "./abstractHighlights.ts";
 import { readableQuote } from "./deskLayout.ts";
 import { shortAuthors } from "./feedModel.ts";
 import { paperLabel } from "./memoryText.ts";
+import { notesPlain } from "./notesText.ts";
 import type { PaperNode } from "../types.ts";
 import type { CatalogueLink } from "./projectMatch.ts";
 import type { ProjectEntry, ProjectSeed } from "./projectTypes.ts";
@@ -90,7 +91,7 @@ export function noteSections(md: string): NoteSection[] {
     const runIn = alone ? null : RUN_IN.exec(line);
     if (alone || runIn) {
       close();
-      heading = (alone ? (alone[1] ?? alone[2]) : runIn![1]).replace(/\*+/g, "").replace(/:$/, "").trim();
+      heading = notesPlain((alone ? (alone[1] ?? alone[2]) : runIn![1]).replace(/\*\*/g, "")).replace(/:$/, "").trim();
       if (runIn) lines.push(runIn[2]);
     } else lines.push(line);
   }

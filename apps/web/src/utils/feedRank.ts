@@ -4,7 +4,8 @@
 //
 // Every number is in FEED_DEFAULTS, and nearly all of them are guesses: none of the sources tested
 // bringing highlights back. Only what happened before today counts, so an answer given today changes
-// the next days and never the page under the reader's finger.
+// the next days and never the page under the reader's finger. Something new to choose from (a highlight made,
+// a prompt reviewed) can still change what a reload gives.
 import { addDays, daysBetween } from "@lit-workbench/core/memory";
 import { paletteOf } from "./abstractHighlights.ts";
 import { seeded } from "./deskLayout.ts";
@@ -52,7 +53,7 @@ export const FEED_DEFAULTS = {
   maxPairs: 2,
   /** From this level an item with a comment hides one half behind a tap. */
   revealFromLevel: 2 as number | null,
-  /** Days around a Memory prompt's due day that its highlight stays away: seen just before, the answer would be recognised and not recalled. */
+  /** From this many days before a Memory prompt is due until it has been reviewed, its highlight stays away: seen just before, the answer would be recognised and not recalled. */
   memoryGap: 3,
 };
 export type FeedConfig = typeof FEED_DEFAULTS;
@@ -61,9 +62,11 @@ export type FeedConfig = typeof FEED_DEFAULTS;
 export const RESPONSES = ["more", "less", "prompt", "open", "forgot", "hide"] as const;
 export type FeedResponse = (typeof RESPONSES)[number];
 
+const currentItemIds = (items: readonly Pick<OwnItem, "id" | "also">[]) => new Map(items.flatMap((i) => (i.also ?? []).map((a) => [a, i.id] as const)));
+
 /** The record under the id each item goes by now: a passage marked twice has had two. */
 export function underOneId(items: readonly Pick<OwnItem, "id" | "also">[], events: readonly FeedEvent[]): readonly FeedEvent[] {
-  const now = new Map(items.flatMap((i) => (i.also ?? []).map((a) => [a, i.id] as const)));
+  const now = currentItemIds(items);
   return now.size ? events.map((e): FeedEvent => (now.has(e[0]) ? [now.get(e[0])!, e[1], e[2]] : e)) : events;
 }
 
@@ -155,8 +158,8 @@ export interface FeedProject {
   themes: ReadonlyMap<string, string>;
   /** A paper's keywords. */
   keywordsOf: (paperId: string) => readonly string[];
-  /** Items with an active Memory prompt, and the day it is due. Left out when the owner has switched that off. */
-  memory?: ReadonlyMap<string, string>;
+  /** Items with active Memory prompts, and the days those are due. Left out when the owner has switched that off. */
+  memory?: ReadonlyMap<string, readonly string[]>;
 }
 
 export interface FeedParts {
@@ -216,6 +219,7 @@ const similarity = (shared: number, a: number, b: number): number => (shared ? s
  */
 export function rankFeed(items: readonly OwnItem[], events: readonly FeedEvent[], project: FeedProject, today: string, batches = 1, config: FeedConfig = FEED_DEFAULTS, shown: readonly (readonly string[])[] = []): FeedPick[][] {
   events = underOneId(items, events);
+  const now = currentItemIds(items);
   const histories = historyOf(events, today, config);
   const words = new Map(items.map((i) => [i.id, contentWords(`${i.quote} ${i.heading} ${i.comment}`)]));
   const byId = new Map(items.map((i) => [i.id, i]));
@@ -244,9 +248,9 @@ export function rankFeed(items: readonly OwnItem[], events: readonly FeedEvent[]
     if (h?.hidden) continue;
     const returning = !!h?.lastShown;
     if (returning && today < h!.nextDue) continue;
-    const prompt = project.memory && [item.id, ...(item.also ?? [])].map((id) => project.memory!.get(id)).find(Boolean);
-    if (prompt && Math.abs(daysBetween(today, prompt)) <= config.memoryGap) continue;
-    if (prompt && returning && daysBetween(h!.lastShown, today) < config.intervals[config.intervals.length - 1]) continue;
+    const prompts = project.memory ? [item.id, ...(item.also ?? [])].flatMap((id) => project.memory!.get(id) ?? []) : [];
+    if (prompts.some((due) => daysBetween(today, due) <= config.memoryGap)) continue;
+    if (prompts.length && returning && daysBetween(h!.lastShown, today) < config.intervals[config.intervals.length - 1]) continue;
     const mine = words.get(item.id)!;
     const priority = item.entry ? (project.priorityOf(item.entry.id) ?? item.entry.priority) : null;
     let shared = 0;
@@ -299,9 +303,12 @@ export function rankFeed(items: readonly OwnItem[], events: readonly FeedEvent[]
   }
 
   const w = config.weights;
-  const total = (c: Candidate): number => w.relevance * c.parts.relevance + w.timing * c.parts.timing + w.novelty * (1 - c.alike) + w.taste * c.parts.taste + w.chance * c.parts.chance;
+  // The owner sets each weight by itself: what counts is its share, and a score stays between 0 and 1.
+  const all = w.relevance + w.timing + w.novelty + w.taste + w.chance || 1;
+  const total = (c: Candidate): number => (w.relevance * c.parts.relevance + w.timing * c.parts.timing + w.novelty * (1 - c.alike) + w.taste * c.parts.taste + w.chance * c.parts.chance) / all;
   const gone = new Set<number>();
-  for (const id of shown.flat()) {
+  for (const was of shown.flat()) {
+    const id = now.get(was) ?? was;
     const at = pool.findIndex((c) => c.item.id === id);
     if (at >= 0) gone.add(at);
     const item = byId.get(id);

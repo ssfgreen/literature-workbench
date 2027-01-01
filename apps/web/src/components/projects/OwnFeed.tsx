@@ -8,9 +8,11 @@ import { paletteOf } from "../../utils/abstractHighlights";
 import { foldAt } from "../../utils/feedModel";
 import { FEED_DEFAULTS, rankFeed, underOneId, type FeedConfig, type FeedPick, type FeedProject, type FeedWeights } from "../../utils/feedRank";
 import { composePrompt, useMemory } from "../../utils/memoryStore";
+import type { MemoryPrompt } from "../../utils/memoryTypes";
 import { parseBlocks, type Inline } from "../../utils/miniMarkdown";
 import { layoutOf, ownItems, placeOfItem, type OwnItem, type OwnNotes } from "../../utils/ownFeed";
 import { addFeedEvent, loadOwnFeed, removeFeedEvent, submitFeedPasscode, useOwnFeed } from "../../utils/ownFeedStore";
+import { simplerNote, unescaped } from "../../utils/notesText";
 import { rememberPassage, zoteroMarkId } from "../../utils/revealMark";
 import { useEntryPapersLoad } from "../memory/entryPapers";
 import type { ProjectCtx } from "./ctx";
@@ -118,7 +120,7 @@ export const OwnFeed: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
       themes: new Map(seed.themes.map((t) => [t.id, t.title])),
       keywordsOf: (id) => nodes.get(id)?.candidate?.keywords ?? nodes.get(id)?.keywords ?? [],
       // Only that a highlight has a prompt, and its day: never how a review went (docs/specs/memory.md, section 3).
-      memory: settings.memory ? new Map(memory.prompts.filter((p) => isReviewable(p) && p.source_ref).map((p) => [`${p.source_kind}:${p.source_ref}`, p.due_on])) : undefined,
+      memory: settings.memory ? dueDays(memory.prompts, today) : undefined,
     };
     // What was on the page already stays as it was.
     const next = [...(had ?? []), ...rankFeed(items, feed.events, project, today, batches, config, (had ?? []).map((b) => b.map((p) => p.item.id)))];
@@ -142,7 +144,8 @@ export const OwnFeed: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
 
   const onToday = useMemo(() => {
     const m = new Map<string, Set<string>>();
-    for (const [item, kind, day] of underOneId(items, feed.events)) if (day === today || kind === "hide") (m.get(item) ?? m.set(item, new Set()).get(item)!).add(kind);
+    // A card stays on the page under the id it was drawn with, also when its passage goes by another since.
+    for (const [item, kind, day] of [...feed.events, ...underOneId(items, feed.events)]) if (day === today || kind === "hide") (m.get(item) ?? m.set(item, new Set()).get(item)!).add(kind);
     return m;
   }, [items, feed.events, today]);
 
@@ -208,6 +211,17 @@ function useStudyDay(): string {
   return day;
 }
 
+/** The days a highlight's prompts are due. One written today does not count yet: its card is on today's page. */
+function dueDays(prompts: readonly MemoryPrompt[], today: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const p of prompts) {
+    if (!isReviewable(p) || !p.source_ref || studyDay(new Date(p.created_at)) === today) continue;
+    const id = `${p.source_kind}:${p.source_ref}`;
+    (out.get(id) ?? out.set(id, []).get(id)!).push(p.due_on);
+  }
+  return out;
+}
+
 /** Pairs as one, in the order they come. */
 function group(picks: readonly FeedPick[]): FeedPick[][] {
   const out: FeedPick[][] = [];
@@ -268,7 +282,7 @@ const About: React.FC<{ settings: Settings; onChange: (s: Settings) => void }> =
       </label>
       <label className="of-check">
         <input type="checkbox" checked={settings.memory} onChange={(e) => onChange({ ...settings, memory: e.target.checked })} />
-        Keep a highlight away for {FEED_DEFAULTS.memoryGap} days either side of the day its Memory prompt is due
+        Keep a highlight away from {FEED_DEFAULTS.memoryGap} days before its Memory prompt is due until I have reviewed it
       </label>
       {changed && (
         <button type="button" className="fd-link" onClick={() => onChange({ ...settings, weights: FEED_DEFAULTS.weights })}>
@@ -314,7 +328,7 @@ function useSeen(ref: React.RefObject<HTMLElement | null>, done: boolean, onSeen
 const InlineText: React.FC<{ parts: Inline[] }> = ({ parts }) => (
   <>
     {parts.map((p, i) =>
-      p.kind === "text" ? <React.Fragment key={i}>{p.text}</React.Fragment> : p.kind === "code" ? <code key={i}>{p.text}</code> : p.kind === "strong" ? <strong key={i}><InlineText parts={p.children} /></strong> : <em key={i}><InlineText parts={p.children} /></em>
+      p.kind === "text" ? <React.Fragment key={i}>{unescaped(p.text)}</React.Fragment> : p.kind === "code" ? <code key={i}>{unescaped(p.text)}</code> : p.kind === "strong" ? <strong key={i}><InlineText parts={p.children} /></strong> : <em key={i}><InlineText parts={p.children} /></em>
     )}
   </>
 );
@@ -385,7 +399,7 @@ const hidesQuote = (p: FeedPick): boolean => !!p.history && p.history.shown % 2 
 const Body: React.FC<{ pick: FeedPick; open: boolean; onReveal: () => void; small?: boolean }> = ({ pick, open, onReveal, small }) => {
   const { item } = pick;
   const layout = layoutOf(item);
-  if (item.kind === "note") return <div className="of-note-text"><Words text={item.comment} /></div>;
+  if (item.kind === "note") return <div className="of-note-text"><Words text={simplerNote(item.comment)} /></div>;
   const long = item.quote.length > FOLD + 40;
   const quote = <Quote key="q" item={item} fold={long} />;
   const comment = item.comment ? <Comment key="c" item={item} /> : null;

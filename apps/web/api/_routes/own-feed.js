@@ -19,7 +19,7 @@
 
 import { addDays, isMemoryDay } from "@lit-workbench/core/dist/memory.js";
 import { dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
-import { currentId } from "../_settle.js";
+import { currentIds } from "../_settle.js";
 import { ALL_HIGHLIGHTS, readHighlights } from "../_highlights.js";
 
 const CREATE = `CREATE TABLE IF NOT EXISTS own_feed_events (
@@ -58,7 +58,7 @@ export function createOwnFeedHandler(deps = { dbConfigured, query, writeBatch })
   /** Marks on a full text may still be under the screening record their paper came from. */
   async function underPapers(highlights) {
     const old = [...new Set(highlights.filter((h) => h.paper_id.startsWith("scr-")).map((h) => h.paper_id))];
-    const now = new Map(await Promise.all(old.map(async (id) => [id, await currentId(deps, id)])));
+    const now = old.length ? await currentIds(deps, old) : new Map();
     return highlights.map((h) => (now.has(h.paper_id) ? { ...h, paper_id: now.get(h.paper_id) } : h));
   }
 
