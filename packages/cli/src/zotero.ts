@@ -206,6 +206,23 @@ export async function fetchZoteroItemsByKeys(userId: string, keys: Iterable<stri
   return out;
 }
 
+/**
+ * A second PDF under an entry (a stray copy filed there, see zoteroStrays.ts) does not take the place of
+ * the one a paper was converted from, while that is still there: its text and highlights go by that file.
+ * Changes `parentToPdf`.
+ */
+async function keepConvertedPdfs(userId: string, papers: Paper[], parentToPdf: Map<string, ZoteroApiItem>, known: ZoteroApiItem[]): Promise<void> {
+  const used = papers.filter((p) => p.markdown_path && p.zotero_item_key && p.zotero_pdf_key && !hasWrongPdf(p) && (parentToPdf.get(p.zotero_item_key)?.key ?? p.zotero_pdf_key) !== p.zotero_pdf_key);
+  if (!used.length) return;
+  const byKey = new Map(known.map((a) => [a.key, a]));
+  const missing = used.map((p) => p.zotero_pdf_key!).filter((k) => !byKey.has(k));
+  for (const a of await fetchZoteroItemsByKeys(userId, missing, "PDFs in use")) byKey.set(a.key, a);
+  for (const p of used) {
+    const current = byKey.get(p.zotero_pdf_key!);
+    if (current && !current.data.deleted && current.data.parentItem === p.zotero_item_key && current.data.md5) parentToPdf.set(p.zotero_item_key!, current);
+  }
+}
+
 /** The child items (attachments, notes) of one item. */
 export async function fetchZoteroChildren(userId: string, itemKey: string): Promise<ZoteroApiItem[]> {
   const { items } = await fetchAllZoteroParallel<ZoteroApiItem>(
@@ -514,6 +531,7 @@ export async function runZoteroSync(opts: ZoteroSyncOptions = {}): Promise<{
   }
 
   const papers = loadPapers();
+  await keepConvertedPdfs(userId, papers, parentToPdf, attachmentsRaw);
   // A Zotero item's DOI or arXiv id that another record already holds is not copied (see idClaims.ts).
   const claims = new IdClaims(papers);
   const byDoi = new Map<string, Paper>();

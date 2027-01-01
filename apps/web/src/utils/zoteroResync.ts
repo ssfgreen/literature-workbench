@@ -45,6 +45,8 @@ export interface ZoteroResyncResponse {
   readIncomplete?: boolean;
   /** Items the last finished import job left for the next run (a job is queued for them). */
   leftover?: { jobId: string; papers: number; screening: number } | null;
+  /** PDFs with no parent item in Zotero, new since the last sync: the worker finds out what they are. */
+  strays?: number;
   /** The import job: the one just queued, or the one that was already queued or running. */
   job?: ZoteroJob | null;
   jobExisting?: boolean;
@@ -146,11 +148,13 @@ export function describeLibraryResync(res: ZoteroResyncResponse): string {
   }
   const papers = res.toIngest?.papers ?? 0;
   const screening = res.toIngest?.screening ?? 0;
+  if (res.strays) parts.push(`Found ${plural(res.strays, "PDF")} with no entry in Zotero: the import job finds out what ${res.strays === 1 ? "it is" : "they are"}.`);
   if (res.jobError) parts.push(res.jobError);
   else if (res.job && res.jobExisting) parts.push(`An import job is already ${res.job.status}, so a second one was not started.`);
   else if (res.job && !papers && !screening && res.leftover) {
     parts.push(`Import job queued for the ${plural(res.leftover.papers + res.leftover.screening, "item")} the last run left.`);
-  } else if (res.job) parts.push(`Import job queued: ${plural(papers, "PDF")} to convert${screening ? `, ${plural(screening, "abstract")} to recover` : ""}.`);
+  } else if (res.job && !papers && !screening) parts.push("Import job queued.");
+  else if (res.job) parts.push(`Import job queued: ${plural(papers, "PDF")} to convert${screening ? `, ${plural(screening, "abstract")} to recover` : ""}.`);
   else if (!papers && !screening) parts.push("Nothing to import.");
   return parts.join(" ");
 }

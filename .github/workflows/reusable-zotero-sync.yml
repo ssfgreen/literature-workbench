@@ -145,6 +145,21 @@ jobs:
           STOPPED="$(jq -r '.stopped // empty' "$RUNNER_TEMP/notes-result.json")"
           if [ -n "$STOPPED" ]; then echo "::error title=Nothing was copied to Zotero::$STOPPED"; exit 1; fi
 
+      - name: Find PDFs with no entry in Zotero
+        if: env.TURSO_DATABASE_URL != ''
+        continue-on-error: true
+        timeout-minutes: 6
+        working-directory: corpus
+        env:
+          ZOTERO_API_KEY: ${{ secrets.ZOTERO_API_KEY }}
+          ZOTERO_USER_ID: ${{ secrets.ZOTERO_USER_ID }}
+        run: |
+          # Before the sync, so that a PDF filed here is matched and converted in this same run.
+          echo "Find PDFs with no entry in Zotero (lit zotero strays)" > "$RUNNER_TEMP/current-step"; : > "$RUNNER_TEMP/worker.log"
+          set -o pipefail
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job progress "$JOB_ID" "Looking for PDFs with no entry in Zotero" || true
+          node --no-warnings ../workbench/packages/cli/src/index.ts zotero strays 2>&1 | tail -c 4000 | tee -a "$RUNNER_TEMP/worker.log"
+
       - name: Match Zotero library against catalogue
         working-directory: corpus
         env:

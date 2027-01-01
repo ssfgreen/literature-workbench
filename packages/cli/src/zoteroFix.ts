@@ -11,6 +11,7 @@ import {
   type ZoteroSnapshot,
 } from "./audit.ts";
 import { titleMatchScore } from "@lit-workbench/core/match";
+import { clean, crossrefDate, zoteroTypeFor, type CrossrefFull } from "@lit-workbench/core/crossrefItem";
 
 // ---------------------------------------------------------------------------
 // Zotero fixer: rewrite preprint / DOI-less Zotero items as the official published record
@@ -25,28 +26,6 @@ export const TAG_CHECK = "audit:check-published-version";
 export const TAG_NO_DOI_VENUE = "audit:published-no-doi";
 export const TAG_PREPRINT_PDF = "pdf:preprint-copy";
 
-interface CrossrefFull {
-  DOI: string;
-  type?: string;
-  title?: string[];
-  subtitle?: string[];
-  author?: Array<{ given?: string; family?: string; name?: string }>;
-  "container-title"?: string[];
-  "short-container-title"?: string[];
-  event?: { name?: string; location?: string };
-  publisher?: string;
-  "publisher-location"?: string;
-  page?: string;
-  volume?: string;
-  issue?: string;
-  ISBN?: string[];
-  ISSN?: string[];
-  published?: { "date-parts"?: number[][] };
-  "published-print"?: { "date-parts"?: number[][] };
-  "published-online"?: { "date-parts"?: number[][] };
-  issued?: { "date-parts"?: number[][] };
-}
-
 type ZData = Record<string, unknown>;
 
 const templateCache = new Map<string, ZData>();
@@ -60,38 +39,6 @@ async function itemTemplate(itemType: string): Promise<ZData> {
   const tpl = (await res.json()) as ZData;
   templateCache.set(itemType, tpl);
   return tpl;
-}
-
-function clean(s?: string): string {
-  return (s ?? "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-}
-
-function crossrefDate(m: CrossrefFull): string {
-  // The earliest of print/online is the publication date readers see on the paper.
-  const parts = [m.published, m["published-online"], m["published-print"], m.issued]
-    .map((d) => d?.["date-parts"]?.[0])
-    .filter((p): p is number[] => Boolean(p && p[0]))
-    .sort((a, b) => b.length - a.length)[0];
-  if (!parts) return "";
-  return parts.map((n, i) => (i === 0 ? String(n) : String(n).padStart(2, "0"))).join("-");
-}
-
-function zoteroTypeFor(m: CrossrefFull): "journalArticle" | "conferencePaper" | "bookSection" | undefined {
-  const containers = (m["container-title"] ?? []).join(" | ");
-  const conferenceLike = /conference|symposium|workshop|proceedings of the \d|annual meeting/i.test(containers);
-  switch (m.type) {
-    case "journal-article":
-      // Some societies register proceedings as journals (AAAI/AIES); PACM HCI and PNAS stay journals.
-      return conferenceLike && !/proceedings of the (acm on|national academy)/i.test(containers)
-        ? "conferencePaper"
-        : "journalArticle";
-    case "proceedings-article":
-      return "conferencePaper";
-    case "book-chapter":
-      return m.event || conferenceLike || /lecture notes|proceedings/i.test(containers) ? "conferencePaper" : "bookSection";
-    default:
-      return undefined;
-  }
 }
 
 function fold(s: string): string {
