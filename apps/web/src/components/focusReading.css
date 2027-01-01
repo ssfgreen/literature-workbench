@@ -211,8 +211,11 @@
 }
 
 /* Dimming: everything outside a visible passage. Headings are never wrapped, so never dimmed. */
+/* Running text is faded by painting it, with no span around it, so that an iPhone can select it
+   (utils/fadedText.ts). Tables, code and list markers, which cannot be highlighted, have a span. */
 .fr-rest { transition: opacity 150ms ease; }
 .fr-dimmed .fr-rest { opacity: var(--fr-dim); }
+.fr-dimmed { --learn-fade: calc(1 - var(--fr-dim)); }
 
 .fr-status { color: var(--ink-faint); font-style: italic; }
 .fr-error { color: var(--danger); font-style: normal; }
@@ -326,9 +329,6 @@
   .fpr-toolbar .fr-prov-short { display: inline; }
 }
 .fpr-note { margin: 8px 0; font-size: 13px; }
-.fpr-undimmed .learn-text.is-dim .learn-rest,
-.fpr-undimmed .learn-text.is-dim .learn-text-h .learn-rest { opacity: 1; }
-.learn-text .learn-rest { transition: opacity 150ms ease; }
 
 /* Touch screens: the dots' tap area grows by pointer type, not by width (an iPad in landscape is wide). */
 @media (pointer: coarse) {

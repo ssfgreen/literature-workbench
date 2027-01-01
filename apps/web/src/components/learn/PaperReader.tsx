@@ -18,6 +18,8 @@ interface Props {
   paper: ReaderPaper;
   /** Show the paper as text only, without the switch to the PDF (focus mode). */
   textOnly?: boolean;
+  /** Leave the text around `highlights` at full strength. */
+  undimmed?: boolean;
   /** The work's id: the reader's own highlights and comments on the text are kept under it. */
   workId?: string;
   /** The catalogue's id of the paper, for memory prompts, where it differs from `workId`. */
@@ -43,7 +45,7 @@ const NONE: never[] = [];
  * Any paper read from its PDF in Zotero, as the PDF's pages or as text with its figures and tables: the
  * Learn view's paper pane on its own, without a lesson's passages.
  */
-const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, promptPaper, highlights, describePassage, lead, abstractText, onPageTexts, onUnavailable, condense }) => {
+const PaperReader: React.FC<Props> = ({ paper, textOnly, undimmed, workId, promptPaper, highlights, describePassage, lead, abstractText, onPageTexts, onUnavailable, condense }) => {
   const marks = usePaperMarks(workId ?? null);
   const [passcode, setPasscode] = useState("");
   const [pdf, setPdf] = useState<PdfSource>({ state: "loading" });
@@ -122,6 +124,7 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, workId, promptPaper, hi
       marks={workId ? marks : undefined}
       promptPaper={promptPaper}
       embedded={textOnly}
+      undimmed={undimmed}
       url={pdf.url}
       highlights={highlights ?? NONE}
       marking="focus"
