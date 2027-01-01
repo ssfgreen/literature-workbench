@@ -56,7 +56,20 @@ export function dropWaiting(ids: readonly string[], note?: string): void {
 
 export type LoadedNote = { state: "ok"; note: string } | { state: "browser" } | { state: "failed" };
 
+/** The note as it is once every save from here is in: one that began while it was being read is waited for. */
 export async function loadNote(id: string, was: readonly string[]): Promise<LoadedNote> {
+  const ids = [id, ...was];
+  for (;;) {
+    await savesDone(ids);
+    const before = savesBegun(ids);
+    const r = await read(id, was);
+    if (savesBegun(ids) !== before) continue;
+    if (r.state === "ok") for (const x of ids) lastKnown.set(x, r.note);
+    return r;
+  }
+}
+
+async function read(id: string, was: readonly string[]): Promise<LoadedNote> {
   try {
     const res = await fetch(`/api/paper-notes?id=${encodeURIComponent(id)}${was.length ? `&was=${encodeURIComponent(was.join(","))}` : ""}`, { cache: "no-store", signal: timeoutSignal(20000) });
     const data = (res.headers.get("content-type") || "").includes("application/json") ? ((await res.json()) as Record<string, unknown>) : null;
@@ -72,25 +85,30 @@ export type SavedNote = { state: "saved" } | { state: "conflict"; theirs: string
 
 /** The saves on their way, by each id of their work. One work may have two editors for a moment: its card, and the paper opened from it. */
 const onTheirWay = new Map<string, Promise<unknown>>();
-/** What this page has sent: found in the database, it is not someone else's change. */
-const sentFromHere = new Set<string>();
+/** What the database was last seen to hold, by id: after a load, a save, or a save it refused. */
+const lastKnown = new Map<string, string>();
+/** How many saves have begun, by id. */
+const begun = new Map<string, number>();
+export const knownNote = (id: string): string | undefined => lastKnown.get(id);
+export const isSaving = (ids: readonly string[]): boolean => ids.some((id) => onTheirWay.has(id));
+const savesBegun = (ids: readonly string[]) => ids.reduce((n, id) => n + (begun.get(id) ?? 0), 0);
 
 /** Waits until no save of this work is on its way. */
 export async function savesDone(ids: readonly string[]): Promise<void> {
   for (let p = ids.map((id) => onTheirWay.get(id)).find(Boolean); p; p = ids.map((id) => onTheirWay.get(id)).find(Boolean)) await p;
 }
 
-export const isOwnText = (ids: readonly string[], note: string): boolean => ids.some((id) => sentFromHere.has(`${id}\n${note}`));
-
 /** Saves a note, after any save of the same work that is on its way. */
 export async function saveNote(w: WaitingNote, passcode?: string): Promise<SavedNote> {
   const ids = [w.id, ...w.was];
-  if (ids.some((id) => onTheirWay.has(id))) await savesDone(ids);
-  for (const id of ids) sentFromHere.add(`${id}\n${w.note}`);
+  if (isSaving(ids)) await savesDone(ids);
+  for (const id of ids) begun.set(id, (begun.get(id) ?? 0) + 1);
   const p = post(w, passcode);
   for (const id of ids) onTheirWay.set(id, p);
   try {
-    return await p;
+    const r = await p;
+    if (r.state === "saved" || r.state === "conflict") for (const id of ids) lastKnown.set(id, r.state === "saved" ? w.note : r.theirs);
+    return r;
   } finally {
     for (const id of ids) if (onTheirWay.get(id) === p) onTheirWay.delete(id);
   }
@@ -120,7 +138,10 @@ async function post(w: WaitingNote, passcode?: string): Promise<SavedNote> {
 
 /** Sends what an earlier visit could not save. What cannot be saved now waits for its card to be opened. */
 export async function sendWaitingNotes(): Promise<void> {
-  for (const w of Object.values(readWaiting())) {
-    if ((await saveNote(w)).state === "saved") dropWaiting([w.id], w.note);
+  for (const key of Object.keys(readWaiting())) {
+    await savesDone([key]);
+    // As it is now: it may have been changed or saved since.
+    const w = readWaiting()[key];
+    if (w && (await saveNote(w)).state === "saved") dropWaiting([w.id], w.note);
   }
 }

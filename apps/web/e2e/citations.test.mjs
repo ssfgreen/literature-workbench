@@ -163,7 +163,8 @@ async function openReader(options, kind, marks = [], details = {}) {
         const ref = q.get("ref");
         asked.push(ref);
         if (ref.startsWith("Ada Example")) return json({ ok: true, found: true, paper: { ...DETAILS, ...details, ...(db.adds.length ? { adding: true } : {}), ...db.now } });
-        if (ref.startsWith("Ben Sample")) return json({ ok: true, found: true, paper: { ...DETAILS, title: "Gadgets in the library", authors: ["Ben Sample"], abstract: null } });
+        if (ref.startsWith("Ben Sample")) return json({ ok: true, found: true, paper: { ...DETAILS, title: "Gadgets in the library", authors: ["Ben Sample"], abstract: null, ...db.second } });
+        if (db.third && ref.startsWith("Cy Placeholder")) return json({ ok: true, found: true, paper: { ...DETAILS, ...db.third } });
         return json({ ok: true, found: false });
       }
     }
@@ -786,7 +787,7 @@ test("a paper opened while its note is being saved goes on with that note, witho
   release();
   await until(() => db.notes[id] === "one two", "what was typed before it was opened is saved");
   const field = reader.getByRole("textbox", { name: /^Your note on/ });
-  await reader.locator(".proj-rich-wrap:not(.is-disabled)").waitFor();
+  await reader.locator(".proj-rich[contenteditable='true']").waitFor();
   await field.click();
   await page.keyboard.press("End");
   await page.keyboard.type(" three");
@@ -801,7 +802,7 @@ test("closing a note left alone keeps what another tab could not save, and a not
   const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
   const id = "scr-doi:10.1234:notes.1";
   await cite("[1]").click();
-  await sheet.locator(".paper-note .proj-rich-wrap:not(.is-disabled)").waitFor();
+  await sheet.locator(".paper-note .proj-rich[contenteditable='true']").waitFor();
   await page.evaluate((id) => localStorage.setItem("lit_paper_notes_waiting_v1", JSON.stringify({ [id]: { id, was: [], title: "t", note: "Other tab", base: "" } })), id);
   await sheet.getByRole("button", { name: "Close" }).click();
   assert.match(await page.evaluate(() => localStorage.getItem("lit_paper_notes_waiting_v1")), /Other tab/);
@@ -810,6 +811,57 @@ test("closing a note left alone keeps what another tab could not save, and a not
   db.noteFails = true;
   await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one`);
   await page.locator("#pp-cited-note").getByText("Your note could not be loaded").waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("going to and fro between the papers of a bracket, each has its own note", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
+  const [two, three] = ["scr-doi:10.1234:two.2", "scr-doi:10.1234:three.3"];
+  db.second = { highlight_id: two, doi: "10.1234/two.2" };
+  db.third = { title: "A paper nobody indexed", highlight_id: three, doi: "10.1234/three.3" };
+  db.notes = { [two]: "On the second", [three]: "On the third" };
+  await cite("[2").click();
+  const note = sheet.getByRole("textbox", { name: /^Your note on/ });
+  for (const [n, says] of [[2, "On the second"], [3, "On the third"], [2, "On the second"], [3, "On the third"]]) {
+    await sheet.getByRole("button", { name: `Reference ${n}` }).click();
+    await sheet.getByText(says, { exact: true }).waitFor();
+    assert.equal(await note.count(), 1);
+    assert.equal(await sheet.locator(".cite-places").count(), 1);
+  }
+  await note.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await until(() => db.notes[three] === "On the third!", "saved to the paper it is on");
+  assert.equal(db.notes[two], "On the second");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a note cleared while an earlier try is being sent again stays cleared", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
+  const id = "scr-doi:10.1234:notes.1";
+  await cite("[1]").click();
+  await sheet.locator(".paper-note .proj-rich[contenteditable='true']").waitFor();
+  await sheet.getByRole("textbox", { name: /^Your note on/ }).click();
+  db.noteFails = true;
+  await page.keyboard.type("draft");
+  await sheet.getByText(/Not saved/).waitFor();
+  db.noteFails = false;
+  let release;
+  db.holdNote = new Promise((go) => (release = go));
+  const sent = page.waitForRequest((r) => r.url().includes("/api/paper-notes") && r.method() === "POST");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await sent;
+  await page.keyboard.press("Control+A");
+  await page.keyboard.press("Backspace");
+  await page.waitForTimeout(1200);
+  release();
+  db.holdNote = null;
+  await until(() => !(id in db.notes) && !page.isClosed(), "cleared");
+  await page.waitForTimeout(500);
+  assert.equal(db.notes[id], undefined);
+  assert.equal(await sheet.getByText("Saving...").count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
 });

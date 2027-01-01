@@ -141,16 +141,18 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const ref = entries[Math.min(at, entries.length - 1)];
-  const [look, setLook] = useState<Lookup>({ state: "loading" });
+  const [got, setGot] = useState<{ text: string; look: Lookup } | null>(null);
+  // What was found for another reference is not this one's, not even for the one drawing before its own comes.
+  const look: Lookup = got?.text === ref.text ? got.look : { state: "loading" };
   const [tries, setTries] = useState(0);
   const [allAuthors, setAllAuthors] = useState(false);
 
   useEffect(() => {
     let live = true;
-    setLook({ state: "loading" });
+    setGot(null);
     setAllAuthors(false);
     body.current?.scrollTo?.(0, 0);
-    void lookUpReference(ref.text).then((l) => live && setLook(l));
+    void lookUpReference(ref.text).then((l) => live && setGot({ text: ref.text, look: l }));
     return () => {
       live = false;
     };
@@ -262,7 +264,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
                 </p>
               )}
               {where && <p className="cite-where">{where}</p>}
-              <PaperPlaces key={`places:${ref.text}`} text={ref.text} paper={p} onChange={(paper) => setLook({ state: "found", paper })} onRead={() => onRead(p, ref.text)} />
+              <PaperPlaces key={`places:${ref.text}`} text={ref.text} paper={p} onChange={(paper) => setGot({ text: ref.text, look: { state: "found", paper } })} onRead={() => onRead(p, ref.text)} />
               <CardNote key={`note:${ref.text}`} printed={ref.text} paper={p} />
               {p.abstract ? (
                 <section aria-label="Abstract">

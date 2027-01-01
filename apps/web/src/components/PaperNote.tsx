@@ -4,7 +4,7 @@
 // A paper on the reading list already has a note, so there the card shows that one.
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { citedWorkId, isCitedWorkId } from "@lit-workbench/core/citedWork";
-import { MAX_PAPER_NOTE, dropWaiting, isOwnText, keepWaiting, loadNote, saveNote, savesDone, waitingFor } from "../utils/paperNotes";
+import { MAX_PAPER_NOTE, dropWaiting, isSaving, keepWaiting, knownNote, loadNote, saveNote, savesDone, waitingFor } from "../utils/paperNotes";
 import { ReadingListContext } from "../utils/readingListStore";
 import { ReadingNote } from "./ReadingNote";
 import { RichNotes } from "./projects/RichNotes";
@@ -37,6 +37,8 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
   const now = useRef(value);
   /** The note as last saved. */
   const base = useRef("");
+  /** Every text this editor has held: found in the database, it is not someone else's change. */
+  const held = useRef(new Set<string>());
   const timer = useRef<number | undefined>(undefined);
   const sending = useRef(false);
   const ready = useRef(false);
@@ -46,15 +48,25 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
   const send = async (passcode?: string): Promise<void> => {
     window.clearTimeout(timer.current);
     if (!ready.current || sending.current) return;
+    if (isSaving(ids)) {
+      sending.current = true;
+      await savesDone(ids);
+      sending.current = false;
+    }
     const note = now.current;
+    held.current.add(note);
+    // Saved from elsewhere on this page (what had waited is sent again when the connection is back): this goes on from that.
+    const known = knownNote(id);
+    if (known !== undefined && held.current.has(known)) base.current = known;
     if (note === base.current) {
       dropWaiting(ids, note);
+      if (live.current) setStatus((s) => (s === "unsaved" ? (note ? "saved" : "idle") : s));
       return;
     }
     sending.current = true;
     const r = await saveNote({ id, was, title, note, base: base.current }, passcode);
     sending.current = false;
-    if (r.state === "saved" || (r.state === "conflict" && isOwnText(ids, r.theirs))) {
+    if (r.state === "saved" || (r.state === "conflict" && held.current.has(r.theirs))) {
       base.current = r.state === "saved" ? note : r.theirs;
       if (now.current !== base.current) {
         // Closed, and the same note is being written in another editor: what that one has is the newer.
@@ -74,7 +86,6 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
 
   const load = async () => {
     setStatus("loading");
-    await savesDone(ids);
     const r = await loadNote(id, was);
     if (!live.current) return;
     let waiting = waitingFor(ids);
@@ -93,6 +104,7 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
     if (waiting && waiting.note !== r.note) {
       // Left unsaved: sent now, against the note it was made to.
       base.current = waiting.base;
+      held.current.add(waiting.base);
       now.current = waiting.note;
       setValue(waiting.note);
       setStatus("unsaved");
@@ -100,6 +112,7 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
     }
     if (waiting) dropWaiting(ids, r.note);
     base.current = now.current = r.note;
+    held.current.add(r.note);
     setValue(r.note);
     setStatus("idle");
   };
@@ -122,6 +135,7 @@ const PaperNote: React.FC<Props> = ({ title, onlyWritten, frame = (note) => note
 
   const change = (md: string) => {
     now.current = md.trim() ? md : "";
+    held.current.add(now.current);
     setValue(md);
     keepWaiting({ id, was, title, note: now.current, base: base.current });
     if (status === "browser" || theirs !== null) return;

@@ -112,26 +112,27 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
       if (note.length > MAX_NOTE) return res.status(400).json({ ok: false, error: `A note holds at most ${MAX_NOTE} characters.` });
       await ensureTable();
       const now = new Date().toISOString();
-      const had = await noteOf(id, cleanWas(body.was));
-      if (had.note !== base && had.note !== note) return res.status(409).json({ ok: false, conflict: true, error: "This note was changed somewhere else.", note: had.note });
       const text = note.trim() ? note : "";
-      const title = typeof body.paper_title === "string" && body.paper_title.trim() ? body.paper_title.trim().slice(0, MAX_TITLE) : had.title;
-      const gone = had.under.filter((x) => !text || x !== had.at);
-      const statements = gone.map((x) => ({ sql: "DELETE FROM paper_notes WHERE paper_id = ?", args: [x] }));
-      if (text) {
-        statements.push({
-          sql: `INSERT INTO paper_notes (paper_id, note, paper_title, also_ids, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(paper_id) DO UPDATE SET note = excluded.note, paper_title = excluded.paper_title, also_ids = excluded.also_ids, updated_at = excluded.updated_at`,
-          args: [had.at, text, title, had.also.length ? `|${had.also.join("|")}|` : "", had.created_at ?? now, now],
-        });
-      }
-      if (statements.length) {
+      const was = cleanWas(body.was);
+      for (let last = false; ; last = true) {
+        const had = await noteOf(id, was);
+        if (had.note !== base && had.note !== text) return res.status(409).json({ ok: false, conflict: true, error: "This note was changed somewhere else.", note: had.note });
+        const title = typeof body.paper_title === "string" && body.paper_title.trim() ? body.paper_title.trim().slice(0, MAX_TITLE) : had.title;
+        const statements = had.under.filter((x) => !text || x !== had.at).map((x) => ({ sql: "DELETE FROM paper_notes WHERE paper_id = ?", args: [x] }));
+        if (text) {
+          statements.push({
+            sql: `INSERT INTO paper_notes (paper_id, note, paper_title, also_ids, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+                  ON CONFLICT(paper_id) DO UPDATE SET note = excluded.note, paper_title = excluded.paper_title, also_ids = excluded.also_ids, updated_at = excluded.updated_at`,
+            args: [had.at, text, title, had.also.length ? `|${had.also.join("|")}|` : "", had.created_at ?? now, now],
+          });
+        }
+        if (!statements.length) break;
         try {
           await deps.writeBatch([unchanged(had), ...statements]);
+          break;
         } catch (err) {
-          if (!/NOT NULL constraint/i.test(err instanceof Error ? err.message : String(err))) throw err;
-          const { note: theirs } = await noteOf(id, cleanWas(body.was));
-          if (theirs !== text) return res.status(409).json({ ok: false, conflict: true, error: "This note was changed somewhere else.", note: theirs });
+          // Another save, or a move to the paper's id, came in between: looked at again, once.
+          if (last || !/NOT NULL constraint/i.test(err instanceof Error ? err.message : String(err))) throw err;
         }
       }
       return res.status(200).json({ ok: true, note: text, updated_at: text ? now : null });
