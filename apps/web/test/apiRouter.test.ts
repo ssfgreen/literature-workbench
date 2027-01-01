@@ -8,6 +8,7 @@ import handler, { ROUTES, populateQuery, resolveRoute } from "../api/router.js";
 const EXPECTED_ROUTES = [
   "abstract-highlights",
   "annotations",
+      "cited-paper",
   "config",
   "extractions",
   "focus-reading",
@@ -52,8 +53,8 @@ function mockRes() {
   return { res, result: () => ({ statusCode, payload, headers }) };
 }
 
-test("resolveRoute resolves all 23 routes across plain, query-string, and trailing-slash URLs", () => {
-  assert.equal(EXPECTED_ROUTES.length, 23);
+test("resolveRoute resolves all 24 routes across plain, query-string, and trailing-slash URLs", () => {
+  assert.equal(EXPECTED_ROUTES.length, 24);
   assert.deepEqual(Object.keys(ROUTES).sort(), [...EXPECTED_ROUTES].sort());
 
   for (const route of EXPECTED_ROUTES) {
