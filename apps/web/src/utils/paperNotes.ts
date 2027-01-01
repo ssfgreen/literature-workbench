@@ -70,7 +70,33 @@ export async function loadNote(id: string, was: readonly string[]): Promise<Load
 
 export type SavedNote = { state: "saved" } | { state: "conflict"; theirs: string } | { state: "passcode" } | { state: "failed"; why: string };
 
+/** The saves on their way, by each id of their work. One work may have two editors for a moment: its card, and the paper opened from it. */
+const onTheirWay = new Map<string, Promise<unknown>>();
+/** What this page has sent: found in the database, it is not someone else's change. */
+const sentFromHere = new Set<string>();
+
+/** Waits until no save of this work is on its way. */
+export async function savesDone(ids: readonly string[]): Promise<void> {
+  for (let p = ids.map((id) => onTheirWay.get(id)).find(Boolean); p; p = ids.map((id) => onTheirWay.get(id)).find(Boolean)) await p;
+}
+
+export const isOwnText = (ids: readonly string[], note: string): boolean => ids.some((id) => sentFromHere.has(`${id}\n${note}`));
+
+/** Saves a note, after any save of the same work that is on its way. */
 export async function saveNote(w: WaitingNote, passcode?: string): Promise<SavedNote> {
+  const ids = [w.id, ...w.was];
+  if (ids.some((id) => onTheirWay.has(id))) await savesDone(ids);
+  for (const id of ids) sentFromHere.add(`${id}\n${w.note}`);
+  const p = post(w, passcode);
+  for (const id of ids) onTheirWay.set(id, p);
+  try {
+    return await p;
+  } finally {
+    for (const id of ids) if (onTheirWay.get(id) === p) onTheirWay.delete(id);
+  }
+}
+
+async function post(w: WaitingNote, passcode?: string): Promise<SavedNote> {
   const body = JSON.stringify({ id: w.id, was: w.was, note: w.note, base: w.base, paper_title: w.title });
   try {
     const res = await fetch("/api/paper-notes", {

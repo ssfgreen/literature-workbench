@@ -51,13 +51,19 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
     await settleTable(deps, "paper_notes", { keepBoth: true });
     const at = await currentId(deps, id);
     const ids = [...new Set([at, id, ...was])];
+    const match = {
+      sql: `(paper_id IN (${ids.map(() => "?").join(", ")})${ids.map(() => " OR instr(also_ids, ?) > 0").join("")})`,
+      args: [...ids, ...ids.map((x) => `|${x}|`)],
+    };
     const rows = await deps.query(
       `SELECT paper_id, note, paper_title, also_ids, created_at, updated_at FROM paper_notes
-        WHERE paper_id IN (${ids.map(() => "?").join(", ")})${ids.map(() => " OR instr(also_ids, ?) > 0").join("")} ORDER BY created_at, paper_id`,
-      [...ids, ...ids.map((x) => `|${x}|`)],
+        WHERE ${match.sql} ORDER BY created_at, paper_id`,
+      match.args,
     );
     return {
       at,
+      match,
+      rows,
       under: rows.map((r) => String(r.paper_id)),
       note: [...new Set(rows.map((r) => String(r.note)))].join("\n\n"),
       also: [...new Set([...rows.flatMap((r) => [...String(r.also_ids).split("|"), String(r.paper_id)]), ...ids])].filter((x) => x !== at && isCitedWorkId(x)).slice(-MAX_ALSO),
@@ -66,6 +72,16 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
       updated_at: rows.map((r) => String(r.updated_at)).sort().at(-1) ?? null,
     };
   }
+
+  /**
+   * Fails the batch it begins (a note cannot be NULL) when the rows of a work are not those that were read: another
+   * save came in between.
+   */
+  const unchanged = (had) => ({
+    sql: `INSERT INTO paper_notes (paper_id, note, created_at, updated_at) SELECT '', NULL, '', ''
+           WHERE (SELECT COUNT(*) FROM paper_notes WHERE ${had.match.sql}) <> ?${had.rows.map(() => " OR NOT EXISTS (SELECT 1 FROM paper_notes WHERE paper_id = ? AND note = ?)").join("")}`,
+    args: [...had.match.args, had.rows.length, ...had.rows.flatMap((r) => [r.paper_id, r.note])],
+  });
 
   return async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
@@ -109,7 +125,15 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
           args: [had.at, text, title, had.also.length ? `|${had.also.join("|")}|` : "", had.created_at ?? now, now],
         });
       }
-      if (statements.length) await deps.writeBatch(statements);
+      if (statements.length) {
+        try {
+          await deps.writeBatch([unchanged(had), ...statements]);
+        } catch (err) {
+          if (!/NOT NULL constraint/i.test(err instanceof Error ? err.message : String(err))) throw err;
+          const { note: theirs } = await noteOf(id, cleanWas(body.was));
+          if (theirs !== text) return res.status(409).json({ ok: false, conflict: true, error: "This note was changed somewhere else.", note: theirs });
+        }
+      }
       return res.status(200).json({ ok: true, note: text, updated_at: text ? now : null });
     } catch (err) {
       return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });

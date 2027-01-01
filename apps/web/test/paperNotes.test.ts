@@ -94,6 +94,8 @@ test("a change made to an older note is refused with the newer one, and bad requ
   const r = await lib.save({ id, note: "B", base: "" });
   assert.deepEqual([r.code, r.conflict, r.note], [409, true, "A"]);
   assert.equal((await lib.save({ id, note: "A", base: "" })).ok, true, "sent twice, it is saved once");
+  const two = await Promise.all(["C", "D"].map((note) => lib.save({ id, note, base: "A" })));
+  assert.deepEqual(two.map((x) => x.code).sort(), [200, 409], "of two saves at one moment, one is told of the other");
   for (const bad of [{ id: "no spaces", note: "x", base: "" }, { id, note: 3, base: "" }, { id, note: "x" }, { id, note: "x".repeat(20001), base: "A" }]) assert.equal((await lib.save(bad)).code, 400);
   lib.client.close();
 });

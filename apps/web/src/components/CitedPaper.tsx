@@ -114,7 +114,7 @@ export function useCitedPaper(refs: readonly Reference[], cites: ReadonlyArray<r
 
 /** Tab goes round what can be pressed inside an overlay, not to the page behind it. */
 export function tabWithin(root: HTMLElement | null, e: KeyboardEvent): void {
-  const stops = [...(root?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input, [contenteditable='true'], [tabindex='0']") ?? [])];
+  const stops = [...(root?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input, textarea, [contenteditable='true'], [tabindex='0']") ?? [])];
   const on = stops.indexOf(document.activeElement as HTMLElement);
   e.preventDefault();
   stops[(on + (e.shiftKey ? (on < 0 ? 0 : -1) : 1) + stops.length) % stops.length]?.focus();
@@ -189,10 +189,12 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
 
   // The phone's keyboard covers the foot of the screen, where this is: it moves up, with the note in view.
   const room = useKeyboardRoom();
+  const covered = !!room;
   useEffect(() => {
     const field = document.activeElement;
-    if (room && field?.closest(".cite-note") && panel.current?.contains(field)) field.scrollIntoView({ block: "nearest" });
-  }, [room]);
+    if (covered && field?.closest(".cite-note") && panel.current?.contains(field)) field.scrollIntoView({ block: "nearest" });
+    // Only as the keyboard comes up: not at every scroll with it open.
+  }, [covered]);
 
   const p = look.state === "found" ? look.paper : null;
   // It has come into the library since it was marked: what was marked on it is shown under its new id at once.
@@ -259,8 +261,8 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
                 </p>
               )}
               {where && <p className="cite-where">{where}</p>}
-              <PaperPlaces key={ref.text} text={ref.text} paper={p} onChange={(paper) => setLook({ state: "found", paper })} onRead={() => onRead(p, ref.text)} />
-              <CardNote key={ref.text} printed={ref.text} paper={p} />
+              <PaperPlaces key={`places:${ref.text}`} text={ref.text} paper={p} onChange={(paper) => setLook({ state: "found", paper })} onRead={() => onRead(p, ref.text)} />
+              <CardNote key={`note:${ref.text}`} printed={ref.text} paper={p} />
               {p.abstract ? (
                 <section aria-label="Abstract">
                   <h3>Abstract</h3>
@@ -291,7 +293,7 @@ const CitedPaper: React.FC<{ entries: Reference[]; at: number; onPick: (at: numb
                   </button>
                 )}
               </p>
-              {look.state !== "loading" && <CardNote key={ref.text} printed={ref.text} paper={null} />}
+              {look.state !== "loading" && <CardNote key={`printed:${ref.text}`} printed={ref.text} paper={null} />}
             </>
           )}
           {look.state !== "loading" && (

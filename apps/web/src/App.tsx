@@ -272,7 +272,12 @@ export const App: React.FC = () => {
     }
   });
   const readingList = useReadingList();
-  useEffect(() => void sendWaitingNotes(), []);
+  useEffect(() => {
+    const sendThem = () => void sendWaitingNotes();
+    sendThem();
+    window.addEventListener("online", sendThem);
+    return () => window.removeEventListener("online", sendThem);
+  }, []);
   const abstractHighlights = useAbstractHighlightStore();
   // The graph's own filters count too: held back candidates shown, PRISMA provenance, venues, and a depth set by a ?depth= link.
   const graphOwnCount =
