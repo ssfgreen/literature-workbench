@@ -92,7 +92,7 @@ function textPdf(lines) {
 /** The reader open on the made-up paper: from its PDF in focus mode, or its stored Markdown on its own page. */
 async function openReader(options, kind, marks = [], details = {}) {
   /** What the made-up database holds: highlights on abstracts, and the requests to add a paper. */
-  const db = { highlights: [], adds: [], started: true, movedTo: null, pdfs: {}, lookups: [] };
+  const db = { highlights: [], adds: [], started: true, movedTo: null, pdfs: {}, lookups: [], notes: {}, noteFails: false, listed: [] };
   const page = await browser.newPage(options);
   const errors = [];
   const asked = [];
@@ -105,7 +105,7 @@ async function openReader(options, kind, marks = [], details = {}) {
   const pdf = kind === "pdf";
   const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" && pdf ? { ...n, zotero_pdf_key: "SMOKEPDF" } : n)) };
   const highlights = { model: "a test model", coverage: 0.2, stale: false, items: [{ seq: 0, start, end: start + QUOTE.length, colour: "blue", quote: QUOTE, why: "Cites earlier work.", page: 1 }] };
-  await page.route("**/api/**", (route) => {
+  await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const q = url.searchParams;
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -113,7 +113,7 @@ async function openReader(options, kind, marks = [], details = {}) {
       case "/api/graph":
         return json(q.get("tier") === "candidates" ? CANDIDATE_PAYLOAD : payload);
       case "/api/reading-list":
-        return json({ ok: true, items: [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }] });
+        return json({ ok: true, items: [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }, ...db.listed] });
       case "/api/focus-reading":
         return q.get("paper_id")
           ? json({ ok: true, text: { format_version: 1, sha256: `cite-${kind}`, chars: markdown.length, pages: 1, body: markdown }, highlights })
@@ -142,6 +142,19 @@ async function openReader(options, kind, marks = [], details = {}) {
         }
         return json({ ok: true, configured: true, passcodeRequired: false, rows: db.highlights });
       }
+      case "/api/paper-notes": {
+        const post = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+        if (post && db.holdNote) await db.holdNote;
+        if (db.noteFails) return json({ ok: false, error: "The database is away" }, 500);
+        const id = post?.id ?? q.get("id");
+        const ids = [id, ...(post?.was ?? (q.get("was") ?? "").split(","))];
+        const had = ids.map((x) => db.notes[x]).find(Boolean) ?? "";
+        if (!post) return json({ ok: true, configured: true, note: had });
+        if (had !== post.base && had !== post.note) return json({ ok: false, conflict: true, note: had }, 409);
+        for (const x of ids) delete db.notes[x];
+        if (post.note) db.notes[id] = post.note;
+        return json({ ok: true, note: post.note });
+      }
       case "/api/cited-paper": {
         if (route.request().method() === "POST") {
           db.adds.push(route.request().postDataJSON());
@@ -150,7 +163,8 @@ async function openReader(options, kind, marks = [], details = {}) {
         const ref = q.get("ref");
         asked.push(ref);
         if (ref.startsWith("Ada Example")) return json({ ok: true, found: true, paper: { ...DETAILS, ...details, ...(db.adds.length ? { adding: true } : {}), ...db.now } });
-        if (ref.startsWith("Ben Sample")) return json({ ok: true, found: true, paper: { ...DETAILS, title: "Gadgets in the library", authors: ["Ben Sample"], abstract: null } });
+        if (ref.startsWith("Ben Sample")) return json({ ok: true, found: true, paper: { ...DETAILS, title: "Gadgets in the library", authors: ["Ben Sample"], abstract: null, ...db.second } });
+        if (db.third && ref.startsWith("Cy Placeholder")) return json({ ok: true, found: true, paper: { ...DETAILS, ...db.third } });
         return json({ ok: true, found: false });
       }
     }
@@ -483,11 +497,11 @@ test("the Tab key goes round everything in the overlay, highlights included", as
   await page.locator(".ah-pop button.ah-colour").first().click();
   await sheet.locator("mark.ah-mark").waitFor();
   const reached = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 9; i++) {
     await page.keyboard.press("Tab");
-    reached.push(await page.evaluate(() => document.activeElement.textContent.trim()));
+    reached.push(await page.evaluate(() => document.activeElement.getAttribute("aria-label")?.replace(/ on .*/, "") ?? document.activeElement.textContent.trim()));
   }
-  assert.deepEqual([...new Set(reached)].sort(), ["Add to library", "Close", "Not in Zotero", "Open by DOI", "Open paper", "keep notes"].sort());
+  assert.deepEqual([...new Set(reached)].sort(), ["Aa", "Add to library", "Close", "Not in Zotero", "Open by DOI", "Open paper", "Your note", "keep notes"].sort());
   await page.close();
 });
 
@@ -650,6 +664,204 @@ test("a library paper without a PDF in Zotero opens as its stored text, whose po
   assert.ok(await page.locator(".cite-read").isVisible());
   await page.keyboard.press("Escape");
   await page.locator(".cite-read").waitFor({ state: "detached" });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+const until = async (ok, what) => {
+  for (let i = 0; !ok(); i++) {
+    if (i > 60) assert.fail(what);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+};
+const NOTE = "Big textbook, worth following up";
+
+for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
+  test(`on ${where}, a note is written on a cited work without an abstract, and is there again in the opened paper`, async () => {
+    const { page, db, errors, cite, press, sheet } = await openReader(options, "pdf");
+    await press(cite("[2"));
+    await sheet.getByRole("heading", { name: "Gadgets in the library" }).waitFor();
+    await sheet.getByRole("button", { name: "Open paper" }).waitFor();
+    const note = sheet.getByRole("textbox", { name: /^Your note on/ });
+    await press(note);
+    // j and k move on and f is full screen in the reader behind: here they are letters.
+    await page.keyboard.type(`${NOTE} jkf`);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Second line");
+    await sheet.getByText("Saved", { exact: true }).waitFor();
+    assert.deepEqual(Object.values(db.notes), [`${NOTE} jkf\n\nSecond line`]);
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/note-${options.viewport.width}.png` });
+    // Escape leaves the note, and the next one the card.
+    await page.keyboard.press("Escape");
+    assert.ok(await sheet.isVisible());
+    await press(sheet.getByRole("button", { name: "Open paper" }));
+    const reader = page.locator(".cite-read");
+    await reader.getByText(`${NOTE} jkf`).waitFor();
+    if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/note-open-${options.viewport.width}.png` });
+    await press(reader.getByRole("textbox", { name: /^Your note on/ }));
+    await page.keyboard.press("End");
+    await page.keyboard.type("!");
+    await page.keyboard.press("Escape");
+    assert.ok(await reader.isVisible());
+    await until(() => Object.values(db.notes)[0]?.includes("!"), "the change made in the opened paper is saved");
+    await page.keyboard.press("Escape");
+    await reader.waitFor({ state: "detached" });
+    assert.ok(await cite("[1]").isVisible());
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+test("a note closed at once is saved, and one that could not be saved is kept and sent later", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
+  const note = sheet.getByRole("textbox", { name: /^Your note on/ });
+  // A reference no index knows takes a note as well.
+  await cite("[2").click();
+  await sheet.getByRole("button", { name: "Reference 3" }).click();
+  await sheet.getByText("No matching record was found").waitFor();
+  assert.equal(await sheet.locator(".cite-places").count(), 0, "the other paper's buttons are gone with it");
+  await note.click();
+  await page.keyboard.type(NOTE);
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await until(() => Object.values(db.notes)[0] === NOTE, "saved on closing");
+  assert.match(Object.keys(db.notes)[0], /^scr-cited:/);
+
+  await cite("[1]").click();
+  await note.click();
+  db.noteFails = true;
+  await page.keyboard.type("Kept");
+  await sheet.getByText(/Not saved/).waitFor();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  db.noteFails = false;
+  await page.reload();
+  await until(() => db.notes["scr-doi:10.1234:notes.1"] === "Kept", "sent at the next visit");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a note changed on another device meanwhile is not overwritten", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
+  const id = "scr-doi:10.1234:notes.1";
+  db.notes[id] = "First";
+  await cite("[1]").click();
+  await sheet.getByText("First", { exact: true }).waitFor();
+  db.notes[id] = "From the phone";
+  await sheet.getByRole("textbox", { name: /^Your note on/ }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" and mine");
+  await sheet.getByText("This note was changed somewhere else").waitFor();
+  assert.equal(db.notes[id], "From the phone");
+  await sheet.getByRole("button", { name: "Keep mine" }).click();
+  await until(() => db.notes[id] === "First and mine", "mine is kept when it is chosen");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("the card of a paper on the reading list shows its reading note, and a library paper's page the note from its card", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "markdown", [], { library_id: "smoke-paper-one", highlight_id: "smoke-paper-one" });
+  await cite("[1]").click();
+  await sheet.locator(".reading-note").waitFor();
+  assert.equal(await sheet.getByRole("textbox", { name: /note on/ }).count(), 1);
+  db.notes["smoke-paper-one"] = NOTE;
+  await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one`);
+  await page.locator("#pp-cited-note").getByText(NOTE).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a paper opened while its note is being saved goes on with that note, without a conflict", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
+  const id = "scr-doi:10.1234:notes.1";
+  let release;
+  db.holdNote = new Promise((go) => (release = go));
+  await cite("[1]").click();
+  await sheet.getByRole("button", { name: "Open paper" }).waitFor();
+  await sheet.getByRole("textbox", { name: /^Your note on/ }).click();
+  const sent = page.waitForRequest((r) => r.url().includes("/api/paper-notes") && r.method() === "POST");
+  await page.keyboard.type("one");
+  await sent;
+  await page.keyboard.type(" two");
+  await sheet.getByRole("button", { name: "Open paper" }).click();
+  const reader = page.locator(".cite-read");
+  await reader.getByText("one two").waitFor();
+  db.holdNote = null;
+  release();
+  await until(() => db.notes[id] === "one two", "what was typed before it was opened is saved");
+  const field = reader.getByRole("textbox", { name: /^Your note on/ });
+  await reader.locator(".proj-rich[contenteditable='true']").waitFor();
+  await field.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" three");
+  await until(() => db.notes[id] === "one two three", "and what is typed after");
+  assert.equal(await page.getByText("changed somewhere else").count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem("lit_paper_notes_waiting_v1")), null);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("closing a note left alone keeps what another tab could not save, and a note that cannot be read says so", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
+  const id = "scr-doi:10.1234:notes.1";
+  await cite("[1]").click();
+  await sheet.locator(".paper-note .proj-rich[contenteditable='true']").waitFor();
+  await page.evaluate((id) => localStorage.setItem("lit_paper_notes_waiting_v1", JSON.stringify({ [id]: { id, was: [], title: "t", note: "Other tab", base: "" } })), id);
+  await sheet.getByRole("button", { name: "Close" }).click();
+  assert.match(await page.evaluate(() => localStorage.getItem("lit_paper_notes_waiting_v1")), /Other tab/);
+  await cite("[1]").click();
+  await until(() => db.notes[id] === "Other tab", "sent when its card is opened");
+  db.noteFails = true;
+  await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one`);
+  await page.locator("#pp-cited-note").getByText("Your note could not be loaded").waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("going to and fro between the papers of a bracket, each has its own note", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
+  const [two, three] = ["scr-doi:10.1234:two.2", "scr-doi:10.1234:three.3"];
+  db.second = { highlight_id: two, doi: "10.1234/two.2" };
+  db.third = { title: "A paper nobody indexed", highlight_id: three, doi: "10.1234/three.3" };
+  db.notes = { [two]: "On the second", [three]: "On the third" };
+  await cite("[2").click();
+  const note = sheet.getByRole("textbox", { name: /^Your note on/ });
+  for (const [n, says] of [[2, "On the second"], [3, "On the third"], [2, "On the second"], [3, "On the third"]]) {
+    await sheet.getByRole("button", { name: `Reference ${n}` }).click();
+    await sheet.getByText(says, { exact: true }).waitFor();
+    assert.equal(await note.count(), 1);
+    assert.equal(await sheet.locator(".cite-places").count(), 1);
+  }
+  await note.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await until(() => db.notes[three] === "On the third!", "saved to the paper it is on");
+  assert.equal(db.notes[two], "On the second");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a note cleared while an earlier try is being sent again stays cleared", async () => {
+  const { page, db, errors, cite, sheet } = await openReader(DESK, "pdf");
+  const id = "scr-doi:10.1234:notes.1";
+  await cite("[1]").click();
+  await sheet.locator(".paper-note .proj-rich[contenteditable='true']").waitFor();
+  await sheet.getByRole("textbox", { name: /^Your note on/ }).click();
+  db.noteFails = true;
+  await page.keyboard.type("draft");
+  await sheet.getByText(/Not saved/).waitFor();
+  db.noteFails = false;
+  let release;
+  db.holdNote = new Promise((go) => (release = go));
+  const sent = page.waitForRequest((r) => r.url().includes("/api/paper-notes") && r.method() === "POST");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await sent;
+  await page.keyboard.press("Control+A");
+  await page.keyboard.press("Backspace");
+  await page.waitForTimeout(1200);
+  release();
+  db.holdNote = null;
+  await until(() => !(id in db.notes) && !page.isClosed(), "cleared");
+  await page.waitForTimeout(500);
+  assert.equal(db.notes[id], undefined);
+  assert.equal(await sheet.getByText("Saving...").count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
 });

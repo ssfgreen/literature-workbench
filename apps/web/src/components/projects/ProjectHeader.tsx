@@ -320,7 +320,7 @@ export const ProjectHeader: React.FC<{ ctx: ProjectCtx; onAbout: () => void; Slo
             className={`proj-viewtab ${nav.view === "feed" ? "active" : ""}`}
             aria-pressed={nav.view === "feed"}
             onClick={() => setProjectNav({ view: "feed" })}
-            title="The ideas one after another, to scroll, like, save and comment on"
+            title="Your own highlights and notes, a few each day, and the idea cards to scroll"
           >
             Feed
           </button>

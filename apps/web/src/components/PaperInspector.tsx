@@ -27,6 +27,7 @@ import { VenueTierBadge } from "./VenueTier";
 import { HighlightableAbstract } from "./HighlightableAbstract";
 import { cancelReveal, revealMark } from "../utils/revealMark";
 import { ReadingNote } from "./ReadingNote";
+import { CitedNote } from "./PaperNote";
 import { WorkBadges } from "./WorkBadges";
 import { ReadingGuide } from "./ReadingGuide";
 import { formatAward } from "../utils/workGuide";
@@ -681,6 +682,16 @@ export const PaperInspector: React.FC<Props> = ({
           <ReadingNote list={readingList} paperId={paper.id} title={paper.title} zoteroItemKey={paper.zotero_item_key} compact onOpenMark={(h) => (h.source === "abstract" ? void revealMark(h.id) : onOpenMark(h.id))} />
         </div>
       )}
+      <CitedNote
+        key={paper.id}
+        paper={paper}
+        frame={(note) => (
+          <div className="section-block">
+            <h4>Note</h4>
+            {note}
+          </div>
+        )}
+      />
 
       {(paper.tags.length > 0 || (paper.groupings && paper.groupings.length > 0)) && (
         <div className="section-block">

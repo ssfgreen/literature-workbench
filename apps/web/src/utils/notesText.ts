@@ -21,6 +21,25 @@ export function notesPlain(md: string): string {
     .trim();
 }
 
+/** Characters put aside for others that mean something: an escaped "*" is not the start of emphasis. */
+const ASIDE = 0xe000;
+/**
+ * A note's Markdown for miniMarkdown.ts, which knows paragraphs, lists, bold, italics and code: what else the
+ * editor writes is left as its words. Each piece of text then goes through `unescaped`.
+ */
+export function simplerNote(md: string): string {
+  return md
+    .replace(ESC, (_m, c: string) => String.fromCharCode(ASIDE + c.charCodeAt(0)))
+    .replace(/&nbsp;/g, " ")
+    .replace(/<\/?(?:u|sub|sup)>/gi, "")
+    .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, "")
+    .replace(/\[([^\]\n]+)\]\([^)\n]*\)/g, "$1")
+    .replace(/~~(?=\S)([^~\n]*\S)~~/g, "$1")
+    .replace(/^```.*$/gm, "")
+    .replace(/\$\$/g, "");
+}
+export const unescaped = (s: string): string => s.replace(/[\ue020-\ue07e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - ASIDE));
+
 // The editor reads and writes Markdown with raw HTML allowed, which suits <u>, <sub> and <sup> but
 // would swallow a "<b>" or "<br>" typed as plain text, and it writes "<", ">" and "&" as entities.
 // These two keep the stored text plain: a "<" that does not open one of those three tags is read as

@@ -59,7 +59,7 @@ const Field: React.FC<{
 };
 
 /** On a phone: how far the keyboard covers the page, and how much of the page is left to see. */
-function useKeyboardRoom(): { bottom: number; maxHeight: number } | undefined {
+export function useKeyboardRoom(): { bottom: number; maxHeight: number } | undefined {
   const [room, setRoom] = useState<{ bottom: number; maxHeight: number }>();
   useLayoutEffect(() => {
     const vv = window.visualViewport;
