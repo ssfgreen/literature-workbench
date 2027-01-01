@@ -73,7 +73,14 @@ export function useTextViews(id: string | undefined, shown: TextView, setShown: 
     (next: TextView) => {
       // Read before the change: hidden, the text has no place.
       const kept = keptRef.current;
-      if (next === "abstract" && shown !== "abstract" && kept) left.current = { view: shown, at: scrollers(kept).map((box) => ({ box, top: box.scrollTop })) };
+      if (next === "abstract" && shown !== "abstract" && kept) {
+        // What is open over the text (a passage's pop-up, the colours for the words selected) is drawn
+        // outside it, and would stay over the abstract: as a press elsewhere does, this closes it.
+        document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        const selected = window.getSelection();
+        if (selected?.anchorNode && kept.contains(selected.anchorNode)) selected.removeAllRanges();
+        left.current = { view: shown, at: scrollers(kept).map((box) => ({ box, top: box.scrollTop })) };
+      }
       setShown(next);
     },
     [shown, setShown]

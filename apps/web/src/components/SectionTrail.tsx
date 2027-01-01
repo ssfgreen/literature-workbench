@@ -149,7 +149,7 @@ export const SectionTrail: React.FC<Props> = ({ root, headings, levelOf, semanti
     // What the strip says changes its words' width, not its own.
     const strip = beside?.() ?? null;
     const said = strip && typeof MutationObserver !== "undefined" ? new MutationObserver(measure) : null;
-    if (strip) said?.observe(strip, { childList: true, characterData: true, subtree: true });
+    if (strip) said?.observe(strip, { childList: true, characterData: true, subtree: true, attributeFilter: ["class"] });
     return () => {
       said?.disconnect();
       window.removeEventListener("scroll", later, how);

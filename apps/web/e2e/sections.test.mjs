@@ -340,3 +340,70 @@ for (const [where, options] of [["a phone", PHONE], ["a tablet", TABLET], ["a de
       await page.close();
     });
   }
+
+test("the way to the abstract and the figures is never over the section's title, on the first page too", async () => {
+  const { page, scrollPast, bar } = await openReader(PHONE, "read", LONG_ABSTRACT);
+  await scrollPast("1 Introduction", 60);
+  await bar.waitFor();
+  await page.locator(".proj-texthop", { hasText: "Figures" }).waitFor();
+  await page.waitForTimeout(150);
+  assert.match(await page.locator(".learn-pdf-page").innerText(), /1 \/ \d/);
+  const chevron = await bar.locator(".st-chev").boundingBox();
+  const hop = await page.locator(".proj-texthop", { hasText: "Abstract" }).boundingBox();
+  assert.ok(chevron.x + chevron.width <= hop.x, `the arrow ends at ${chevron.x + chevron.width}, the links start at ${hop.x}`);
+  await page.close();
+});
+
+test("turning a tablet while the abstract is shown keeps the place in the text behind it", async () => {
+  const { page, heading, scrollPast, press } = await openReader(TABLET, "read", LONG_ABSTRACT);
+  await scrollPast("3 Method", 60);
+  const number = page.locator(".learn-pdf-page [role=status]");
+  await page.waitForTimeout(150);
+  const before = await number.innerText();
+  await press(page.locator(".proj-texthop", { hasText: "Abstract" }));
+  await page.locator(".proj-abstract").filter({ visible: true }).waitFor();
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.waitForTimeout(200);
+  await press(page.locator(".proj-texttab", { hasText: "Full text" }));
+  await heading("3 Method").waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await number.innerText(), before);
+  const { y } = await heading("3 Method").boundingBox();
+  assert.ok(y > -200 && y < 600, `the heading is at ${y}`);
+  await page.close();
+});
+
+test("what is open over the text closes on going to the abstract", async () => {
+  // The colours for selected words, on a phone.
+  const phone = await openReader(PHONE, "read", LONG_ABSTRACT);
+  await phone.scrollPast("3 Method", 60);
+  await phone.heading("3.1 Participants").evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el.previousElementSibling);
+    getSelection().addRange(range);
+  });
+  const colours = phone.page.getByRole("dialog", { name: "Highlight the selection" });
+  await colours.waitFor();
+  await phone.press(phone.page.locator(".proj-texthop", { hasText: "Abstract" }));
+  await colours.waitFor({ state: "detached" });
+  await phone.page.close();
+  // A passage's pop-up, in focus mode, where f goes to the abstract and Escape then leaves.
+  for (const kind of ["pdf", "read-stored"]) {
+    const { page, press } = await openReader(DESK, kind, LONG_ABSTRACT);
+    const focus = page.getByRole("dialog", { name: /^Focus mode/ });
+    if (kind === "read-stored") {
+      await page.keyboard.press("f");
+      await focus.waitFor();
+      await page.keyboard.press("f");
+    }
+    await press(focus.locator(kind === "pdf" ? ".learn-text .learn-key" : ".fr-text mark.fr-hl").first());
+    const pop = page.locator(".learn-passage-pop, .fr-pop");
+    await pop.waitFor();
+    await page.keyboard.press("f");
+    await focus.locator(".proj-focus-abstract").filter({ visible: true }).waitFor();
+    await pop.waitFor({ state: "detached" });
+    await page.keyboard.press("Escape");
+    await focus.waitFor({ state: "detached" });
+    await page.close();
+  }
+});

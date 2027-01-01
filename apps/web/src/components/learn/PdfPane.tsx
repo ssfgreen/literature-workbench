@@ -288,7 +288,10 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
     useLayoutEffect(() => {
       const el = scroller.current;
       if (!el) return;
-      const measure = () => setWidth(el.clientWidth);
+      // (Hidden behind the abstract it has no width, and keeps the one it had: the text is there to come back to.)
+      const measure = () => {
+        if (el.clientWidth) setWidth(el.clientWidth);
+      };
       measure();
       const ro = new ResizeObserver(measure);
       ro.observe(el);
