@@ -24,7 +24,7 @@ import { ZoteroStateBadge } from "./ZoteroJobPanel";
 import { sourceLabel } from "../utils/sourceLabel";
 import { VenueTierBadge } from "./VenueTier";
 import { HighlightableAbstract } from "./HighlightableAbstract";
-import { revealMark } from "../utils/revealMark";
+import { cancelReveal, revealMark } from "../utils/revealMark";
 import { ReadingNote } from "./ReadingNote";
 import { WorkBadges } from "./WorkBadges";
 import { ReadingGuide } from "./ReadingGuide";
@@ -77,6 +77,7 @@ export const PaperInspector: React.FC<Props> = ({
   onOpenPage,
   onOpenMark,
 }) => {
+  useEffect(() => cancelReveal, [paper.id]);
   const viewerConfig = useViewerConfig();
   const [copied, setCopied] = useState(false);
   const [syncing, setSyncing] = useState(false);

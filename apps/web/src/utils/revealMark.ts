@@ -29,8 +29,11 @@ export function drawnMark(id: string): HTMLElement[] {
 
 let stop: (() => void) | null = null;
 
+/** Stop looking: the work it was asked for is no longer the one shown. */
+export const cancelReveal = (): void => stop?.();
+
 /** Bring highlight `id` into view once it is drawn. A later call, or the reader scrolling away, ends an earlier one. */
-export function revealMark(id: string): () => void {
+export function revealMark(id: string): void {
   stop?.();
   let timer = 0;
   let found = 0;
@@ -72,5 +75,4 @@ export function revealMark(id: string): () => void {
   for (const e of ["wheel", "touchmove", "keydown"]) window.addEventListener(e, end, { capture: true, passive: true });
   // After the page's own scroll to its top, and the change of view this may have asked for.
   timer = window.setTimeout(look, 80);
-  return end;
 }

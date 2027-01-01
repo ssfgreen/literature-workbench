@@ -182,11 +182,19 @@ export class MarkStore {
     this.state = readLocal(work) ?? { marks: [], save: [], remove: [] };
   }
 
-  /** The first to listen has the marks read again: they may have changed on another device. */
+  /** Each view that opens has the marks read again, as does coming back to the page: they may have changed on another device. */
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
-    if (this.listeners.size === 1) void this.load();
-    return () => void this.listeners.delete(listener);
+    void this.load();
+    if (this.listeners.size === 1 && typeof document !== "undefined") document.addEventListener("visibilitychange", this.again);
+    return () => {
+      this.listeners.delete(listener);
+      if (!this.listeners.size && typeof document !== "undefined") document.removeEventListener("visibilitychange", this.again);
+    };
+  };
+
+  private again = () => {
+    if (document.visibilityState === "visible") void this.load();
   };
 
   private tell() {

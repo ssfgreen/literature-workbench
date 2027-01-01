@@ -16,11 +16,13 @@ interface Props {
   onOpen: (h: NotedHighlight) => void;
   /** Start as one line to open (focus mode on a phone), and close again on going to a passage. */
   folded?: boolean;
+  /** On a page by itself, without a note around it: in a box of its own. */
+  alone?: boolean;
 }
 
 const NONE: never[] = [];
 
-export const HighlightNotes: React.FC<Props> = ({ work, paperId, onOpen, folded }) => {
+export const HighlightNotes: React.FC<Props> = ({ work, paperId, onOpen, folded, alone }) => {
   const abstract = useAbstractHighlights();
   const own = paperId ? abstract?.forPaper(paperId) : undefined;
   const text = usePaperMarks(work).marks;
@@ -46,7 +48,7 @@ export const HighlightNotes: React.FC<Props> = ({ work, paperId, onOpen, folded 
   };
 
   return (
-    <details className="hn" ref={box} open={!folded}>
+    <details className={`hn ${alone ? "hn-alone" : ""}`} ref={box} open={!folded}>
       <summary>
         <h3>Highlights</h3>
         <span className="hn-count">{groups.reduce((n, g) => n + g.items.length, 0)}</span>

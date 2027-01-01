@@ -19,7 +19,7 @@ import { useFocusIndex } from "../../utils/focusReadingStore";
 import { TextHops, TextTabs, useTextViews, type TextView } from "./TextViews";
 import { HighlightableAbstract } from "../HighlightableAbstract";
 import type { NotedHighlight } from "../../utils/highlightNotes";
-import { drawnMark, revealMark } from "../../utils/revealMark";
+import { cancelReveal, drawnMark, revealMark } from "../../utils/revealMark";
 import { notesPlain } from "../../utils/notesText";
 
 // The paper as text from its PDF in Zotero, with the agent's passages: loaded only when it is asked for.
@@ -71,6 +71,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const id = current?.entry.id;
   // The checks open per work.
   useEffect(() => setChecksOpen(false), [id]);
+  useEffect(() => cancelReveal, [id]);
 
   // Send a waiting note when leaving the Read view.
   useEffect(() => () => store.flushNotes(), [store.flushNotes]);
@@ -278,6 +279,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
                     abstract={abstract}
                     abstractText={node?.abstract}
                     dimKey={false}
+                    shown={view !== "abstract"}
                     figures={lastText === "figures"}
                     hops={hops}
                     fallback={markdown}

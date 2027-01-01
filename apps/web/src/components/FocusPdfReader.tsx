@@ -30,6 +30,8 @@ interface Props {
   abstract?: React.ReactNode;
   abstractText?: string | null;
   keysPaused?: boolean;
+  /** False while the text is kept behind the abstract. */
+  shown?: boolean;
   /** False where d already means something else (the Read view, where it marks the work done). */
   dimKey?: boolean;
   /** Show the paper's figures and tables in place of its text. */
@@ -47,7 +49,7 @@ interface PageTexts {
   done: boolean;
 }
 
-const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, abstract, abstractText, keysPaused, dimKey = true, figures, hops, fallback }) => {
+const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, abstract, abstractText, keysPaused, shown: inView = true, dimKey = true, figures, hops, fallback }) => {
   const data = useFocusPaper(paperId ?? null);
   const set = data.state === "ok" ? data.highlights : null;
   const body = data.state === "ok" ? data.text.body : undefined;
@@ -116,8 +118,8 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, 
   const sought = useSyncExternalStore(onReveal, revealState)?.state === "looking";
   const [widened, setWidened] = useState(false);
   useEffect(() => {
-    if (sought && !keysPaused) setWidened(true);
-  }, [sought, keysPaused]);
+    if (sought && inView) setWidened(true);
+  }, [sought, inView]);
   const condense = !prefs.whole && !widened && canCondense;
 
   // A PDF without a text layer (a scan) has nothing to read here.

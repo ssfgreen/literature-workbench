@@ -57,15 +57,20 @@ function textPdf(pages) {
   return `${out}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
 }
 
-const PAGES = [1, 2, 3].map((p) => Array.from({ length: 12 }, (_, i) => [`Paragraph ${i} of page ${p} says something that fills most of one line in the paper,`, `and then goes on for another line before paragraph ${i} of page ${p} ends here.`, "", ""]).flat());
-const BODY = PAGES.map((lines, i) => `<!-- page ${i + 1} -->\n\n${lines.join("\n").split(/\n{2,}/).map((t) => t.replace(/\n/g, " ").trim()).filter(Boolean).join("\n\n")}`).join("\n\n");
-const DEEP = "Paragraph 9 of page 2 says something";
 const ABSTRACT = "Teachers plan with tools. This abstract names a gap that nobody has looked at. It ends with a promise.";
 const GAP = "a gap that nobody has looked at";
+const PAGES = [1, 2, 3, 4, 5].map((p) => Array.from({ length: 12 }, (_, i) => [`Paragraph ${i} of page ${p} says something that fills most of one line in the paper,`, `and then goes on for another line before paragraph ${i} of page ${p} ends here.`, "", ""]).flat());
+// The paper's own copy of its abstract, which the reader leaves out for the one it shows.
+PAGES[0].unshift("Abstract", "", "", ...ABSTRACT.split(/(?<=tools\.) /), "", "");
+const BODY = PAGES.map((lines, i) => `<!-- page ${i + 1} -->\n\n${lines.join("\n").split(/\n{2,}/).map((t) => t.replace(/\n/g, " ").trim()).filter(Boolean).join("\n\n")}`).join("\n\n");
+const STORED = BODY.replace("\n\nAbstract\n", "\n\n## Abstract\n");
+const DEEP = "Paragraph 9 of page 2 says something";
 const NOTE = "My own words, typed by hand.";
 const ABOUT_GAP = { id: "abs-gap-0001", paper_id: "smoke-paper-one", start: ABSTRACT.indexOf(GAP), end: ABSTRACT.indexOf(GAP) + GAP.length, quote: GAP, colour: "purple", comment: "Same gap as mine", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" };
 const DEEP_MARK = { id: "mdeep1", page: 2, quote: DEEP, color: "yellow", comment: "Strong finding" };
 const ENTRY = "smoke-entry";
+/** The same words are on every page: this one is about those on the fifth. */
+const REPEATED = { id: "mrepeat", page: 5, quote: "says something that fills most", color: "red", comment: "On page five" };
 
 async function open(options, { pdf = false, marks = {}, highlights = [ABOUT_GAP], note = NOTE } = {}) {
   const page = await browser.newPage(options);
@@ -87,7 +92,7 @@ async function open(options, { pdf = false, marks = {}, highlights = [ABOUT_GAP]
   };
   // One AI passage, so that the PDF's text starts out showing only that and not the highlight.
   const passage = "Paragraph 1 of page 1 says something";
-  const items = [{ seq: 0, start: BODY.indexOf(passage), end: BODY.indexOf(passage) + passage.length, colour: "yellow", quote: passage, why: "A claim.", page: 1 }];
+  const items = [{ seq: 0, start: STORED.indexOf(passage), end: STORED.indexOf(passage) + passage.length, colour: "yellow", quote: passage, why: "A claim.", page: 1 }];
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const { pathname, searchParams: q } = new URL(request.url());
@@ -114,8 +119,8 @@ async function open(options, { pdf = false, marks = {}, highlights = [ABOUT_GAP]
       case "/api/focus-reading":
         return json(
           q.get("paper_id")
-            ? { ok: true, text: { format_version: 1, sha256: "notes", chars: BODY.length, pages: 3, body: BODY }, highlights: { model: "a test model", coverage: 0.1, stale: false, items } }
-            : { ok: true, papers: [{ paper_id: "smoke-paper-one", chars: BODY.length, pages: 3, kept: 1, coverage: 0.1 }] }
+            ? { ok: true, text: { format_version: 1, sha256: "notes", chars: STORED.length, pages: 5, body: STORED }, highlights: { model: "a test model", coverage: 0.1, stale: false, items } }
+            : { ok: true, papers: [{ paper_id: "smoke-paper-one", chars: STORED.length, pages: 5, kept: 1, coverage: 0.1 }] }
         );
       case "/api/zotero-pdf":
         if (pdf) return route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf(PAGES) });
@@ -209,6 +214,48 @@ test("in a project, a comment shows in the notes as it is written and goes with 
   await page.locator(".reading-note").waitFor();
   await page.locator(".hn").waitFor({ state: "detached" });
   assert.deepEqual(db.marks[ENTRY], []);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+for (const pdf of [false, true])
+  test(`a highlight on the ${pdf ? "PDF's" : "stored text's"} own abstract leads to the abstract shown in its place`, async () => {
+    const own = { id: "mown", page: 1, quote: "It ends with a promise.", color: "red", comment: "Does it?" };
+    const { page, errors } = await open(DESK, { pdf, marks: { "smoke-paper-one": [own] } });
+    await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one&reader=1&mark=mown&plain=1`);
+    await arrived(page, "[data-marks]", own.quote);
+    assert.equal(await page.locator("mark.own-mark").count(), 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+test("a highlight on words the PDF has on every page leads to its own page", async () => {
+  const { page, errors } = await open(DESK, { pdf: true, marks: { "smoke-paper-one": [REPEATED] } });
+  await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one&reader=1&mark=mrepeat&plain=1`);
+  await arrived(page, "mark.own-mark", REPEATED.quote);
+  assert.equal(await page.locator("mark.own-mark").first().evaluate((m) => m.closest("[data-page]").dataset.page), "5");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("marks are read again when the full text opens; going on to another work ends the search for a passage", async () => {
+  const { page, db, errors } = await open(DESK, { marks: {} });
+  await page.goto(`${BASE}/?tab=reading`);
+  await page.locator(".hn a", { hasText: GAP }).waitFor();
+  // Made on another device meanwhile, one of them on words the text does not have.
+  db.marks[ENTRY] = [DEEP_MARK, { ...DEEP_MARK, id: "mgone", quote: "words that are nowhere", comment: "Lost" }];
+  await page.locator(".proj-texttab", { hasText: "Full text" }).click();
+  await page.locator(".hn li", { hasText: "Strong finding" }).waitFor();
+  await page.locator(".hn a", { hasText: "nowhere" }).click();
+  await page.locator(".reveal-status", { hasText: "Finding the passage" }).waitFor();
+  // To its page, without loading the app again.
+  await page.locator(".proj-links").getByRole("button", { name: "Paper page" }).click();
+  await page.locator(".pp-main").waitFor();
+  await page.waitForTimeout(1000);
+  assert.equal(await page.locator(".reveal-status").textContent(), "");
+  await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-two&plain=1`);
+  await page.getByRole("heading", { name: "Smoke Test Paper Two" }).first().waitFor();
+  assert.equal(await page.locator(".hn, .hn-alone").count(), 0, "no empty box on a page without comments");
   assert.deepEqual(errors, []);
   await page.close();
 });

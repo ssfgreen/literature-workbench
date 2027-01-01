@@ -40,6 +40,8 @@
 @media (prefers-reduced-motion: reduce) {
   .ah-mark.mark-arrived { animation: none; outline: 2px solid var(--ah); outline-offset: 2px; }
 }
+/* The abstract shown for the paper's own copy of it, when the highlight is on that copy. */
+:not(mark).mark-arrived { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: 2px; }
 .reveal-status {
   position: fixed;
   left: 50%;

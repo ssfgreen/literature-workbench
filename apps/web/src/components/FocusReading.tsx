@@ -19,7 +19,7 @@ import { citationIndex, citationsIn, referenceList, splitByCitations, type Citat
 import { citeProps, useCitedPaper } from "./CitedPaper";
 import { ownMarkProps, quoteOf, SavedWhere, useOwnMarks } from "./TextMarks";
 import { SectionTrail } from "./SectionTrail";
-import { revealMark } from "../utils/revealMark";
+import { cancelReveal, revealMark } from "../utils/revealMark";
 import { useFadedText } from "../utils/fadedText";
 import "./fadedText.css";
 import "./focusReading.css";
@@ -483,6 +483,15 @@ function Reader({ paperId, text, set, keysPaused, abstract, hops, marks, scrollT
       });
     return out;
   }, [blocks, shown, blockPages, ownMarks]);
+  // Marks on the text's own abstract, which is left out: they belong to the abstract shown in its place.
+  const leadMarks = useMemo(() => {
+    if (!hasAbstract || !ownMarks?.length) return undefined;
+    const drawn = new Set(ownRanges.flatMap((r) => r.map((x) => x.id)));
+    const rest = ownMarks.filter((m) => !drawn.has(m.id));
+    if (!rest.length) return undefined;
+    const all = parseReaderBlocksCached(text.sha256, text.body).map(shownText);
+    return rest.filter((m) => all.some((t) => findQuote(t, m.quote))).map((m) => m.id).join(" ") || undefined;
+  }, [hasAbstract, ownMarks, ownRanges, text.sha256, text.body]);
   const ownById = useMemo(() => new Map((ownMarks ?? []).map((m) => [m.id, m])), [ownMarks]);
 
   const coarse = useMedia(COARSE);
@@ -788,7 +797,7 @@ function Reader({ paperId, text, set, keysPaused, abstract, hops, marks, scrollT
         )}
       </div>
       {abstract && (
-        <section className="fr-abstract" aria-label="Abstract">
+        <section className="fr-abstract" aria-label="Abstract" data-marks={leadMarks}>
           <h3 className="fr-abstract-head">Abstract</h3>
           {abstract}
         </section>
@@ -954,7 +963,10 @@ export const FocusReadingPage: React.FC<{ paperId: string; paper?: PaperNode | n
   useEffect(() => {
     shell.current?.scrollTo?.(0, 0);
   }, [paperId]);
-  useEffect(() => (mark ? revealMark(mark) : undefined), [paperId, mark]);
+  useEffect(() => {
+    if (mark) revealMark(mark);
+    return cancelReveal;
+  }, [paperId, mark]);
   return (
     <div className="pp-shell fr-page-shell" ref={shell}>
       <header className="pp-head fr-page-head">

@@ -33,7 +33,7 @@ import { HighlightableAbstract } from "./HighlightableAbstract";
 import { hasFullText } from "./FocusReading";
 import { HighlightNotes } from "./HighlightNotes";
 import type { NotedHighlight } from "../utils/highlightNotes";
-import { revealMark } from "../utils/revealMark";
+import { cancelReveal, revealMark } from "../utils/revealMark";
 import { ReadingNote } from "./ReadingNote";
 import { useFocusIndex } from "../utils/focusReadingStore";
 import { WorkBadges } from "./WorkBadges";
@@ -500,7 +500,10 @@ export const PaperPage: React.FC<Props> = ({
     setReveal(false);
     shellRef.current?.scrollTo?.(0, 0);
   }, [id]);
-  useEffect(() => (mark ? revealMark(mark) : undefined), [id, mark]);
+  useEffect(() => {
+    if (mark) revealMark(mark);
+    return cancelReveal;
+  }, [id, mark]);
   const openNoted = (h: NotedHighlight) => (h.source === "abstract" ? void revealMark(h.id) : onOpenMark(h.id));
 
   useEffect(() => {
@@ -709,9 +712,7 @@ export const PaperPage: React.FC<Props> = ({
             </Section>
           ) : (
             // No note to put them in: the commented highlights on their own.
-            <div className="hn-alone">
-              <HighlightNotes work={paper.id} paperId={paper.id} onOpen={openNoted} />
-            </div>
+            <HighlightNotes work={paper.id} paperId={paper.id} onOpen={openNoted} alone />
           )}
 
           {art.state === "loading" && <div className="pp-bar">Loading the extraction…</div>}

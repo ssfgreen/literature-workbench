@@ -8,7 +8,7 @@ import { VenueTierBadge } from "../VenueTier";
 import type { PaperNode } from "../../types";
 import type { RichNotesHandle } from "./RichNotes";
 import type { NotedHighlight } from "../../utils/highlightNotes";
-import { drawnMark, revealMark } from "../../utils/revealMark";
+import { cancelReveal, drawnMark, revealMark } from "../../utils/revealMark";
 import { SpeedReader } from "./SpeedReader";
 import { WorkBadges } from "../WorkBadges";
 import { ReadingGuide } from "../ReadingGuide";
@@ -189,6 +189,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const [speedFor, setSpeedFor] = useState<string | null>(null);
   const speed = canSpeed && speedFor === id;
   const setSpeed = useCallback((on: boolean) => setSpeedFor(on ? (id ?? null) : null), [id]);
+  useEffect(() => cancelReveal, [id]);
   const openMark = useCallback(
     (h: NotedHighlight) => {
       if (h.source === "abstract") setSpeed(false);
@@ -386,6 +387,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
                     abstract={abstract}
                     abstractText={work.abstract}
                     keysPaused={keysPaused || !showFull}
+                    shown={showFull}
                     figures={figures}
                     hops={hops}
                     fallback={markdown}
