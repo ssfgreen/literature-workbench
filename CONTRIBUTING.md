@@ -36,6 +36,7 @@ Contributions to the CLI, screening pipeline, or viewer must preserve the projec
 
 - `npm run typecheck` passes with 0 errors.
 - `npm test` passes with 0 failures across `@lit-workbench/core`, `@lit-workbench/cli` and `@lit-workbench/web`.
+- A change to how the viewer is touched, scrolled, selected or tapped comes with a browser test in `apps/web/e2e/` that fails without it, at a phone's size where phones are affected (`npm run build && npm -w apps/web run test:e2e`; CI runs them too).
 - `npm run build` succeeds for `packages/core`, `packages/cli` and `apps/web`.
 - Logic both the CLI and the viewer (or its API) need goes in `packages/core`, not in a copy on each side.
 - Changes to `.github/workflows/*.yml` or `templates/corpus/.github/workflows/*.yml` remain valid YAML and contain no hardcoded private repository names.

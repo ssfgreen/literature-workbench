@@ -373,7 +373,7 @@ test("in the full text, a passage's marker is level with the line the passage st
   }
 });
 
-/** Every box around `.learn-text` that a finger could scroll, and how far the text runs past the screen. */
+/** Every box a finger could scroll around the full text, its switches or the page itself: there should be one. */
 const scrollers = (page) =>
   page.evaluate(() => {
     const out = [];
@@ -384,6 +384,9 @@ const scrollers = (page) =>
       if (can(s.overflowY) && el.scrollHeight > el.clientHeight + 1) out.push(`${name} up and down`);
       if (can(s.overflowX) && el.scrollWidth > el.clientWidth + 1) out.push(`${name} sideways`);
     }
+    const bar = document.querySelector(".fpr-toolbar");
+    if (bar && innerWidth <= 700 && bar.scrollWidth > bar.clientWidth + 1) out.push("the switches sideways");
+    if (document.documentElement.scrollWidth > innerWidth + 1) out.push("the page sideways");
     return out;
   });
 
@@ -426,7 +429,12 @@ test(`on a ${device} the full text has one scroll, up and down, in the Read view
   const open = async (where) => {
     await page.locator(".learn-text .learn-key").first().waitFor();
     const whole = page.getByRole("button", { name: "Whole text" });
-    if ((await whole.getAttribute("aria-pressed")) !== "true") await whole.click();
+    // Only the passages, with their +/- buttons in the margin: short, but nothing may slide sideways.
+    if ((await whole.getAttribute("aria-pressed")) === "true") await whole.click();
+    await page.locator(".learn-text.is-condensed .learn-more").first().waitFor();
+    const sideways = (await scrollers(page)).filter((s) => s.endsWith("sideways"));
+    assert.deepEqual(sideways, [], `${where}, only the passages`);
+    await whole.click();
     await page.locator(".learn-text", { hasText: "Line 44" }).waitFor();
     if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/scroll-${viewport.width}-${where}.png` });
     const found = await scrollers(page);
