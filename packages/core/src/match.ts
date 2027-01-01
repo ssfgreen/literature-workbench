@@ -196,8 +196,27 @@ export function recordArxivId(rec: { arxiv_id?: string | null; doi?: string | nu
 }
 
 /**
+ * Whether a Zotero item with the record's title is all the same another work: its DOI or arXiv id
+ * differs from the record's, and the record's first author is not among its authors. Both must be known
+ * on both sides: a record with no usable authors, or an item with none, settles nothing. A preprint
+ * and its published version differ in DOI and are one work, so a preprint DOI on either side settles
+ * nothing either. `lit zotero sync` (its own title lookups) and `zoteroMatchStrength` both apply this.
+ */
+export function namesAnotherWork(rec: MatchableRecord, item: MatchableZoteroItem): boolean {
+  const rDoi = (rec.doi ?? "").toLowerCase();
+  const iDoi = (item.doi ?? "").toLowerCase();
+  const rArxiv = recordArxivId(rec);
+  const doisDiffer = !!rDoi && !!iDoi && rDoi !== iDoi && !isPreprintDoi(rDoi) && !isPreprintDoi(iDoi);
+  const arxivDiffer = !!rArxiv && !!item.arxivId && rArxiv !== item.arxivId;
+  if (!doisDiffer && !arxivDiffer) return false;
+  const surname = firstSurname(rec.authors);
+  return !!surname && item.authors.length > 0 && !surnameMatches(surname, item.authors);
+}
+
+/**
  * How well a Zotero item matches a record: 3 = same DOI, 2.5 = same arXiv id, otherwise the title
- * score (0..1) when it clears the bar for its author evidence, else 0. The viewer's resync endpoint
+ * score (0..1) when it clears the bar for its author evidence, else 0. Without the first author in
+ * common, an item whose DOI or arXiv id differs from the record's is not a match (`namesAnotherWork`). The viewer's resync endpoint
  * (`matchStrength` in zoteroItem.ts, called by apps/web/api/_zotero.js) applies this same function, so
  * the site and the worker link the same items.
  */
@@ -210,5 +229,6 @@ export function zoteroMatchStrength(rec: MatchableRecord, item: MatchableZoteroI
   if (score < 0.8) return 0;
   if (item.year && rec.year && Math.abs(item.year - rec.year) > 2) return 0;
   if (surnameMatches(firstSurname(rec.authors), item.authors)) return score;
+  if (namesAnotherWork(rec, item)) return 0;
   return titleDice(rec.title, item.title) >= NO_AUTHOR_DICE ? score : 0;
 }

@@ -32,6 +32,7 @@ import { cleanAbstract } from "@lit-workbench/core/dist/abstractPolicy.js";
 import { CITED_RUN_PREFIX, citedWorkId } from "@lit-workbench/core/dist/citedWork.js";
 import { firstSurname, surnameMatches, titleTokens } from "@lit-workbench/core/dist/match.js";
 import { normalizeArxivId, normalizeDoi } from "@lit-workbench/core/dist/normalize.js";
+import { workIdentityKeys } from "@lit-workbench/core/dist/zoteroLink.js";
 import { dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { parseJsonSafe } from "../_http.js";
 import { liveWorksOnly } from "../_works.js";
@@ -153,18 +154,70 @@ function fromRow(row, library) {
     zotero_item_key: text(d.zotero_item_key),
     zotero_pdf_key: d.zotero_pdf_synced === false ? null : text(d.zotero_pdf_key),
     screening_id: library ? null : text(row.screening_id),
+    [ARXIV]: text(d.arxiv_id),
   };
+}
+
+/** Two records of one work: they share a DOI or arXiv id, or are titled alike. */
+const identity = (p) => workIdentityKeys({ doi: p.doi, arxiv_id: p[ARXIV] });
+const sameWork = (a, b) => loosen(a.title) === loosen(b.title) || identity(a).some((k) => identity(b).includes(k));
+/** A record's arXiv id, for `sameWork` only: it is not part of the answer. */
+const ARXIV = Symbol("arxiv_id");
+
+/** Gives a record with no Zotero item the item of another record of the same work. */
+const withLinkOf = (p, twin) => (p.zotero_item_key || !twin?.zotero_item_key || !sameWork(p, twin) ? p : { ...p, zotero_item_key: twin.zotero_item_key, zotero_pdf_key: twin.zotero_pdf_key });
+
+/**
+ * Of the records an entry names, the one to show: the first, as the rows come (the longest title named is the
+ * paper itself, not a shorter one inside it). Where it has no Zotero item and another record of the same work
+ * has, it is shown with that item: which record is shown never depends on Zotero.
+ */
+function pick(ref, rows, library, ids) {
+  const named = rows.map((row) => fromRow(row, library)).filter((p) => p && namedBy(ref, p, !!p.doi && ids.includes(p.doi)));
+  return named.length ? withLinkOf(named[0], named.find((p) => p.zotero_item_key && sameWork(p, named[0]))) : null;
+}
+
+/**
+ * The record of the work an entry gives a DOI or arXiv id for, through the identifier index: a lookup by key,
+ * where the search below reads every record. Null when the index has none, or is not there.
+ */
+async function byIdentifier(deps, ref, ids, arxiv) {
+  if (!ids.length) return null;
+  let works;
+  try {
+    works = await deps.query(
+      `SELECT w.work_id AS id, w.legacy_paper_id AS paper_id, w.legacy_screening_id AS screening_id, w.title, w.year, w.venue, w.data
+         FROM work_identifiers i JOIN works w ON w.work_id = i.work_id
+        WHERE ((i.scheme = 'doi' AND i.value IN (${ids.map(() => "?").join(", ")})) OR (i.scheme = 'arxiv' AND i.value = ?))${await liveWorksOnly(deps.query)}`,
+      [...ids, arxiv ?? ""],
+    );
+  } catch (err) {
+    if (/no such (table|column)/i.test(err instanceof Error ? err.message : String(err))) return null;
+    throw err;
+  }
+  const inLibrary = works.filter((w) => w.paper_id).map((w) => String(w.paper_id));
+  if (inLibrary.length) {
+    const rows = await deps.query(`SELECT id, title, year, venue, data FROM papers WHERE id IN (${inLibrary.map(() => "?").join(", ")})`, inLibrary);
+    const paper = pick(ref, rows, true, ids);
+    if (paper) return paper;
+  }
+  return pick(ref, works.filter((w) => !w.paper_id), false, ids);
 }
 
 async function inRecords(deps, ref, dois, arxiv) {
   const loose = loosen(ref);
   const arxivDoi = arxiv ? `10.48550/arxiv.${arxiv}` : null;
   const ids = [...dois, ...(arxivDoi ? [arxivDoi] : [])];
+  // A paper in the library is the answer. A screening record is kept for after the library has been searched by
+  // title: a reference may give a preprint's arXiv id while the library holds the published paper.
+  const known = await byIdentifier(deps, ref, ids, arxiv);
+  if (known?.library_id) return known;
   const slots = ids.map(() => "?").join(", ") || "NULL";
   for (const [table, columns, library] of [
     ["papers", "id", true],
     ["works", "work_id AS id, legacy_screening_id AS screening_id", false],
   ]) {
+    if (!library && known) return known;
     let rows;
     try {
       rows = await deps.query(
@@ -178,12 +231,10 @@ async function inRecords(deps, ref, dois, arxiv) {
       if (/no such table/i.test(err instanceof Error ? err.message : String(err))) continue;
       throw err;
     }
-    for (const row of rows) {
-      const p = fromRow(row, library);
-      if (p && namedBy(ref, p, !!p.doi && ids.includes(p.doi))) return p;
-    }
+    const p = pick(ref, rows, library, ids);
+    if (p) return known ? withLinkOf(p, known) : p;
   }
-  return null;
+  return known;
 }
 
 // --- The open indexes ----------------------------------------------------------------------------

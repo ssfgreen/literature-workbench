@@ -176,6 +176,11 @@ export function zoteroStateOfPaper(n: PaperNode, job: ZoteroJob | null): ZoteroS
   if (n.zotero_status === "in_zotero_no_pdf") {
     return { key: "no_pdf", label: "In Zotero, no PDF", detail: "The item is in Zotero but has no PDF attached. Attach the PDF in Zotero, let it sync, then click Resync Zotero." };
   }
+  // Linked through another record of the same work (core inheritZoteroLinks): it is in Zotero, and this
+  // record has not been linked to the item yet. Never "Not in Zotero" beside an Open in Zotero link.
+  if (n.zotero_link_inherited && n.zotero_item_key) {
+    return { key: "no_pdf", label: "In Zotero (another record)", detail: "Another record of this work is linked to a Zotero item. Click Resync Zotero to link this one to it." };
+  }
   return { key: "not_in_zotero", label: "Not in Zotero", detail: "No matching item in your Zotero library. Save it with Zotero Connector, then click Resync Zotero." };
 }
 

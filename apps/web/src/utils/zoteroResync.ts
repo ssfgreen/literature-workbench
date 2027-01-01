@@ -59,7 +59,7 @@ export interface ZoteroResyncResponse {
  */
 export async function triggerZoteroResync(
   paper?: Pick<PaperNode, "id" | "title" | "doi" | "zotero_item_key"> &
-    Partial<Pick<PaperNode, "authors" | "year" | "arxiv_id">>,
+    Partial<Pick<PaperNode, "authors" | "year" | "arxiv_id" | "zotero_link_inherited">>,
   passcodeOverride?: string
 ): Promise<ZoteroResyncResponse> {
   try {
@@ -75,7 +75,8 @@ export async function triggerZoteroResync(
               paperId: paper.id,
               title: paper.title,
               doi: paper.doi,
-              zoteroItemKey: paper.zotero_item_key,
+              // Only the record's own link: one taken from another record of the work is for Zotero to confirm.
+              zoteroItemKey: paper.zotero_link_inherited ? undefined : paper.zotero_item_key,
               // Author, year and arXiv ID let the server match shorthand titles to the right Zotero item.
               authors: paper.authors,
               year: paper.year,

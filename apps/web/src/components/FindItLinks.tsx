@@ -2,6 +2,7 @@ import React from "react";
 import { googleSearchUrl, formatSearchableRef, type PaperNode } from "../types";
 import { buildLibraryDiscoveryUrl } from "../utils/viewerConfig";
 import { useViewerConfig } from "../utils/useViewerConfig";
+import { zoteroSelectUrl } from "../utils/zoteroLink";
 import { DiscoverEdIcon, DoiIcon, GoogleIcon, ZoteroIcon } from "./ActionIcons";
 
 export { sourceRank } from "../utils/sourceRank";
@@ -14,12 +15,13 @@ export const OpenInZoteroLink: React.FC<{ work: Work; label?: string; compact?: 
   label = "Open in Zotero",
   compact = false,
 }) => {
-  if (!work.zotero_item_key) return null;
+  const href = zoteroSelectUrl(work.zotero_item_key);
+  if (!href) return null;
   const title = work.zotero_status === "in_zotero_no_pdf" ? "Open in Zotero (no PDF attached)" : "Open in Zotero";
   return (
     <a
       className={`ext-link${compact ? " icon-only" : ""}`}
-      href={`zotero://select/library/items/${work.zotero_item_key}`}
+      href={href}
       title={title}
       aria-label={compact ? title : undefined}
       onClick={(e) => e.stopPropagation()}

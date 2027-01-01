@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Anchor } from "./learnAnchors.ts";
 import { syncPasscodeHeaders } from "./syncAuth.ts";
+import { askZotero } from "./zoteroLink.ts";
 
 /** The colour of the tag a move asks you to mark with: the same eight as everywhere else (core PALETTE). */
 export type Lens = "purple" | "yellow" | "blue" | "orange" | "green" | "red" | "magenta" | "grey";
@@ -146,23 +147,15 @@ export async function findLessonPdf(lesson: Pick<Lesson, "doi" | "title"> & { zo
   // before starts loading its PDF at once instead of searching the Zotero library again.
   const remembered = lesson.doi ? readPdfPlace(lesson.doi) : null;
   if (remembered) return { state: "ready", url: `/api/zotero-pdf?key=${encodeURIComponent(remembered.pdf)}`, zoteroItemKey: remembered.item };
-  const more = Object.entries({ author: lesson.author, year: lesson.year, item: lesson.zoteroItemKey })
-    .map(([k, v]) => (v ? `&${k}=${encodeURIComponent(v)}` : ""))
-    .join("");
-  try {
-    const res = await fetch(`/api/zotero-pdf?doi=${encodeURIComponent(lesson.doi)}&title=${encodeURIComponent(lesson.title)}${more}`);
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.ok) return { state: "missing", reason: String(data?.error ?? `Zotero could not be asked for the PDF (HTTP ${res.status}).`), zoteroItemKey: null };
-    if (data.configured === false) return { state: "missing", reason: "This deployment has no Zotero API key, so the PDF cannot be fetched.", zoteroItemKey: null };
-    const zoteroItemKey: string | null = data.zoteroItemKey ?? null;
-    if (!data.found) return { state: "missing", reason: "This paper is not in your Zotero library yet. Add it there with its PDF and reload.", zoteroItemKey };
-    if (!data.zoteroPdfKey) return { state: "missing", reason: "The paper is in your Zotero library but has no PDF attached.", zoteroItemKey };
-    if (!data.pdfSyncedToCloud) return { state: "missing", reason: "The PDF is attached in Zotero but its file has not synced to Zotero's storage yet. Sync Zotero on your computer and reload.", zoteroItemKey };
-    if (lesson.doi) writePdfPlace(lesson.doi, { pdf: data.zoteroPdfKey, item: zoteroItemKey });
-    return { state: "ready", url: `/api/zotero-pdf?key=${encodeURIComponent(data.zoteroPdfKey)}`, zoteroItemKey };
-  } catch (err) {
-    return { state: "missing", reason: err instanceof Error ? err.message : String(err), zoteroItemKey: null };
-  }
+  // The one lookup every view uses (utils/zoteroLink.ts), asked afresh: "try again" must reach Zotero.
+  const found = await askZotero({ title: lesson.title, doi: lesson.doi, authors: lesson.author ? [lesson.author] : [], year: lesson.year, zotero_item_key: lesson.zoteroItemKey }, { afresh: true });
+  if (found.state === "unknown") return { state: "missing", reason: found.connected ? found.why : "This deployment has no Zotero API key, so the PDF cannot be fetched.", zoteroItemKey: null };
+  if (found.state === "absent") return { state: "missing", reason: "This paper is not in your Zotero library yet. Add it there with its PDF and reload.", zoteroItemKey: null };
+  const zoteroItemKey = found.key;
+  if (!found.pdfKey) return { state: "missing", reason: "The paper is in your Zotero library but has no PDF attached.", zoteroItemKey };
+  if (!found.pdfSynced) return { state: "missing", reason: "The PDF is attached in Zotero but its file has not synced to Zotero's storage yet. Sync Zotero on your computer and reload.", zoteroItemKey };
+  if (lesson.doi) writePdfPlace(lesson.doi, { pdf: found.pdfKey, item: zoteroItemKey });
+  return { state: "ready", url: `/api/zotero-pdf?key=${encodeURIComponent(found.pdfKey)}`, zoteroItemKey };
 }
 
 const pdfPlaceKey = (doi: string) => `lit_learn_pdf_v1:${doi.toLowerCase()}`;

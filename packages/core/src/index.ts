@@ -22,3 +22,4 @@ export * from "./preScreen.ts";
 export * from "./relevance.ts";
 export * from "./schema.ts";
 export * from "./zoteroItem.ts";
+export * from "./zoteroLink.ts";
