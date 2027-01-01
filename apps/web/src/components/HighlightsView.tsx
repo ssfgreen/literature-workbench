@@ -6,6 +6,7 @@
 // Without one: the cross-corpus indexes (Blue follow-ups with an "in library / missing" check, Magenta
 // open questions, Green quotables, Orange definitions).
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { CitedNotesList } from "./CitedNotesList";
 import { stageOf, type PaperNode } from "../types";
 import { classifyGet, describeFailure } from "../utils/storeStatus";
 import { timeoutSignal } from "../utils/timeoutSignal";
@@ -303,7 +304,7 @@ const FOLLOW_UP_TEXT: Record<FollowUpStatus, string> = {
   missing: "Missing",
 };
 
-const CorpusIndexes: React.FC<{ nodes: Map<string, PaperNode>; onSelectPaper: (id: string) => void }> = ({ nodes, onSelectPaper }) => {
+const CorpusIndexes: React.FC<{ nodes: Map<string, PaperNode>; onSelectPaper: (id: string) => void; onOpenPage?: (id: string) => void }> = ({ nodes, onSelectPaper, onOpenPage }) => {
   const [load, retry] = useJson<{ annotations: Annotation[]; truncated: string[] }>("/api/annotations?index=blue,magenta,green,orange", "the highlight indexes");
   const [active, setActive] = useState<IndexKey>("blue");
   const [followFilter, setFollowFilter] = useState<"all" | FollowUpStatus>("all");
@@ -316,6 +317,16 @@ const CorpusIndexes: React.FC<{ nodes: Map<string, PaperNode>; onSelectPaper: (i
   );
   const counts = useMemo(() => new Map(INDEXES.map((i) => [i.key, all.filter((a) => a.colour_class === i.key).length])), [all]);
   const title = (id: string) => nodes.get(id)?.title ?? id;
+
+  const notes = (
+    <CitedNotesList
+      inLibrary={(id) => {
+        const n = nodes.get(id);
+        return n && isLibrary(n) ? n.title : undefined;
+      }}
+      onOpenPaper={onOpenPage ?? onSelectPaper}
+    />
+  );
 
   return (
     <div className="hl-index">
@@ -333,6 +344,7 @@ const CorpusIndexes: React.FC<{ nodes: Map<string, PaperNode>; onSelectPaper: (i
           {load.data.truncated.includes(active) && <div className="hl-notice">Only the 2,000 most recently edited highlights of this colour are shown.</div>}
           {active === "blue" ? (
             <>
+              {notes}
               <div className="pill-group" role="group" aria-label="Follow-up status">
                 {(["all", "missing", "ambiguous", "likely", "candidate", "in_library"] as const).map((f) => (
                   <button key={f} className={`pill ${followFilter === f ? "active" : ""}`} onClick={() => setFollowFilter(f)}>
@@ -369,6 +381,7 @@ const CorpusIndexes: React.FC<{ nodes: Map<string, PaperNode>; onSelectPaper: (i
           )}
         </>
       )}
+      {load.state !== "ok" && load.state !== "loading" && notes}
     </div>
   );
 };
@@ -387,7 +400,7 @@ export const HighlightsView: React.FC<Props> = ({ nodes, paperId, onSelectPaper,
     {paperId ? (
       <PaperHighlights key={paperId} paper={nodes.get(paperId)} paperId={paperId} onBack={() => onSelectPaper(null)} onOpenInGraph={onOpenInGraph} onOpenPage={onOpenPage} />
     ) : (
-      <CorpusIndexes nodes={nodes} onSelectPaper={onSelectPaper} />
+      <CorpusIndexes nodes={nodes} onSelectPaper={onSelectPaper} onOpenPage={onOpenPage} />
     )}
   </div>
 );

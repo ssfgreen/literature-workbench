@@ -4,7 +4,8 @@
 // work), for a work in the library or not. A paper on the reading list has its note there instead.
 //
 //   GET ?id=<id>[&was=<cited id>,...]  -> { ok, configured, note, updated_at }
-//   POST { id, was?, note, base, paper_title? }
+//   GET ?all=1                         -> { ok, configured, notes: [{ id, note, title, printed, doi, updated_at }] } the last changed first
+//   POST { id, was?, note, base, paper_title?, printed? }
 //                                      -> { ok, note, updated_at }
 //                                       | 409 { ok: false, conflict: true, note } it was changed elsewhere since `base`
 //
@@ -12,15 +13,18 @@
 // known only from a reference list (packages/core/src/citedWork.ts). `was` are ids of that last kind the same
 // work may have a note under: a note is read from all of them, and a save leaves one, under `id`. They are kept
 // with it (`also_ids`), so that it is found when the indexes answer differently another day. `base` is
-// the note the change was made to. An empty note deletes it. A note moves to the paper's own id once the
+// the note the change was made to, and `printed`
+// the reference as a paper prints it, by which the work can be looked up again. An empty note deletes it. A note moves to the paper's own id once the
 // database has the paper. Reads are open; writes are gated by the optional SYNC_PASSCODE.
 
-import { isCitedWorkId } from "@lit-workbench/core/dist/citedWork.js";
+import { doiOfCitedWork, isCitedWorkId } from "@lit-workbench/core/dist/citedWork.js";
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { currentId, settleTable } from "../_settle.js";
 
 export const MAX_NOTE = 20000;
 const MAX_TITLE = 500;
+const MAX_PRINTED = 1500;
+const MAX_LISTED = 1000;
 const MAX_WAS = 4;
 /** Of the other ids, the latest are kept. */
 const MAX_ALSO = 20;
@@ -43,23 +47,34 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
   async function ensureTable() {
     if (ready) return;
     await deps.query(CREATE);
+    const cols = await deps.query("PRAGMA table_info(paper_notes)");
+    if (!cols.some((c) => String(c.name) === "printed")) {
+      try {
+        await deps.query("ALTER TABLE paper_notes ADD COLUMN printed TEXT");
+      } catch (err) {
+        // Another request may have added it a moment ago.
+        if (!/duplicate column name/i.test(err instanceof Error ? err.message : String(err))) throw err;
+      }
+    }
     ready = true;
   }
 
   /** The note on one work, whichever of its ids it is under. Two that were written apart are read as one. */
   async function noteOf(id, was) {
     await settleTable(deps, "paper_notes", { keepBoth: true });
-    const at = await currentId(deps, id);
-    const ids = [...new Set([at, id, ...was])];
+    const now = await currentId(deps, id);
+    const ids = [...new Set([now, id, ...was])];
     const match = {
       sql: `(paper_id IN (${ids.map(() => "?").join(", ")})${ids.map(() => " OR instr(also_ids, ?) > 0").join("")})`,
       args: [...ids, ...ids.map((x) => `|${x}|`)],
     };
     const rows = await deps.query(
-      `SELECT paper_id, note, paper_title, also_ids, created_at, updated_at FROM paper_notes
+      `SELECT paper_id, note, paper_title, printed, also_ids, created_at, updated_at FROM paper_notes
         WHERE ${match.sql} ORDER BY created_at, paper_id`,
       match.args,
     );
+    // A work that was not found this time, and has its note under a record's own id, keeps it there.
+    const at = isCitedWorkId(now) ? (rows.map((r) => String(r.paper_id)).find((x) => !isCitedWorkId(x)) ?? now) : now;
     return {
       at,
       match,
@@ -68,6 +83,7 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
       note: [...new Set(rows.map((r) => String(r.note)))].join("\n\n"),
       also: [...new Set([...rows.flatMap((r) => [...String(r.also_ids).split("|"), String(r.paper_id)]), ...ids])].filter((x) => x !== at && isCitedWorkId(x)).slice(-MAX_ALSO),
       title: rows.map((r) => r.paper_title).find(Boolean) ?? null,
+      printed: rows.map((r) => r.printed).find(Boolean) ?? null,
       created_at: rows[0]?.created_at ?? null,
       updated_at: rows.map((r) => String(r.updated_at)).sort().at(-1) ?? null,
     };
@@ -92,7 +108,14 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
     try {
       if (req.method === "GET") {
         if (!deps.dbConfigured()) return res.status(200).json({ ok: true, configured: false });
-        const { id, was } = req.query ?? {};
+        const { id, was, all } = req.query ?? {};
+        if (all) {
+          await ensureTable();
+          await settleTable(deps, "paper_notes", { keepBoth: true });
+          const rows = await deps.query(`SELECT paper_id, note, paper_title, printed, updated_at FROM paper_notes ORDER BY updated_at DESC, paper_id LIMIT ${MAX_LISTED}`);
+          const notes = rows.map((r) => ({ id: String(r.paper_id), note: String(r.note), title: r.paper_title ?? null, printed: r.printed ?? null, doi: doiOfCitedWork(String(r.paper_id)), updated_at: String(r.updated_at) }));
+          return res.status(200).json({ ok: true, configured: true, notes });
+        }
         if (!validId(id)) return res.status(400).json({ ok: false, error: "Pass the work's id." });
         await ensureTable();
         const { note, updated_at } = await noteOf(id, cleanWas(typeof was === "string" ? was.split(",") : []));
@@ -118,12 +141,13 @@ export function createPaperNotesHandler(deps = { dbConfigured, query, writeBatch
         const had = await noteOf(id, was);
         if (had.note !== base && had.note !== text) return res.status(409).json({ ok: false, conflict: true, error: "This note was changed somewhere else.", note: had.note });
         const title = typeof body.paper_title === "string" && body.paper_title.trim() ? body.paper_title.trim().slice(0, MAX_TITLE) : had.title;
+        const printed = typeof body.printed === "string" && body.printed.trim() ? body.printed.trim().slice(0, MAX_PRINTED) : had.printed;
         const statements = had.under.filter((x) => !text || x !== had.at).map((x) => ({ sql: "DELETE FROM paper_notes WHERE paper_id = ?", args: [x] }));
         if (text) {
           statements.push({
-            sql: `INSERT INTO paper_notes (paper_id, note, paper_title, also_ids, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-                  ON CONFLICT(paper_id) DO UPDATE SET note = excluded.note, paper_title = excluded.paper_title, also_ids = excluded.also_ids, updated_at = excluded.updated_at`,
-            args: [had.at, text, title, had.also.length ? `|${had.also.join("|")}|` : "", had.created_at ?? now, now],
+            sql: `INSERT INTO paper_notes (paper_id, note, paper_title, printed, also_ids, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+                  ON CONFLICT(paper_id) DO UPDATE SET note = excluded.note, paper_title = excluded.paper_title, printed = excluded.printed, also_ids = excluded.also_ids, updated_at = excluded.updated_at`,
+            args: [had.at, text, title, printed, had.also.length ? `|${had.also.join("|")}|` : "", had.created_at ?? now, now],
           });
         }
         if (!statements.length) break;
