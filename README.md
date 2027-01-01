@@ -116,11 +116,18 @@ lit focus prompt <paper_id> --out /tmp/<paper_id>.prompt.md
 lit focus put <paper_id> /tmp/<paper_id>.json --model <model id> [--replace] [--min-kept 0.5] [--dry-run] [--no-db]
 lit focus push [--list <manifest.json>] [--text-only] [--dry-run]
 lit focus status [--list <manifest.json>]
+lit focus read <paper_id> [--model m] [--replace]          # one paper from start to finish with Claude Code; file only
 lit focus rm <paper_id>
 ```
 
 `put` writes `library/focus/<paper_id>.json` (commit it) and the tables `paper_fulltext`,
 `agent_highlight_sets` and `agent_highlights`, which the viewer reads through `/api/focus-reading`.
+
+**From the viewer.** A paper's page has a **Request AI highlights** button (`/api/focus-request`). It queues a
+`focus_reading` job and starts the corpus repo's `focus-reading.yml`, which reads the paper with Claude Code
+(no tools, and none of the run's other credentials), commits the focus file and pushes it to the database. The
+corpus repo needs one secret: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, uses a Claude subscription)
+or `ANTHROPIC_API_KEY` (billed by use). Without either, the request fails and says so on the page.
 
 ### 4. Reusable GitHub Actions Workflows
 
@@ -130,6 +137,7 @@ Copy `templates/corpus/.github/workflows/` into your corpus repository so Zotero
 - `reusable-search.yml`
 - `reusable-screening-apply.yml`
 - `reusable-db-migrate.yml`
+- `reusable-focus-reading.yml`
 
 ## License
 

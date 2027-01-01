@@ -169,6 +169,9 @@ Commands:
   focus push [<selection>] [--text-only]  Bring the database in step with library/focus/ and the Markdown (re-anchors
                                           after a reconversion); [--dry-run]
   focus status [<selection>] [--pending]  Focus reading state per paper; --pending: ids with Markdown and no focus file
+  focus read <paper_id> [--model m] [--replace] [--job id] [--result-file f]
+                                          Have Claude Code pick the passages of one paper and write its focus file (then
+                                          commit it and run focus push)
   focus rm <paper_id>                     Delete a paper's focus file and highlights (the reader text stays)
                                           (selection: ids, --list <manifest.json>, --project <tag> or --all)
   cards put <project_id> <file.json|->    Anchor a model's idea cards (verbatim quotes, keywords, a one-line idea, a suggested

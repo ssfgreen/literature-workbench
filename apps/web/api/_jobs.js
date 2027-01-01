@@ -42,14 +42,15 @@ export function toJob(row) {
  * one run at a time, the others wait their turn), so a queued job that is old is not yet a stale
  * one. It is only stale when the queue is idle too: nothing is running, and nothing has finished
  * within the time a queued job is given. Takes jobs from `toJob` and clears `stale` where the
- * queue is busy. One extra query, and only when an old queued job is among them.
+ * queue is busy. AI highlights (`focus_reading`) run outside that queue, so they say nothing about it.
+ * One extra query, and only when an old queued job is among them.
  */
 export async function refineStale(jobs, now = Date.now()) {
   const suspects = jobs.filter((j) => j && j.status === "queued" && j.stale);
   if (!suspects.length) return jobs;
   const [row] = await query(
-    `SELECT (SELECT COUNT(*) FROM jobs WHERE status = 'running' AND COALESCE(started_at, created_at) > ?) AS running,
-            (SELECT MAX(finished_at) FROM jobs) AS last_finished`,
+    `SELECT (SELECT COUNT(*) FROM jobs WHERE type <> 'focus_reading' AND status = 'running' AND COALESCE(started_at, created_at) > ?) AS running,
+            (SELECT MAX(finished_at) FROM jobs WHERE type <> 'focus_reading') AS last_finished`,
     [new Date(now - RUNNING_STALE_MS).toISOString()]
   );
   const busy = Number(row?.running) > 0 || (row?.last_finished && now - Date.parse(row.last_finished) < QUEUED_STALE_MS);
