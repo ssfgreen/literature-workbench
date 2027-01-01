@@ -2,6 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "@libsql/client";
+import { citedWorkId, doiOfCitedWork, isCitedWorkId } from "@lit-workbench/core/citedWork";
+import { createAbstractHighlightsHandler } from "../api/_routes/abstract-highlights.js";
 import { arxivIn, createCitedPaperHandler, doisIn, namedBy, titleGuess } from "../api/_routes/cited-paper.js";
 import { citedDate, readDetails } from "../src/utils/citedPaper.ts";
 
@@ -52,6 +54,8 @@ test("a reference with a DOI is answered with its title, authors, venue, date an
     abstract: "Readers keep notes.",
     source: "crossref",
     library_id: null,
+    zotero_item_key: null,
+    highlight_id: "scr-doi:10.1234:notes.1",
   });
   assert.match(a.cache!, /max-age/);
 });
@@ -118,7 +122,7 @@ test("ids are read from an entry though a line break cut them, and a title from 
 test("a bad request is refused", async () => {
   assert.equal((await ask(undefined)).status, 400);
   assert.equal((await ask("x".repeat(1501))).status, 400);
-  assert.equal((await ask(REF, { method: "POST" })).status, 405);
+  assert.equal((await ask(REF, { method: "PUT" })).status, 405);
 });
 
 test("dates are written out, and only web links are kept", () => {
@@ -127,4 +131,115 @@ test("dates are written out, and only web links are kept", () => {
   assert.equal(citedDate({ date: "2022-01-01", year: 2022 }), "2022");
   assert.equal(citedDate({ date: null, year: 2001 }), "2001");
   assert.equal(readDetails({ title: "T", url: "javascript:alert(1)" })?.url, null);
+});
+
+test("a cited work's id is the same each time and gives its DOI back", () => {
+  for (const doi of ["10.1234/notes.1", "10.1016/s0742-051x(98)00025-0", "10.1234/a_b/c:1"]) {
+    const id = citedWorkId({ title: "Anything", doi: doi.toUpperCase() });
+    assert.match(id, /^[\w.:-]{1,120}$/);
+    assert.ok(isCitedWorkId(id));
+    assert.equal(doiOfCitedWork(id), doi);
+  }
+  const bare = citedWorkId({ title: "Readers, and Their Notes", year: 2019 });
+  assert.equal(bare, citedWorkId({ title: "Readers and their notes", year: 2019 }));
+  assert.notEqual(bare, citedWorkId({ title: "Readers and their notes", year: 2020 }));
+  assert.match(citedWorkId({ title: "\u8aad\u66f8" }), /^[\w.:-]{1,120}$/);
+  assert.equal(doiOfCitedWork(bare), null);
+});
+
+/** A database with the tables that adding a paper touches, and the endpoints that use it. */
+async function library() {
+  const client = createClient({ url: ":memory:" });
+  await client.executeMultiple(`
+    CREATE TABLE papers (id TEXT PRIMARY KEY, title TEXT, year INTEGER, venue TEXT, data TEXT);
+    CREATE TABLE works (work_id TEXT PRIMARY KEY, citekey TEXT, legacy_paper_id TEXT, legacy_screening_id TEXT, title TEXT, year INTEGER, venue TEXT, data TEXT, retired_at TEXT);
+    CREATE TABLE work_identifiers (scheme TEXT, value TEXT, work_id TEXT, PRIMARY KEY (scheme, value));
+    CREATE TABLE memory_prompts (id TEXT, paper_id TEXT);
+    CREATE TABLE search_runs (id TEXT PRIMARY KEY, date TEXT, channel TEXT, lens_id TEXT, source TEXT, query TEXT, data TEXT NOT NULL);
+    CREATE TABLE screening_log (id TEXT PRIMARY KEY, paper_id TEXT, run_id TEXT, stage TEXT, decision TEXT, reason TEXT, decided_by TEXT, date TEXT, title TEXT, doi TEXT, has_abstract INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);
+    CREATE TABLE screening_decisions (id TEXT PRIMARY KEY, work_id TEXT, decision TEXT NOT NULL, note TEXT, decided_at TEXT NOT NULL, applied_at TEXT);
+  `);
+  const query = async (sql: string, args: unknown[] = []) => (await client.execute({ sql, args: args as any })).rows.map((r) => ({ ...r })) as any[];
+  const writeBatch = (statements: any[]) => client.batch(statements, "write");
+  let runs = 0;
+  let apply: () => unknown = () => ({ status: 200, body: { ok: true } });
+  const call = (handler: any, method: string, body: unknown, q: unknown = {}) =>
+    new Promise<Call>((done) => void handler({ method, body, query: q, headers: {} }, { setHeader() {}, status: (status: number) => ({ json: (b: any) => done({ status, body: b }) }) }));
+  const db = { dbConfigured: () => true, query, writeBatch };
+  const cited = createCitedPaperHandler({
+    ...db,
+    passcodeOk: () => true,
+    startApply: async () => (runs++, apply()),
+    fetch: async (u: string) => (String(u).includes("crossref.org/works/10.1234") ? new Response(JSON.stringify(CROSSREF)) : new Response("", { status: 404 })),
+  } as any);
+  const marks = createAbstractHighlightsHandler(db as any);
+  return {
+    client,
+    query,
+    runs: () => runs,
+    onApply: (f: () => unknown) => (apply = f),
+    look: () => call(cited, "GET", undefined, { ref: REF }),
+    add: (paper: unknown, ref = REF) => call(cited, "POST", { ref, paper }),
+    marks: (body?: unknown) => call(marks, body ? "POST" : "GET", body),
+  };
+}
+
+test("adding a cited paper saves a screening record with the owner's Include, starts the apply step, and is safe to repeat", async () => {
+  const lib = await library();
+  const found = (await lib.look()).body.paper;
+  assert.equal(found.adding, undefined);
+  assert.deepEqual((await lib.add(found)).body, { ok: true, adding: true, started: true });
+  const [rec] = await lib.query("SELECT * FROM screening_log");
+  const data = JSON.parse(rec.data);
+  assert.deepEqual([rec.id, rec.decision, rec.has_abstract, data.title, data.doi, data.abstract], [found.highlight_id, "maybe", 1, found.title, found.doi, found.abstract]);
+  const [decision] = await lib.query("SELECT * FROM screening_decisions");
+  assert.deepEqual([decision.id, decision.decision, decision.applied_at], [rec.id, "include", null]);
+  const [run] = await lib.query("SELECT * FROM search_runs");
+  assert.deepEqual([run.id, run.channel, JSON.parse(run.data).records_returned], [rec.run_id, "citation_snowball", 1]);
+  assert.equal((await lib.look()).body.paper.adding, true);
+
+  lib.onApply(() => ({ status: 502, body: { error: "GitHub is down" } }));
+  assert.deepEqual((await lib.add(found)).body, { ok: true, adding: true, started: false, error: "GitHub is down" });
+  assert.equal((await lib.query("SELECT * FROM screening_log")).length, 1);
+  assert.equal(lib.runs(), 2);
+  lib.client.close();
+});
+
+test("adding a paper that is there says so, and one that was screened uses its record", async () => {
+  const lib = await library();
+  const found = (await lib.look()).body.paper;
+  const { abstract: _, ...bare } = { ...found, zotero_item_key: undefined };
+  await lib.query("INSERT INTO works (work_id, legacy_screening_id, title, year, data) VALUES ('wrk_1', 'scr-old-1', ?, 2019, ?)", [found.title, JSON.stringify(bare)]);
+  await lib.query("INSERT INTO screening_log (id, decision, title, data) VALUES ('scr-old-1', 'needs_abstract', ?, ?)", [found.title, JSON.stringify({ ...bare, id: "scr-old-1", decision: "needs_abstract" })]);
+  assert.equal((await lib.look()).body.paper.highlight_id, "scr-old-1");
+  assert.equal((await lib.add(found)).body.adding, true);
+  const [rec] = await lib.query("SELECT * FROM screening_log");
+  const data = JSON.parse(rec.data);
+  assert.deepEqual([rec.id, rec.decision, data.decision, rec.has_abstract, data.abstract], ["scr-old-1", "maybe", "maybe", 1, found.abstract], "apply takes an Include only on a record that is open");
+  assert.equal((await lib.query("SELECT work_id FROM screening_decisions WHERE id = 'scr-old-1'"))[0].work_id, "wrk_1");
+
+  await lib.query("INSERT INTO papers VALUES ('example2019readers', ?, 2019, 'JSS', ?)", [found.title, JSON.stringify(bare)]);
+  const runs = lib.runs();
+  assert.deepEqual((await lib.add(found)).body, { ok: true, library_id: "example2019readers" });
+  assert.equal(lib.runs(), runs);
+  // Details that are not those of the reference are refused.
+  assert.equal((await lib.add({ ...found, title: "Something else altogether" })).status, 400);
+  assert.equal((await lib.add(null)).status, 400);
+  lib.client.close();
+});
+
+test("highlights and prompts on a cited paper move to the paper once it is in the library, however it got there", async () => {
+  const lib = await library();
+  const id = citedWorkId({ title: "Readers", doi: "10.1234/notes.1" });
+  const mark = { id: "mark-0001", paper_id: id, paper_title: "Readers and their notes", start: 0, end: 7, quote: "Readers", colour: "yellow" };
+  const first = (await lib.marks({ upsert: [mark] })).body.rows[0];
+  assert.deepEqual([first.paper_id, first.paper_title], [id, "Readers and their notes"]);
+  await lib.query("INSERT INTO memory_prompts VALUES ('p1', ?)", [id]);
+  await lib.query("INSERT INTO works (work_id, legacy_paper_id, legacy_screening_id, title, data) VALUES ('wrk_1', 'example2019readers', 'scr-zotero-1', 'Readers', '{}')");
+  await lib.query("INSERT INTO work_identifiers VALUES ('doi', '10.1234/notes.1', 'wrk_1')");
+  assert.equal((await lib.marks()).body.rows[0].paper_id, "example2019readers");
+  assert.equal((await lib.query("SELECT paper_id FROM memory_prompts"))[0].paper_id, "example2019readers");
+  // A browser that still has the old id does not undo it.
+  assert.equal((await lib.marks({ upsert: [{ ...mark, colour: "blue" }] })).body.rows[0].paper_id, "example2019readers");
+  lib.client.close();
 });

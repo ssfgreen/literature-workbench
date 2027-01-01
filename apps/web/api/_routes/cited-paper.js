@@ -4,7 +4,8 @@
 // overlay that opens when a citation in the full text is tapped.
 //
 //   GET ?ref=<the entry as printed>  -> { ok, found: true, paper: { title, authors, year, date, venue, doi, url,
-//                                         abstract, source, library_id } }
+//                                         abstract, source, library_id, zotero_item_key, highlight_id,
+//                                         adding } }
 //                                     | { ok, found: false }
 //                                       (`partial: true` when a service failed and the abstract may be there;
 //                                        503 when nothing was found and a service failed)
@@ -13,13 +14,24 @@
 // arXiv id, then by its words, in Crossref, OpenAlex, arXiv and Semantic Scholar. Whatever is found must
 // be named by the entry (its title, and its first author or year), so a near miss is answered as not
 // found rather than shown as the wrong paper. Only the entry's own text goes to those services.
-// Read only, and nothing is stored.
+// Nothing is stored by a GET. `highlight_id` is what the highlights on the abstract are kept under: the
+// record's own id, or one made from the work (packages/core/src/citedWork.ts). `adding`: it is on its way in.
+//
+//   POST { ref, paper }              -> { ok, library_id } it is in the library already
+//                                     | { ok, adding: true, started, error? }
+//
+// Adds the work to the library the way Screening does: a screening record (unless it has one) with the
+// owner's Include on it, and then the apply workflow, which makes the catalogue paper. `started: false`:
+// saved, but the workflow could not be started, so it joins at the next Apply in Screening. Safe to
+// repeat. Gated by the optional SYNC_PASSCODE, like the other writes.
 
 import { cleanAbstract } from "@lit-workbench/core/dist/abstractPolicy.js";
+import { CITED_RUN_PREFIX, citedWorkId } from "@lit-workbench/core/dist/citedWork.js";
 import { firstSurname, surnameMatches, titleTokens } from "@lit-workbench/core/dist/match.js";
 import { normalizeArxivId, normalizeDoi } from "@lit-workbench/core/dist/normalize.js";
-import { dbConfigured, query } from "../_db.js";
+import { dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 import { parseJsonSafe } from "../_http.js";
+import { decisionStatements, startApply } from "./screening.js";
 
 export const MAX_REF = 1500;
 const TIMEOUT_MS = 7000;
@@ -131,6 +143,8 @@ function fromRow(row, library) {
     abstract: cleanAbstract(d.abstract) ?? null,
     source: library ? "library" : "screening",
     library_id: library ? String(row.id) : null,
+    zotero_item_key: text(d.zotero_item_key),
+    screening_id: library ? null : text(row.screening_id),
   };
 }
 
@@ -139,14 +153,14 @@ async function inRecords(deps, ref, dois, arxiv) {
   const arxivDoi = arxiv ? `10.48550/arxiv.${arxiv}` : null;
   const ids = [...dois, ...(arxivDoi ? [arxivDoi] : [])];
   const slots = ids.map(() => "?").join(", ") || "NULL";
-  for (const [table, id, library] of [
+  for (const [table, columns, library] of [
     ["papers", "id", true],
-    ["works", "work_id", false],
+    ["works", "work_id AS id, legacy_screening_id AS screening_id", false],
   ]) {
     let rows;
     try {
       rows = await deps.query(
-        `SELECT ${id} AS id, title, year, venue, data FROM ${table}
+        `SELECT ${columns}, title, year, venue, data FROM ${table}
           WHERE lower(json_extract(data, '$.doi')) IN (${slots})
              OR (length(title) >= 12 AND instr(?, ${SQL_LOOSE_TITLE}) > 0)
           ORDER BY length(title) DESC LIMIT 8`,
@@ -333,17 +347,132 @@ const within = (promise, ms) => {
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 };
 
+// --- Adding to the library -----------------------------------------------------------------------
+
+/** The details of a work as the overlay sends them back, checked; null when they are not usable. */
+export function cleanPaper(raw) {
+  const title = text(raw?.title);
+  if (!title || title.length > 500) return null;
+  const short = (v, max) => text(v)?.slice(0, max) ?? null;
+  const year = Number.isInteger(raw.year) && raw.year > 0 && raw.year <= new Date().getUTCFullYear() + 2 ? raw.year : null;
+  const url = short(raw.url, 1000);
+  return {
+    title,
+    authors: Array.isArray(raw.authors) ? raw.authors.map((a) => short(a, 200)).filter(Boolean).slice(0, 200) : [],
+    year,
+    venue: short(raw.venue, 300),
+    doi: normalizeDoi(text(raw.doi) ?? undefined) ?? null,
+    url: url && /^https?:\/\//i.test(url) ? url : null,
+    abstract: cleanAbstract(typeof raw.abstract === "string" ? raw.abstract.slice(0, 20_000) : null) ?? null,
+  };
+}
+
+/** The screening record of a work found in a reference list, and the day's run it belongs to. */
+function newRecord(id, paper, today) {
+  const runId = `${CITED_RUN_PREFIX}${today.replace(/-/g, "")}`;
+  const arxiv = /^10\.48550\/arxiv\.(.+)$/i.exec(paper.doi ?? "")?.[1];
+  const filled = Object.fromEntries(Object.entries(paper).filter(([, v]) => v !== null));
+  const record = {
+    id,
+    ...filled,
+    ...(arxiv ? { arxiv_id: arxiv } : {}),
+    source: "CITED",
+    query: "Reference lists of papers being read",
+    hit_count: 1,
+    run_id: runId,
+    stage: "title_abstract",
+    decision: "maybe",
+    rationale: "Added to the library from a reference list while reading.",
+    decided_by: "agent_draft",
+    date: today,
+  };
+  const run = {
+    id: runId,
+    date: today,
+    channel: "citation_snowball",
+    source: "Reference lists",
+    query: "Works added to the library one at a time from the reference lists of papers being read",
+    records_returned: 0,
+    duplicates_removed: 0,
+    new_records_added: 0,
+  };
+  const count = "(SELECT COUNT(*) FROM screening_log WHERE run_id = ?)";
+  return [
+    { sql: "INSERT INTO search_runs (id, date, channel, source, query, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING", args: [run.id, run.date, run.channel, run.source, run.query, JSON.stringify(run)] },
+    {
+      sql: `INSERT INTO screening_log (id, run_id, stage, decision, decided_by, date, title, doi, has_abstract, data)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+      args: [id, runId, record.stage, record.decision, record.decided_by, today, paper.title, paper.doi, paper.abstract ? 1 : 0, JSON.stringify(record)],
+    },
+    { sql: `UPDATE search_runs SET data = json_set(data, '$.records_returned', ${count}, '$.new_records_added', ${count}) WHERE id = ?`, args: [runId, runId, runId] },
+  ];
+}
+
+/** An Include on this record waits for the apply workflow. */
+async function beingAdded(deps, id) {
+  try {
+    return (await deps.query("SELECT 1 AS yes FROM screening_decisions WHERE id = ? AND decision = 'include' AND applied_at IS NULL", [id])).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+const REAL = { dbConfigured, query, writeBatch, passcodeOk, startApply, fetch: (...a) => fetch(...a) };
+
+async function add(deps, req, res) {
+  let body;
+  try {
+    body = parseBody(req);
+  } catch {
+    return res.status(400).json({ ok: false, error: "The request body is not valid JSON." });
+  }
+  if (!deps.passcodeOk(req, res, "add a paper to the library")) return;
+  const ref = cleanRef(body.ref);
+  const paper = cleanPaper(body.paper);
+  if (!ref || !paper || !namedBy(ref, paper, true)) return res.status(400).json({ ok: false, error: "Pass ref, the reference as printed, and paper, the details found for it." });
+  if (!deps.dbConfigured()) return res.status(503).json({ ok: false, error: "The library's database is not set up on this deployment." });
+  try {
+    const own = await inRecords(deps, ref, [...new Set([...(paper.doi ? [paper.doi] : []), ...doisIn(ref)])], arxivIn(ref));
+    if (own?.library_id) return res.status(200).json({ ok: true, library_id: own.library_id });
+    const id = own?.screening_id ?? citedWorkId(paper);
+    if (!(await beingAdded(deps, id))) {
+      const now = new Date().toISOString();
+      const record = own?.screening_id
+        ? // Apply takes no decision on a record that was set aside for want of an abstract: the owner has decided without.
+          [
+            { sql: "UPDATE screening_log SET decision = 'maybe', data = json_set(data, '$.decision', 'maybe') WHERE id = ? AND decision = 'needs_abstract'", args: [id] },
+            // The abstract that was shown, and perhaps highlighted, goes with it where the record has none.
+            ...(paper.abstract && !own.abstract ? [{ sql: "UPDATE screening_log SET has_abstract = 1, data = json_set(data, '$.abstract', ?) WHERE id = ? AND has_abstract = 0", args: [paper.abstract, id] }] : []),
+          ]
+        : newRecord(id, paper, now.slice(0, 10));
+      await deps.writeBatch([...record, ...(await decisionStatements(deps.query, [{ id, decision: "include", decided_at: now }]))]);
+    }
+    // Also when it was saved before: a run that failed, or never started, is started again.
+    const run = await deps.startApply().catch((err) => ({ status: 502, body: { error: err instanceof Error ? err.message : String(err) } }));
+    return res.status(200).json({ ok: true, adding: true, started: run.status === 200, ...(run.status === 200 ? {} : { error: run.body.error }) });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/** The entry as printed, in one line; null when it is too short or too long to be one. */
+function cleanRef(raw) {
+  const ref = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  return ref.length < 12 || ref.length > MAX_REF ? null : ref;
+}
+
 /** The handler, with its database and network calls passed in so that tests can answer them. */
-export function createCitedPaperHandler(deps = { dbConfigured, query, fetch: (...a) => fetch(...a) }) {
+export function createCitedPaperHandler(given = {}) {
+  const deps = { ...REAL, ...given };
   return async function handler(req, res) {
     res.setHeader("Cache-Control", "no-store");
+    if (req.method === "POST") return add(deps, req, res);
     if (req.method !== "GET") {
-      res.setHeader("Allow", "GET");
-      return res.status(405).json({ ok: false, error: "GET only." });
+      res.setHeader("Allow", "GET, POST");
+      return res.status(405).json({ ok: false, error: "GET or POST only." });
     }
-    const raw = req.query?.ref;
-    const ref = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
-    if (ref.length < 12 || ref.length > MAX_REF) return res.status(400).json({ ok: false, error: `Pass ref, the reference as printed (12 to ${MAX_REF} characters).` });
+    const ref = cleanRef(req.query?.ref);
+    if (!ref) return res.status(400).json({ ok: false, error: `Pass ref, the reference as printed (12 to ${MAX_REF} characters).` });
     const { byId, byWords, openAlexDoi, semanticScholar, failed } = indexes(deps, Date.now() + BUDGET_MS);
     try {
       const dois = doisIn(ref);
@@ -361,8 +490,15 @@ export function createCitedPaperHandler(deps = { dbConfigured, query, fetch: (..
       }
       // A service that failed may have had it: that is not "no such paper", nor "no abstract" for good.
       if (!paper && failed()) return res.status(503).json({ ok: false, error: "The paper indexes could not be reached." });
+      if (paper) {
+        const { screening_id, ...shown } = paper;
+        const highlight_id = paper.library_id ?? screening_id ?? citedWorkId(paper);
+        const adding = !paper.library_id && deps.dbConfigured() && (await within(beingAdded(deps, highlight_id), TIMEOUT_MS).catch(() => false));
+        paper = { ...shown, zotero_item_key: paper.zotero_item_key ?? null, highlight_id, ...(adding ? { adding } : {}) };
+      }
       if (paper && !paper.abstract && failed()) return res.status(200).json({ ok: true, found: true, partial: true, paper });
-      if (paper) res.setHeader("Cache-Control", "private, max-age=86400");
+      // Whether it is in the library or in Zotero may change soon; a paper that is in both stays as it is.
+      if (paper && !paper.adding) res.setHeader("Cache-Control", `private, max-age=${paper.library_id && paper.zotero_item_key ? 86400 : 300}`);
       return res.status(200).json(paper ? { ok: true, found: true, paper } : { ok: true, found: false });
     } catch (err) {
       return res.status(502).json({ ok: false, error: err instanceof Error ? err.message : String(err) });

@@ -62,6 +62,7 @@ export function cleanRows(raw: unknown): AbstractHighlight[] {
       quote: r.quote,
       colour: r.colour as AbstractHighlight["colour"],
       ...(typeof r.comment === "string" && r.comment ? { comment: r.comment } : {}),
+      ...(typeof r.paper_title === "string" && r.paper_title ? { paper_title: r.paper_title } : {}),
       ...(r.zotero && typeof r.zotero === "object" && typeof (r.zotero as { state?: unknown }).state === "string"
         ? { zotero: r.zotero as AbstractHighlight["zotero"] }
         : {}),
@@ -98,8 +99,8 @@ export function requestFor(changes: Array<{ upsert: AbstractHighlight } | { dele
   for (const c of last.values()) {
     if ("delete" in c) del.push(c.delete);
     else {
-      const { id, paper_id, start, end, quote, colour, comment, created_at } = c.upsert;
-      upsert.push({ id, paper_id, start, end, quote, colour, comment: comment ?? null, created_at });
+      const { id, paper_id, start, end, quote, colour, comment, paper_title, created_at } = c.upsert;
+      upsert.push({ id, paper_id, start, end, quote, colour, comment: comment ?? null, ...(paper_title ? { paper_title } : {}), created_at });
     }
   }
   return { upsert, delete: del };

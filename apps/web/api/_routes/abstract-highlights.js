@@ -6,7 +6,7 @@
 // abstract can be re-anchored), its colour and an optional comment.
 //
 //   GET                                   -> { ok, configured, passcodeRequired, rows: [...] } every row
-//   POST { upsert: [{ id, paper_id, start, end, quote, colour, comment?, created_at? }, ...],
+//   POST { upsert: [{ id, paper_id, start, end, quote, colour, comment?, paper_title?, created_at? }, ...],
 //          delete: [id, ...] }            -> { ok, rows } every row after the change
 //
 // Ids are made by the viewer (random), so a highlight can be shown before the server has it. An upsert
@@ -16,8 +16,11 @@
 // nothing (a highlight already in Zotero is marked deleted and kept until Zotero is told: see
 // SYNC_COLUMNS). Each row carries `zotero: { state, page? }`, where state is pending, synced, covered (the
 // owner's own Zotero highlight already says it), no_pdf,
-// wrong_pdf, pdf_unavailable, not_found, changed_in_zotero or failed. Reads are open; writes are gated by the optional SYNC_PASSCODE, like project notes.
+// wrong_pdf, pdf_unavailable, not_found, changed_in_zotero or failed. A highlight on a work known only from
+// a reference list (packages/core/src/citedWork.ts) brings the work's title, and moves to the paper's own id once
+// the database has the paper. Reads are open; writes are gated by the optional SYNC_PASSCODE, like project notes.
 
+import { doiOfCitedWork, isCitedWorkId } from "@lit-workbench/core/dist/citedWork.js";
 import { COLOUR_CLASSES } from "@lit-workbench/core/dist/highlights.js";
 import { ID_PATTERN, dbConfigured, parseBody, passcodeOk, query, writeBatch } from "../_db.js";
 
@@ -25,6 +28,7 @@ export const COLOURS = COLOUR_CLASSES;
 export const HIGHLIGHT_ID = /^[a-z0-9-]{8,64}$/;
 export const MAX_COMMENT = 4000;
 export const MAX_QUOTE = 8000;
+export const MAX_TITLE = 500;
 export const MAX_ROWS = 20000;
 export const MAX_CHANGES = 200;
 
@@ -56,6 +60,8 @@ export const SYNC_COLUMNS = [
   ["comment_moved", "TEXT"],
   ["zotero_pushed", "TEXT"],
 ];
+/** The title of a work the database has no record of, for lists that would only have its id to show. */
+const ADDED_COLUMNS = [...SYNC_COLUMNS, ["paper_title", "TEXT"]];
 
 /** Check and normalise a POST body. Returns null when anything in it is invalid. */
 export function cleanChanges(body) {
@@ -73,6 +79,7 @@ export function cleanChanges(body) {
     if (typeof u.quote !== "string" || u.quote.length === 0 || u.quote.length > MAX_QUOTE) return null;
     if (!COLOURS.has(u.colour)) return null;
     if (u.comment !== undefined && u.comment !== null && (typeof u.comment !== "string" || u.comment.length > MAX_COMMENT)) return null;
+    if (u.paper_title !== undefined && u.paper_title !== null && (typeof u.paper_title !== "string" || u.paper_title.length > MAX_TITLE)) return null;
     if (u.created_at !== undefined && u.created_at !== null && (typeof u.created_at !== "string" || u.created_at.length > 40)) return null;
     rows.set(u.id, {
       id: u.id,
@@ -82,6 +89,7 @@ export function cleanChanges(body) {
       quote: u.quote,
       colour: u.colour,
       comment: typeof u.comment === "string" && u.comment.trim() !== "" ? u.comment : null,
+      paper_title: typeof u.paper_title === "string" && u.paper_title.trim() !== "" ? u.paper_title.trim() : null,
       created_at: typeof u.created_at === "string" ? u.created_at : null,
     });
   }
@@ -110,13 +118,13 @@ export function statementsFor(changes, now) {
   }
   for (const r of changes.upsert) {
     statements.push({
-      sql: `INSERT INTO abstract_highlights (id, paper_id, start, "end", quote, colour, comment, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      sql: `INSERT INTO abstract_highlights (id, paper_id, start, "end", quote, colour, comment, paper_title, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               paper_id = excluded.paper_id, start = excluded.start, "end" = excluded."end", quote = excluded.quote,
-              colour = excluded.colour, comment = excluded.comment,
+              colour = excluded.colour, comment = excluded.comment, paper_title = COALESCE(excluded.paper_title, paper_title),
               deleted_at = NULL, updated_at = excluded.updated_at`,
-      args: [r.id, r.paper_id, r.start, r.end, r.quote, r.colour, r.comment, plausibleTime(r.created_at, now) ?? now, now],
+      args: [r.id, r.paper_id, r.start, r.end, r.quote, r.colour, r.comment, r.paper_title, plausibleTime(r.created_at, now) ?? now, now],
     });
   }
   return statements;
@@ -149,6 +157,7 @@ function rowOut(r) {
     quote: String(r.quote),
     colour: String(r.colour),
     ...(r.comment ? { comment: String(r.comment) } : {}),
+    ...(r.paper_title ? { paper_title: String(r.paper_title) } : {}),
     ...zoteroOut(r),
     created_at: String(r.created_at),
     updated_at: String(r.updated_at),
@@ -164,7 +173,7 @@ export function createAbstractHighlightsHandler(deps = { dbConfigured, query, wr
     await deps.query(CREATE_TABLE);
     await deps.query(CREATE_INDEX);
     const cols = new Set((await deps.query("PRAGMA table_info(abstract_highlights)")).map((c) => String(c.name)));
-    for (const [name, type] of SYNC_COLUMNS) {
+    for (const [name, type] of ADDED_COLUMNS) {
       if (cols.has(name)) continue;
       try {
         await deps.query(`ALTER TABLE abstract_highlights ADD COLUMN ${name} ${type}`);
@@ -176,12 +185,51 @@ export function createAbstractHighlightsHandler(deps = { dbConfigured, query, wr
     tableReady = true;
   }
 
+  /** The records the database now has of works that were known only from a reference list, by the ids they had. */
+  async function recordsOf(ids) {
+    const found = new Map();
+    for (const id of ids) {
+      const doi = doiOfCitedWork(id);
+      const [w] = await deps.query(
+        `SELECT legacy_paper_id, legacy_screening_id FROM works
+          WHERE retired_at IS NULL AND (legacy_screening_id = ? OR work_id = (SELECT work_id FROM work_identifiers WHERE scheme = 'doi' AND value = ?))
+          ORDER BY legacy_paper_id IS NULL LIMIT 1`,
+        [id, doi],
+      );
+      const now = w?.legacy_paper_id ?? w?.legacy_screening_id;
+      if (now && String(now) !== id) found.set(id, String(now));
+    }
+    return found;
+  }
+
+  /** Moves the highlights and prompts on such works to the records: true when any moved. */
+  async function settle(rows) {
+    const cited = [...new Set(rows.map((r) => String(r.paper_id)).filter(isCitedWorkId))];
+    if (!cited.length) return false;
+    try {
+      const found = await recordsOf(cited);
+      for (const [from, to] of found) {
+        await deps.query("UPDATE abstract_highlights SET paper_id = ? WHERE paper_id = ?", [to, from]);
+        await deps.query("UPDATE memory_prompts SET paper_id = ? WHERE paper_id = ?", [to, from]).catch(() => {});
+      }
+      return found.size > 0;
+    } catch (err) {
+      // Without the works tables there is nothing to move to; any other failure is tried again at the next read.
+      console.error("Highlights on cited works were not moved:", err instanceof Error ? err.message : err);
+      return false;
+    }
+  }
+
   async function allRows() {
-    const rows = await deps.query(
-      `SELECT id, paper_id, start, "end", quote, colour, comment, created_at, updated_at, zotero_status, zotero_synced_at, zotero_position
+    const rows = await readRows();
+    return ((await settle(rows)) ? await readRows() : rows).map(rowOut);
+  }
+
+  async function readRows() {
+    return deps.query(
+      `SELECT id, paper_id, start, "end", quote, colour, comment, paper_title, created_at, updated_at, zotero_status, zotero_synced_at, zotero_position
          FROM abstract_highlights WHERE deleted_at IS NULL ORDER BY paper_id, start, created_at, id`
     );
-    return rows.map(rowOut);
   }
 
   return async function handler(req, res) {

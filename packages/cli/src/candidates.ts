@@ -1,3 +1,4 @@
+import { CITED_RUN_PREFIX } from "@lit-workbench/core/citedWork";
 import fs from "node:fs";
 import { PATHS, normalizeDoi, slugifyCitekey } from "./config.ts";
 import { disciplineFromVenue, reclassifyDisciplines } from "./discipline.ts";
@@ -719,6 +720,8 @@ export function applyCandidateDecisionsInMemory(
           method:
             runId === ZOTERO_SCREENING_RUN_ID
               ? ("zotero_import" as const)
+              : runId.startsWith(CITED_RUN_PREFIX)
+                ? ("citation_backward" as const)
               : run?.channel === "counter_hypothesis"
                 ? ("counter_hypothesis" as const)
                 : ("database_search" as const),

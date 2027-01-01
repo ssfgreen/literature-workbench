@@ -198,8 +198,9 @@ const zoteroHighlights = (where) => `SELECT 'zotero' AS kind, attachment_key || 
 // made on an abstract here and pushed to Zotero comes back as a Zotero row: it is listed once, as the
 // abstract's. Without that table (or its zotero_key) there is nothing to leave out.
 const HIGHLIGHTS = [
-  [`SELECT 'abstract' AS kind, id AS ref, paper_id, quote, comment, colour, NULL AS page, updated_at AS at
-     FROM abstract_highlights WHERE deleted_at IS NULL ORDER BY updated_at DESC, id LIMIT 200`],
+  // Without the title column (the highlights API adds it), no title.
+  ["paper_title", "NULL"].map((title) => `SELECT 'abstract' AS kind, id AS ref, paper_id, quote, comment, colour, NULL AS page, updated_at AS at, ${title} AS title
+     FROM abstract_highlights WHERE deleted_at IS NULL ORDER BY updated_at DESC, id LIMIT 200`),
   [
     zoteroHighlights("AND key NOT IN (SELECT zotero_key FROM abstract_highlights WHERE zotero_key IS NOT NULL AND deleted_at IS NULL)"),
     zoteroHighlights(""),
@@ -217,6 +218,7 @@ const highlightOut = (r) => ({
   colour: String(r.colour),
   page: intOrNull(r.page),
   when: String(r.at ?? ""),
+  ...(r.title ? { title: String(r.title) } : {}),
 });
 
 /**

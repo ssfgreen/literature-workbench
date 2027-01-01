@@ -1,5 +1,9 @@
 // The details of a cited paper, from /api/cited-paper by its entry in the reference list. Answers are
 // kept while the page is open, so a second tap shows them at once.
+import { isSignedOut } from "./signedOut.ts";
+import { syncPasscodeHeaders } from "./syncAuth.ts";
+import { timeoutSignal } from "./timeoutSignal.ts";
+
 export interface CitedPaperDetails {
   title: string;
   authors: string[];
@@ -13,11 +17,18 @@ export interface CitedPaperDetails {
   source: "library" | "screening" | "crossref" | "openalex" | "arxiv";
   /** The paper's id in the owner's library, when it is there. */
   library_id: string | null;
+  zotero_item_key: string | null;
+  /** What highlights on its abstract are kept under, in the library or not. */
+  highlight_id: string | null;
+  /** The owner has added it, and it is not in the library yet. */
+  adding?: boolean;
 }
 
 export type Lookup = { state: "loading" } | { state: "found"; paper: CitedPaperDetails } | { state: "none" } | { state: "error" };
 
-const known = new Map<string, Lookup>();
+/** How long an answer is kept: one about a paper outside the library may soon be out of date. */
+const KEEP_MS = 5 * 60_000;
+const known = new Map<string, { answer: Lookup; until: number }>();
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 /** The answer's paper, read defensively; only web links are kept. */
@@ -37,22 +48,47 @@ export function readDetails(raw: unknown): CitedPaperDetails | null {
     abstract: str(p.abstract),
     source: p.source as CitedPaperDetails["source"],
     library_id: str(p.library_id),
+    zotero_item_key: str(p.zotero_item_key),
+    highlight_id: str(p.highlight_id),
+    ...(p.adding === true ? { adding: true } : {}),
   };
 }
 
 export async function lookUpReference(text: string): Promise<Lookup> {
   const had = known.get(text);
-  if (had) return had;
+  if (had && Date.now() < had.until) return had.answer;
   try {
     const res = await fetch(`/api/cited-paper?ref=${encodeURIComponent(text)}`, { signal: AbortSignal.timeout(40_000) });
     const body = (await res.json()) as { ok?: boolean; found?: boolean; partial?: boolean; paper?: unknown };
     if (!res.ok || !body.ok) return { state: "error" };
     const paper = body.found ? readDetails(body.paper) : null;
     const answer: Lookup = paper ? { state: "found", paper } : { state: "none" };
-    if (!body.partial) known.set(text, answer);
+    if (!body.partial) known.set(text, { answer, until: paper?.library_id ? Infinity : Date.now() + KEEP_MS });
     return answer;
   } catch {
     return { state: "error" };
+  }
+}
+
+export type Added = { state: "added"; library_id: string | null; started: boolean } | { state: "passcode" } | { state: "failed"; why: string };
+
+/** Adds a looked up paper to the library. Safe to repeat. */
+export async function addToLibrary(text: string, paper: CitedPaperDetails, passcode?: string): Promise<Added> {
+  try {
+    const res = await fetch("/api/cited-paper", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...syncPasscodeHeaders(passcode) },
+      body: JSON.stringify({ ref: text, paper }),
+      signal: timeoutSignal(40_000),
+    });
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; passcodeRequired?: boolean; library_id?: unknown; started?: boolean; error?: unknown } | null;
+    if (res.status === 401 && body?.passcodeRequired) return { state: "passcode" };
+    if (!res.ok || !body?.ok) return { state: "failed", why: isSignedOut(res) ? "You are signed out." : (str(body?.error) ?? `HTTP ${res.status}`) };
+    const library_id = str(body.library_id);
+    known.set(text, { answer: { state: "found", paper: { ...paper, library_id, adding: !library_id } }, until: Date.now() + KEEP_MS });
+    return { state: "added", library_id, started: body.started !== false };
+  } catch (err) {
+    return { state: "failed", why: err instanceof Error ? err.message : String(err) };
   }
 }
 
