@@ -1,0 +1,233 @@
+// Tapping a citation in the full text, in the built app with every /api route answered from made-up data:
+// the overlay with the cited paper opens, is easy to close, and leaves the passage pop-ups working.
+//
+//   npm run build && npm -w apps/web run test:e2e
+//
+// Its own file and port, so that it can run beside smoke.test.mjs.
+import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { test, before, after } from "node:test";
+import { chromium } from "playwright";
+import { CANDIDATE_PAYLOAD, CORE_PAYLOAD } from "./fixtures.mjs";
+
+const PORT = Number(process.env.CITATIONS_PORT || 4327);
+const BASE = `http://localhost:${PORT}`;
+const webDir = fileURLToPath(new URL("..", import.meta.url));
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const DESK = { viewport: { width: 1280, height: 900 } };
+
+let server;
+let browser;
+
+before(async () => {
+  const up = () => fetch(BASE).then((r) => r.ok, () => false);
+  if (await up()) throw new Error(`Port ${PORT} is already in use; stop that server or set CITATIONS_PORT.`);
+  const bin = ["../node_modules", "../../../node_modules"].map((d) => fileURLToPath(new URL(`${d}/vite/bin/vite.js`, import.meta.url))).find(existsSync);
+  server = spawn(process.execPath, [bin, "preview", "--port", String(PORT), "--strictPort"], { cwd: webDir, stdio: "ignore" });
+  for (let i = 0; !(await up()); i++) {
+    if (i > 100) throw new Error(`vite preview did not start on ${BASE}`);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  server?.kill();
+});
+
+const BEFORE = "Some of them copy whole sentences and others write a few words in the margin instead.";
+const QUOTE = "Offloading memory to a tool [1] changes what a reader monitors [2, 3] during the task itself";
+const PARAGRAPH = [BEFORE, "Offloading memory to a tool [1] changes what a reader monitors [2, 3] during the", "task itself, and that change can be measured in the days after the reading was done."];
+const ENTRIES = [
+  "[1] Ada Example. 2019. Readers and their notes. Journal of Synthetic Studies 1, 2.",
+  "[2] Ben Sample. 2020. Gadgets in the library. Journal of Synthetic Studies 2, 3.",
+  "[3] Cy Placeholder. 2021. A paper nobody indexed. Journal of Synthetic Studies 3, 4.",
+];
+const DETAILS = {
+  title: "Readers and their notes",
+  authors: ["Ada Example", "Dee Mock"],
+  year: 2019,
+  date: "2019-05-11",
+  venue: "Journal of Synthetic Studies",
+  doi: "10.1234/notes.1",
+  url: "https://doi.org/10.1234/notes.1",
+  abstract: "Readers who keep notes remember where things are. ".repeat(40).trim(),
+  source: "crossref",
+  library_id: null,
+};
+
+/** A one page PDF of Helvetica lines; an empty string leaves a gap, which ends a paragraph. */
+function textPdf(lines) {
+  const esc = (s) => s.replace(/[\\()]/g, "\\$&");
+  const content = `BT /F1 11 Tf 60 720 Td 14 TL\n${lines.map((l) => `(${esc(l)}) Tj T*`).join("\n")}\nET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const at = objects.map((o, i) => {
+    const start = out.length;
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return start;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+  return `${out}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+}
+
+/** The reader open on the made-up paper: from its PDF in focus mode, or its stored Markdown on its own page. */
+async function openReader(options, kind) {
+  const page = await browser.newPage(options);
+  const errors = [];
+  const asked = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    Element.prototype.requestFullscreen = () => Promise.reject(new Error("No full screen in this test"));
+  });
+  const markdown = `# A Made-up Paper\n\n${PARAGRAPH.join(" ")}\n\n## References\n\n${ENTRIES.map((e) => `- ${e}`).join("\n\n")}\n`;
+  const start = markdown.indexOf(QUOTE);
+  const pdf = kind === "pdf";
+  const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" && pdf ? { ...n, zotero_pdf_key: "SMOKEPDF" } : n)) };
+  const highlights = { model: "a test model", coverage: 0.2, stale: false, items: [{ seq: 0, start, end: start + QUOTE.length, colour: "blue", quote: QUOTE, why: "Cites earlier work.", page: 1 }] };
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    const q = url.searchParams;
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    switch (url.pathname) {
+      case "/api/graph":
+        return json(q.get("tier") === "candidates" ? CANDIDATE_PAYLOAD : payload);
+      case "/api/reading-list":
+        return json({ ok: true, items: [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }] });
+      case "/api/focus-reading":
+        return q.get("paper_id")
+          ? json({ ok: true, text: { format_version: 1, sha256: `cite-${kind}`, chars: markdown.length, pages: 1, body: markdown }, highlights })
+          : json({ ok: true, papers: [{ paper_id: "smoke-paper-one", chars: markdown.length, pages: 1, kept: 1, coverage: 0.2 }] });
+      case "/api/zotero-pdf":
+        return pdf ? route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf([...PARAGRAPH, "", "", "References", "", "", ...ENTRIES.flatMap((e) => [e, "", ""])]) }) : json({ ok: true, configured: false });
+      case "/api/cited-paper": {
+        const ref = q.get("ref");
+        asked.push(ref);
+        if (ref.startsWith("Ada Example")) return json({ ok: true, found: true, paper: DETAILS });
+        if (ref.startsWith("Ben Sample")) return json({ ok: true, found: true, paper: { ...DETAILS, title: "Gadgets in the library", authors: ["Ben Sample"], abstract: null } });
+        return json({ ok: true, found: false });
+      }
+    }
+    return json({ ok: false, error: "Not configured in this test." }, 503);
+  });
+  if (pdf) {
+    await page.goto(`${BASE}/?tab=reading`);
+    await page.locator('[data-reading-row="smoke-paper-one"] [data-reading-title]').click();
+    await page.getByRole("dialog", { name: /^Focus mode/ }).waitFor();
+    await page.keyboard.press("f");
+    const whole = page.getByRole("button", { name: "Whole text" });
+    await page.locator(".learn-text .learn-key").first().waitFor();
+    if ((await whole.getAttribute("aria-pressed")) !== "true") await whole.click();
+  } else await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one&reader=1`);
+  const cite = (words) => page.locator("[data-cite]", { hasText: words }).first();
+  await cite("[1]").waitFor();
+  const press = (at, opts) => (options.hasTouch ? at.tap(opts) : at.click(opts));
+  return { page, errors, asked, cite, press, sheet: page.getByRole("dialog", { name: /Readers and their notes|Gadgets in the library|nobody indexed/ }) };
+}
+
+for (const [where, options] of [["a phone", PHONE], ["a desktop", DESK]])
+  for (const kind of ["pdf", "markdown"]) {
+    const passagePop = kind === "pdf" ? ".learn-passage-pop" : ".fr-pop";
+
+    test(`on ${where}, a citation in the ${kind} text opens the cited paper, not the passage it is in`, async () => {
+      const { page, errors, asked, cite, press, sheet } = await openReader(options, kind);
+      await press(cite("[1]"));
+      await sheet.getByRole("heading", { name: "Readers and their notes", exact: true }).waitFor();
+      const words = await sheet.innerText();
+      for (const part of ["Reference 1", "Ada Example, Dee Mock", "Journal of Synthetic Studies, 11 May 2019", "remember where things are", "As printed in this paper"]) assert.ok(words.includes(part), `shows "${part}"`);
+      assert.equal(await sheet.getByRole("link", { name: "Open by DOI" }).getAttribute("href"), "https://doi.org/10.1234/notes.1");
+      assert.equal(await page.locator(passagePop).count(), 0, "the passage's own pop-up stays shut");
+      assert.match(asked[0], /^Ada Example\. 2019\. Readers and their notes/);
+
+      // It fits the screen, its Close is big enough for a finger, and a long abstract scrolls inside it.
+      const box = await sheet.boundingBox();
+      const { width, height } = options.viewport;
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, `inside the screen: ${JSON.stringify(box)}`);
+      const close = await sheet.getByRole("button", { name: "Close" }).boundingBox();
+      assert.ok(close.height >= 44 && close.width >= 44 && close.y >= 0, "a finger-sized Close, in view");
+      if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/cited-${kind}-${width}.png` });
+
+      await press(sheet.getByRole("button", { name: "Close" }));
+      await sheet.waitFor({ state: "detached" });
+      assert.equal(await page.locator(passagePop).count(), 0, "closing it opens nothing else");
+
+      // The words around the citation still open the passage's pop-up.
+      const at = await page.evaluate((scope) => {
+        // Measured as text: the spans around it need not have boxes of their own.
+        const walk = document.createTreeWalker(document.querySelector(scope), NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const from = n.data.indexOf("Offloading");
+          if (from < 0) continue;
+          const range = document.createRange();
+          range.setStart(n, from);
+          range.setEnd(n, from + "Offloading".length);
+          const r = range.getClientRects()[0];
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }
+      }, kind === "pdf" ? ".learn-text" : ".fr-text");
+      if (options.hasTouch) await page.touchscreen.tap(at.x, at.y);
+      else await page.mouse.click(at.x, at.y);
+      await page.locator(passagePop).getByText("Cites earlier work.").waitFor();
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+
+    test(`on ${where}, the overlay over the ${kind} text closes by a tap beside it and by Escape, which goes no further`, async () => {
+      const { page, errors, cite, press, sheet } = await openReader(options, kind);
+      await press(cite("[1]"));
+      await sheet.waitFor();
+      if (options.hasTouch) await page.touchscreen.tap(40, 30);
+      else await page.mouse.click(40, 30);
+      await sheet.waitFor({ state: "detached" });
+      await press(cite("[1]"));
+      await sheet.waitFor();
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+      assert.ok(await cite("[1]").isVisible(), "the reader is still open behind it");
+      // From the keyboard too, and back to where it was opened.
+      await cite("[1]").focus();
+      await page.keyboard.press("Enter");
+      await sheet.waitFor();
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), "[1]");
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
+  }
+
+test("a bracket with several references opens the one tapped, and the others are a tap away", async () => {
+  const { page, errors, cite, press, sheet } = await openReader(PHONE, "pdf");
+  await press(cite("3]"));
+  // Nothing is known of this one: the entry as printed, and a way to look for it.
+  await sheet.getByText("No matching record was found").waitFor();
+  assert.ok((await sheet.innerText()).includes("Cy Placeholder. 2021. A paper nobody indexed."));
+  assert.match(await sheet.getByRole("link", { name: "Search Google Scholar" }).getAttribute("href"), /^https:\/\/scholar\.google\.com\//);
+  await press(sheet.getByRole("button", { name: "Reference 2" }));
+  await sheet.getByRole("heading", { name: "Gadgets in the library", exact: true }).waitFor();
+  await sheet.getByText("No abstract was found for this work.").waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("words selected across a citation stay selected: the click that ends it opens nothing", async () => {
+  const { page, cite, sheet } = await openReader(DESK, "pdf");
+  const box = await cite("[1]").boundingBox();
+  await page.mouse.move(box.x - 60, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  assert.match(await page.evaluate(() => String(window.getSelection())), /\[1/);
+  assert.equal(await sheet.count(), 0);
+  await page.close();
+});
