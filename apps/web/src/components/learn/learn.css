@@ -94,9 +94,15 @@
 .learn-text strong { font-weight: 700; }
 .learn-text-h strong { font-weight: inherit; }
 .learn-text .learn-mono { font-family: var(--font-mono); font-size: 0.86em; background: none; padding: 0; }
-.learn-text.is-dim .learn-rest { opacity: calc(1 - var(--learn-fade, 0.66)); }
+/* The spans in a paragraph have no box of their own, or words in them cannot be selected by touch on an
+   iPhone or iPad. Before it shows a selection, Safari there checks that the nearest box around the words is
+   in view, and takes a span's box to be at the top of its paragraph: once that has scrolled away, it drops
+   the selection of words in plain sight (WebKit, hasEmptyVisibleRectRespectingParentFrames). With
+   display: contents the nearest box is the paragraph. Text is faded by its colour, as opacity needs a box. */
+.learn-text .learn-rest, .learn-text.is-dim .learn-key, .learn-text :is(.learn-rest, .learn-key) :is(em, strong, code) { display: contents; }
+.learn-text.is-dim .learn-rest { color: color-mix(in srgb, currentColor calc((1 - var(--learn-fade, 0.66)) * 100%), transparent); }
 .learn-text.is-highlight .learn-key { background: color-mix(in srgb, var(--learn-hl, #ffd400) 40%, transparent); border-radius: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-.learn-text.is-dim .learn-text-h .learn-rest { opacity: max(0.6, calc(1 - var(--learn-fade, 0.66))); }
+.learn-text.is-dim .learn-text-h .learn-rest { color: color-mix(in srgb, currentColor calc(max(0.6, 1 - var(--learn-fade, 0.66)) * 100%), transparent); }
 .learn-more { position: absolute; left: 100%; margin-left: 8px; display: inline-flex; flex-direction: column; gap: 2px; }
 .learn-more.is-before { top: 0.2em; }
 .learn-more.is-after { bottom: 0.2em; }

@@ -970,6 +970,22 @@ interface PageItems {
 }
 
 /**
+ * What is inside an element, for measuring. The spans around faded and unfaded text have no box of
+ * their own (learn.css says why), so their own getClientRects() is empty.
+ */
+function contentsOf(el: Element): Range {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return range;
+}
+
+/** The box around a passage's words, or around its dot in the margin (which has no words). */
+function boundsOf(el: Element): DOMRect {
+  const own = el.getBoundingClientRect();
+  return own.width || own.height ? own : contentsOf(el).getBoundingClientRect();
+}
+
+/**
  * Puts each `.learn-text-dots` level with the line where the passage after it starts: the passage's
  * first line box with any width (a segment can begin with the space that ends the line before).
  */
@@ -978,9 +994,9 @@ function placeTextDots(root: HTMLElement | null) {
   const dots = [...root.querySelectorAll<HTMLElement>(".learn-text-dots")];
   // Read every position first, then write, so the browser lays out once.
   const tops = dots.map((d) => {
-    const line = [...(d.nextElementSibling?.getClientRects() ?? [])].find(
-      (r) => r.width > 1,
-    );
+    const next = d.nextElementSibling;
+    const line =
+      next && [...contentsOf(next).getClientRects()].find((r) => r.width > 1);
     if (!line || !d.offsetParent) return null;
     const middle =
       line.top + line.height / 2 - d.offsetParent.getBoundingClientRect().top;
@@ -1216,7 +1232,7 @@ const TextView: React.FC<TextViewProps> = ({
               setOpenPassage((was) =>
                 was?.id === id
                   ? null
-                  : { id, ...place(hl.getBoundingClientRect()) },
+                  : { id, ...place(boundsOf(hl)) },
               );
             }
           : undefined

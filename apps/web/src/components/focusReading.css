@@ -211,8 +211,11 @@
 }
 
 /* Dimming: everything outside a visible passage. Headings are never wrapped, so never dimmed. */
-.fr-rest { transition: opacity 150ms ease; }
-.fr-dimmed .fr-rest { opacity: var(--fr-dim); }
+/* By colour and with no box of its own, so that an iPhone can select it: see .learn-rest in learn.css. */
+.fr-rest { transition: color 150ms ease; }
+[data-mblock] .fr-rest { display: contents; }
+.fr-dimmed .fr-rest { color: color-mix(in srgb, currentColor calc(var(--fr-dim) * 100%), transparent); }
+.fr-dimmed .fr-text .fr-rest a { color: color-mix(in srgb, var(--accent) calc(var(--fr-dim) * 100%), transparent); }
 
 .fr-status { color: var(--ink-faint); font-style: italic; }
 .fr-error { color: var(--danger); font-style: normal; }
@@ -316,8 +319,8 @@
 .fpr-toolbar { position: static; flex: none; margin: 0; padding: 6px 0; }
 .fpr-note { margin: 8px 0; font-size: 13px; }
 .fpr-undimmed .learn-text.is-dim .learn-rest,
-.fpr-undimmed .learn-text.is-dim .learn-text-h .learn-rest { opacity: 1; }
-.learn-text .learn-rest { transition: opacity 150ms ease; }
+.fpr-undimmed .learn-text.is-dim .learn-text-h .learn-rest { color: inherit; }
+.learn-text .learn-rest { transition: color 150ms ease; }
 
 /* Touch screens: the dots' tap area grows by pointer type, not by width (an iPad in landscape is wide). */
 @media (pointer: coarse) {

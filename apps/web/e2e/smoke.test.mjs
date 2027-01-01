@@ -355,7 +355,10 @@ test("in the full text, a passage's marker is level with the line the passage st
       page.evaluate(() => {
         const dot = document.querySelector(".learn-text-dot").getBoundingClientRect();
         const key = document.querySelector(".learn-text .learn-key");
-        const line = [...key.getClientRects()].find((r) => r.width > 1);
+        // The passage's span has no box of its own (learn.css): measure its words.
+        const words = document.createRange();
+        words.selectNodeContents(key);
+        const line = [...words.getClientRects()].find((r) => r.width > 1);
         return { middle: dot.top + dot.height / 2, top: line.top, bottom: line.bottom, blockTop: key.parentElement.getBoundingClientRect().top };
       });
     const level = (m, when) => {
