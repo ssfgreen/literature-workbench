@@ -14,7 +14,7 @@ import { test, before, after } from "node:test";
 import { chromium } from "playwright";
 import { CANDIDATE_PAYLOAD, CORE_PAYLOAD, VIEWER_CONFIG } from "./fixtures.mjs";
 
-const PORT = Number(process.env.SELECT_PORT || 4327);
+const PORT = Number(process.env.SELECT_PORT || 4337);
 const BASE = `http://localhost:${PORT}`;
 let server;
 let browser;
@@ -38,9 +38,9 @@ after(async () => {
   server?.kill();
 });
 
-/** A one-page PDF with a line of text per entry, 14pt apart, so that the lines read as one paragraph. */
+/** A one-page PDF with a line of text per entry; an empty one leaves a gap, which ends the paragraph. */
 function textPdf(lines) {
-  const stream = `BT /F1 11 Tf 14 TL 72 740 Td\n${lines.map((l) => `(${l}) Tj T*`).join("\n")}\nET`;
+  const stream = `BT /F1 10 Tf 12 TL 72 750 Td\n${lines.map((l) => `(${l}) Tj T*`).join("\n")}\nET`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -61,6 +61,8 @@ function textPdf(lines) {
 
 // One long paragraph with two passages in it: faded text before, between and after them.
 const LINES = Array.from({ length: 44 }, (_, i) => `Sentence ${i} of one long paragraph that fills several screens of a phone when read.`);
+LINES[24] = "Sentence 24 of one long paragraph builds on earlier work [2] and then goes on for a while.";
+const REFERENCES = ["Ada Example. 2019. Readers and their notes.", "Ben Sample. 2020. Gadgets in the library.", "Cy Placeholder. 2021. A paper nobody indexed."].map((e, i) => `[${i + 1}] ${e} Journal of Synthetic Studies ${i + 1}, 2.`);
 const BODY = LINES.join(" ");
 const PASSAGES = [LINES[20], LINES[22]];
 
@@ -100,7 +102,7 @@ async function openFullText({ pdf }) {
             : { ok: true, papers: [{ paper_id: "smoke-paper-one", chars: BODY.length, pages: 1, kept: 2, coverage: 0.1 }] }
         );
       case "/api/zotero-pdf":
-        if (pdf) return route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf(LINES) });
+        if (pdf) return route.fulfill({ status: 200, contentType: "application/pdf", body: textPdf([...LINES, "", "", "References", "", "", ...REFERENCES.flatMap((e) => [e, "", ""])]) });
     }
     return json({ ok: false, error: "Not configured in this test." }, 503);
   });
@@ -120,43 +122,57 @@ const INHERITED = ["color", "cursor", "font-family", "font-size", "font-style", 
 const select = (page, words) =>
   page.evaluate(async ({ words, INHERITED }) => {
     const root = document.querySelector(".learn-text, .fr-text");
+    // The pieces of text the words start and end in: another one each side of a citation.
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let node = walk.nextNode();
-    while (node && !node.data.includes(words)) node = walk.nextNode();
-    if (!node) throw new Error(`"${words}" is not in one piece of text`);
+    const nodes = [];
+    while (walk.nextNode()) nodes.push(walk.currentNode);
+    const from = nodes.map((n) => n.data).join("").indexOf(words);
+    if (from < 0) throw new Error(`"${words}" is not in the text`);
+    const at = (offset) => {
+      for (const node of nodes) {
+        if (offset <= node.length) return [node, offset];
+        offset -= node.length;
+      }
+    };
+    const [first, a] = at(from + 1);
+    const [last, b] = at(from + words.length);
     const range = document.createRange();
-    range.setStart(node, node.data.indexOf(words));
-    range.setEnd(node, node.data.indexOf(words) + words.length);
+    range.setStart(first, a - 1);
+    range.setEnd(last, b);
     const scrolls = [];
     for (let el = root; el; el = el.parentElement) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) scrolls.push(el);
     for (const box of scrolls) {
       const b = box.getBoundingClientRect();
       box.scrollTop += range.getBoundingClientRect().top - (b.top + b.height / 2);
     }
-    const r = range.getBoundingClientRect();
+    const r = range.getClientRects()[0];
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
 
-    let box = node.parentElement;
-    while (getComputedStyle(box).display === "contents") box = box.parentElement;
     // Safari (26 at least) puts an inline box of its own around words in a display: contents element that
     // inherits anything but what the box around it has (createInheritedDisplayContentsStyleIfNeeded).
     const given = (el) => INHERITED.map((p) => getComputedStyle(el).getPropertyValue(p)).join("|");
-    const wrapped = given(node.parentElement) !== given(box);
-    let { left, top, width, height } = wrapped ? range.getBoundingClientRect() : box.getBoundingClientRect();
-    if (wrapped || getComputedStyle(box).display === "inline") {
-      let block = wrapped ? box : box.parentElement;
-      while (/^(inline|contents)$/.test(getComputedStyle(block).display)) block = block.parentElement;
-      ({ left, top } = block.getBoundingClientRect());
-    }
-    const safariShows = scrolls.every((s) => {
-      const c = s.getBoundingClientRect();
-      return left < c.right && left + width > c.left && top < c.bottom && top + height > c.top;
-    });
+    const thoughtInView = (node) => {
+      let box = node.parentElement;
+      while (getComputedStyle(box).display === "contents") box = box.parentElement;
+      const wrapped = given(node.parentElement) !== given(box);
+      let { left, top, width, height } = wrapped ? range.getBoundingClientRect() : box.getBoundingClientRect();
+      if (wrapped || getComputedStyle(box).display === "inline") {
+        let block = wrapped ? box : box.parentElement;
+        while (/^(inline|contents)$/.test(getComputedStyle(block).display)) block = block.parentElement;
+        ({ left, top } = block.getBoundingClientRect());
+      }
+      return scrolls.every((s) => {
+        const c = s.getBoundingClientRect();
+        return left < c.right && left + width > c.left && top < c.bottom && top + height > c.top;
+      });
+    };
+    // It drops the selection when it thinks both its ends are out of view.
+    const safariShows = thoughtInView(first) || thoughtInView(last);
 
-    const selectable = getComputedStyle(node.parentElement).userSelect !== "none";
+    const selectable = getComputedStyle(first.parentElement).userSelect !== "none";
     getSelection().removeAllRanges();
     getSelection().addRange(range);
-    return { underFinger: !!hit && hit.contains(node), selectable, safariShows };
+    return { underFinger: !!hit && hit.contains(first), selectable, safariShows };
   }, { words, INHERITED });
 
 const switchTo = async (page, name, on) => {
@@ -168,6 +184,7 @@ const PLACES = [
   ["faded text at the top of the paragraph", "Sentence 2 of one long"],
   ["a passage deep in the paragraph", "Sentence 20 of one long"],
   ["faded text between two passages", "Sentence 21 of one long"],
+  ["faded text around a citation", "earlier work [2] and then"],
   ["faded text after the passages", "Sentence 40 of one long"],
 ];
 
@@ -189,6 +206,7 @@ test("on a phone, words in the full text can be selected and highlighted, faded 
       await bar.waitFor({ state: "detached" });
     }
   }
+  assert.equal(await page.locator(".learn-text [data-cite]").count(), 1);
   // Picking a colour makes the highlight, in the faded text, and it is still there after a reload.
   await switchTo(page, "Dim the rest", true);
   const words = PLACES[2][1];
@@ -230,7 +248,7 @@ test("on a phone, dimming fades the text around the passages and not the passage
   };
   // Safari does not fade words beside a block of the same paragraph (learn.css, .learn-text-page).
   const beside = await page.evaluate(() =>
-    [...document.querySelectorAll(".learn-text [data-block] *")].map((el) => [el.className, getComputedStyle(el)]).filter(([, s]) => s.display === "block" && !/absolute|fixed/.test(s.position)).map(([name]) => name)
+    [...document.querySelectorAll(".learn-text [data-block] > *")].map((el) => [el.className, getComputedStyle(el)]).filter(([, s]) => s.display === "block" && !/absolute|fixed/.test(s.position)).map(([name]) => name)
   );
   assert.deepEqual(beside, []);
   const [, [, passage], [, faded]] = PLACES;

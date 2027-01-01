@@ -15,6 +15,8 @@ import { cutRuns, parseReaderBlocksCached, type Block, type FocusHighlight, type
 import { canReadPdf } from "../utils/pdfSource";
 import { loadFocusPrefs, saveFocusPrefs, useFocusIndex, useFocusPaper, type FocusHighlightSet, type FocusIndexRow, type FocusPrefs, type FocusText } from "../utils/focusReadingStore";
 import { findQuote, markRanges, splitByMarks, usePaperMarks, type MarkRange, type PaperMark, type PaperMarks } from "../utils/paperMarks";
+import { citationIndex, citationsIn, referenceList, splitByCitations, type Citation } from "../utils/citations";
+import { citeProps, useCitedPaper } from "./CitedPaper";
 import { ownMarkProps, quoteOf, SavedWhere, useOwnMarks } from "./TextMarks";
 import { useFadedText } from "../utils/fadedText";
 import "./fadedText.css";
@@ -102,10 +104,12 @@ interface OwnBlock {
  * The runs of one block, cut at the highlights. Text outside a highlight gets a span that dims it, unless
  * `bare`: a heading, never dimmed, or running text, dimmed by painting it (useFadedText).
  */
-function Inline({ runs, hls, bare, own }: { runs: Run[]; hls: FocusHighlight[]; bare?: boolean; own?: OwnBlock }): React.ReactElement {
+function Inline({ runs, hls, bare, own, cites, index = 0 }: { runs: Run[]; hls: FocusHighlight[]; bare?: boolean; own?: OwnBlock; cites?: Citation[]; index?: number }): React.ReactElement {
   const cut = cutRuns(runs, hls);
   // Cut again at the owner's own marks, when the block has any.
-  const pieces = own?.ranges.length ? splitByMarks(cut, own.ranges) : cut.map((p) => ({ ...p, own: [] as string[] }));
+  const owned = own?.ranges.length ? splitByMarks(cut, own.ranges) : cut.map((p) => ({ ...p, own: [] as string[] }));
+  // And at its citations, which a tap opens.
+  const pieces = splitByCitations(owned, cites ?? []);
   const drawn = new Set<string>();
   const out: React.ReactNode[] = [];
   let i = 0;
@@ -114,13 +118,21 @@ function Inline({ runs, hls, bare, own }: { runs: Run[]; hls: FocusHighlight[]; 
     let j = i + 1;
     while (j < pieces.length && pieces[j].hl?.seq === h?.seq && !!pieces[j].hl === !!h) j++;
     const group = pieces.slice(i, j).map((p, k) => {
+      const node = (key: React.Key) =>
+        p.cite === undefined ? (
+          pieceNode(p, key)
+        ) : (
+          <span key={key} {...citeProps(index, p.cite, pieces[i + k - 1]?.cite !== p.cite)}>
+            {pieceNode(p, 0)}
+          </span>
+        );
       const mine = own && p.own.length ? own.byId.get(p.own[p.own.length - 1]) : undefined;
-      if (!mine) return pieceNode(p, k);
+      if (!mine) return node(k);
       const first = !drawn.has(mine.id);
       drawn.add(mine.id);
       return (
         <mark key={k} {...ownMarkProps(mine, first, own?.active === mine.id)} tabIndex={first ? 0 : undefined}>
-          {pieceNode(p, 0)}
+          {node(0)}
         </mark>
       );
     });
@@ -142,7 +154,7 @@ function Inline({ runs, hls, bare, own }: { runs: Run[]; hls: FocusHighlight[]; 
   return <>{out}</>;
 }
 
-const BlockView = React.memo(function BlockView({ block, hls, marker, index, own }: { block: Block; hls: FocusHighlight[]; marker?: string; index?: number; own?: OwnBlock }) {
+const BlockView = React.memo(function BlockView({ block, hls, marker, index, own, cites }: { block: Block; hls: FocusHighlight[]; marker?: string; index?: number; own?: OwnBlock; cites?: Citation[] }) {
   switch (block.kind) {
     case "page":
       return (
@@ -162,13 +174,13 @@ const BlockView = React.memo(function BlockView({ block, hls, marker, index, own
     case "paragraph":
       return (
         <p className="fr-p" data-mblock={index}>
-          <Inline runs={block.runs} hls={hls} bare own={own} />
+          <Inline runs={block.runs} hls={hls} bare own={own} cites={cites} index={index} />
         </p>
       );
     case "quote":
       return (
         <blockquote className="fr-quote" data-mblock={index}>
-          <Inline runs={block.runs} hls={hls} bare own={own} />
+          <Inline runs={block.runs} hls={hls} bare own={own} cites={cites} index={index} />
         </blockquote>
       );
     case "list_item":
@@ -178,7 +190,7 @@ const BlockView = React.memo(function BlockView({ block, hls, marker, index, own
             {marker}
           </span>
           <span data-mblock={index}>
-            <Inline runs={block.runs} hls={hls} bare own={own} />
+            <Inline runs={block.runs} hls={hls} bare own={own} cites={cites} index={index} />
           </span>
         </div>
       );
@@ -347,6 +359,7 @@ interface ReaderProps {
 }
 
 const NO_RANGES: MarkRange[] = [];
+const NO_CITES: Citation[] = [];
 
 /** The blocks the owner can mark: running text, not tables, figures or code. */
 const markable = (b: Block): b is Extract<Block, { runs: Run[] }> =>
@@ -438,6 +451,14 @@ function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: R
     return blocks.map((b) => (b.kind === "page" ? (page = b.page) : page));
   }, [blocks]);
   const shown = useMemo(() => blocks.map(shownText), [blocks]);
+  // The papers it cites (a numbered list's own numbers are put back: they are not in the items' text), and
+  // where each block cites one. A block with none keeps one shared empty array.
+  const cited = useMemo(() => {
+    const plain = blocks.map((b, i) => (b.kind === "list_item" && markers[i] !== "•" ? `${markers[i]} ${shown[i]}` : shown[i]));
+    const index = citationIndex(referenceList(blocks.map((b, i) => ({ heading: b.kind === "heading", text: plain[i] }))));
+    return { refs: index.refs, cites: blocks.map((b, i) => (b.kind === "heading" || index.listed.has(plain[i]) ? NO_CITES : citationsIn(shown[i], index))) };
+  }, [blocks, shown, markers]);
+  const citation = useCitedPaper(cited.refs, cited.cites);
   const ownMarks = marks?.marks;
   // Where each of the owner's marks sits: in the first block of its page that holds its words, else (the
   // Markdown's page markers differ from the PDF's, or it has none) in the first block anywhere that does.
@@ -647,6 +668,8 @@ function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: R
       if (el && !el.contains(e.relatedTarget as Node | null)) setPop(null);
     },
     onFocus: (e: React.FocusEvent) => {
+      // A citation has an overlay of its own: focus on it (or coming back to it) is not focus on its passage.
+      if ((e.target as HTMLElement).closest("[data-cite]")) return;
       const el = target(e.target);
       if (el && !(popRef.current?.pinned && popRef.current.seq === seqOf(el))) setPop({ seq: seqOf(el), el, pinned: false });
     },
@@ -657,6 +680,11 @@ function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: R
     onClick: (e: React.MouseEvent) => {
       const t = e.target as HTMLElement;
       if (t.closest("a[href]")) return;
+      // A citation before the passage or the mark it is in, which the words around it still open.
+      if (window.getSelection()?.isCollapsed !== false && citation.openFrom(t)) {
+        setPop(null);
+        return;
+      }
       const mine = marks ? t.closest<HTMLElement>("mark[data-mark]") : null;
       if (mine) {
         setPop(null);
@@ -761,6 +789,7 @@ function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: R
               key={`${b.start}:${b.kind}`}
               block={b}
               hls={perBlock[i]}
+              cites={cited.cites[i]}
               marker={markers[i]}
               index={markable(b) ? i : undefined}
               own={ownRanges[i].length ? { ranges: ownRanges[i], byId: ownById, active: own.active } : undefined}
@@ -804,6 +833,7 @@ function Reader({ paperId, text, set, keysPaused, abstract, marks, scrollTo }: R
       </div>
       {pop && popH && <FocusPopover h={popH} anchor={pop.el} sheet={coarse} model={model} onClose={closePop} />}
       {own.panels}
+      {citation.panel}
       {marks && marks.marks.length > 0 && (marks.saved === "passcode" || marks.saved === "error") && (
         <div className="fr-own-saved">
           <SavedWhere marks={marks} />
