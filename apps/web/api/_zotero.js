@@ -36,7 +36,16 @@ export async function resolveZoteroUserId(apiKey, explicitUserId) {
   return String(data.userID);
 }
 
-/** Look one paper up in Zotero: by its known item key, else by a handful of searches ranked locally. */
+/** The least strength of a match by identifier (an arXiv id; a DOI is 3): see zoteroMatchStrength. */
+const ID_MATCH = 2.5;
+/** How long the searches for one paper may take, pauses Zotero asks for included. */
+const SEARCH_BUDGET_MS = 15_000;
+
+/**
+ * Look one paper up in Zotero: by its known item key, else by its DOI and arXiv id, else by a handful of
+ * word searches ranked locally. Answers `found: false` only when every search was answered: a search
+ * Zotero refused makes it throw.
+ */
 export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, title, authors, year, arxivId }) {
   const headers = headersFor(apiKey);
   const base = `${zoteroBase()}/users/${userId}`;
@@ -59,25 +68,55 @@ export async function checkPaperInZotero({ apiKey, userId, zoteroItemKey, doi, t
     const paper = { title, doi: normalizeDoi(doi), authors: authors || [], year: year || null, arxiv_id: arxivId };
     const surname = firstSurname(paper.authors);
     const words = normalizeTitle(title).split(" ").filter((w) => w.length >= 4);
-    const queries = [];
-    if (paper.doi) queries.push({ q: paper.doi, mode: "everything" });
-    if (arxivId) queries.push({ q: arxivId, mode: "everything" });
-    if (surname && words.length) queries.push({ q: `${surname} ${words[0]}`, mode: "titleCreatorYear" });
-    if (words.length >= 2) queries.push({ q: words.slice(0, 2).join(" "), mode: "titleCreatorYear" });
-    if (words.length >= 4) queries.push({ q: words.slice(-2).join(" "), mode: "titleCreatorYear" });
-    if (surname && paper.year) queries.push({ q: `${surname} ${paper.year}`, mode: "titleCreatorYear" });
+    const byId = [];
+    if (paper.doi) byId.push({ q: paper.doi, mode: "everything" });
+    if (arxivId) byId.push({ q: arxivId, mode: "everything" });
+    const byWords = [];
+    if (surname && words.length) byWords.push({ q: `${surname} ${words[0]}`, mode: "titleCreatorYear" });
+    if (words.length >= 2) byWords.push({ q: words.slice(0, 2).join(" "), mode: "titleCreatorYear" });
+    if (words.length >= 4) byWords.push({ q: words.slice(-2).join(" "), mode: "titleCreatorYear" });
+    if (surname && paper.year) byWords.push({ q: `${surname} ${paper.year}`, mode: "titleCreatorYear" });
 
     const seen = new Map();
-    const pages = await Promise.all(
-      queries.map(async ({ q, mode }) => {
-        const r = await fetch(`${base}/items/top?q=${encodeURIComponent(q)}&qmode=${mode}&itemType=-note&limit=50`, { headers });
-        return r.ok ? r.json() : [];
-      })
-    );
-    for (const items of pages) {
-      if (Array.isArray(items)) for (const it of items) if (it?.data && !it.data.deleted) seen.set(it.key, it);
+    let refused = 0;
+    // Through zoteroFetch, which waits when Zotero asks for a pause (429, Backoff) instead of taking the
+    // refusal for an empty answer.
+    const deadline = Date.now() + SEARCH_BUDGET_MS;
+    const search = async (queries) => {
+      const pages = await Promise.all(
+        queries.map(async ({ q, mode }) => {
+          try {
+            const r = await zoteroFetch(`${base}/items/top?q=${encodeURIComponent(q)}&qmode=${mode}&itemType=-note&limit=50`, { headers }, deadline);
+            if (!r.ok) refused = r.status;
+            return r.ok ? await r.json() : [];
+          } catch {
+            // One search that cannot be made (a long pause asked for, the network) does not undo what another found.
+            refused = refused || 504;
+            return [];
+          }
+        })
+      );
+      for (const items of pages) {
+        if (Array.isArray(items)) for (const it of items) if (it?.data && !it.data.deleted) seen.set(it.key, it);
+      }
+      return bestZoteroMatch(paper, [...seen.values()]);
+    };
+    // By identifier first: an item with the work's DOI or arXiv id is the work, and the word searches
+    // (four more requests) are then not needed.
+    let best = byId.length ? await search(byId) : null;
+    // (One of them refused: the other may have found only a preprint of it, so the words are searched too.)
+    if (!best || best.strength < ID_MATCH || refused) {
+      // A title of short words only ("Trust"): searched for as it is written.
+      if (!byWords.length && String(title ?? "").trim()) byWords.push({ q: String(title).trim().slice(0, 200), mode: "titleCreatorYear" });
+      if (!byId.length && !byWords.length) throw new Error("There is nothing to search Zotero by: the work has no title, DOI or arXiv id.");
+      if (byWords.length) best = await search(byWords);
     }
-    matchedItem = bestZoteroMatch(paper, [...seen.values()])?.item ?? null;
+    matchedItem = best?.item ?? null;
+    // A search Zotero refused may have been the one that had it: that is "not checked", never "not in Zotero".
+    if (!matchedItem && refused) throw new Error(`Zotero could not be searched (HTTP ${refused}); try again shortly.`);
+    // Titles are compared by their Latin letters and digits: one with none (another script) cannot be told
+    // from any other, so without an identifier match the answer is not known.
+    if (!matchedItem && !normalizeTitle(title)) throw new Error("This title cannot be compared with Zotero's: it has no Latin letters or digits.");
   }
 
   if (!matchedItem) return { found: false, hasPdf: false, pdfSyncedToCloud: false };
