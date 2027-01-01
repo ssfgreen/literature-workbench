@@ -57,7 +57,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const [editing, setEditing] = useState(false);
   const wide = useWide();
   // Full text in place of the abstract, as in focus mode. The choice is kept while moving through the list.
-  const [full, setFull] = useState(false);
+  const [shown, setShown] = useState<"abstract" | "text" | "figures">("abstract");
   const [checksOpen, setChecksOpen] = useState(false);
   const focusIndex = useFocusIndex();
 
@@ -158,7 +158,9 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
   const hasText = !!node && focusIndex.papers.has(node.id);
   const canRead = canReadPdf(source);
   const canFull = canRead || hasText;
-  const showFull = full && canFull;
+  const showFull = shown !== "abstract" && canFull;
+  // The figures and tables are pictures of the PDF's own; without one there is only the text.
+  const showFigures = shown === "figures" && canRead;
   const abstract = node?.abstract ? <HighlightableAbstract paperId={node.id} text={node.abstract} className="proj-abstract" /> : undefined;
   // The stored Markdown text has a d key of its own (dimming); here d marks the work done, so its keys are off.
   const markdown = hasText && node ? <FocusReadingText paperId={node.id} workId={e.id} keysPaused abstract={abstract} /> : undefined;
@@ -240,19 +242,24 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
               </p>
             ))}
           {canFull && (
-            <div className="proj-texthead" role="group" aria-label="Show the abstract or the full text">
-              <button type="button" className="proj-texttab" aria-pressed={!showFull} onClick={() => setFull(false)}>
+            <div className="proj-texthead" role="group" aria-label="Show the abstract, the full text or the figures">
+              <button type="button" className="proj-texttab" aria-pressed={!showFull} onClick={() => setShown("abstract")}>
                 Abstract
               </button>
               <button
                 type="button"
                 className="proj-texttab"
-                aria-pressed={showFull}
-                onClick={() => setFull(true)}
+                aria-pressed={showFull && !showFigures}
+                onClick={() => setShown("text")}
                 title={canRead ? "Read the paper here as text from its PDF in Zotero, with the AI focus passages where there are some" : "Read the full text, with the AI focus highlights where there are some"}
               >
                 Full text
               </button>
+              {canRead && (
+                <button type="button" className="proj-texttab" aria-pressed={showFigures} onClick={() => setShown("figures")} title="Every figure and table in the paper. Tap one to zoom in">
+                  Figures and tables
+                </button>
+              )}
             </div>
           )}
           {showFull && canRead ? (
@@ -266,6 +273,7 @@ export const ProjectReader: React.FC<{ ctx: ProjectCtx }> = ({ ctx }) => {
                 abstract={abstract}
                 abstractText={node?.abstract}
                 dimKey={false}
+                figures={showFigures}
                 fallback={markdown}
               />
             </Suspense>

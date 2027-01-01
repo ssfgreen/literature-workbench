@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import {
   GlobalWorkerOptions,
+  OPS,
   TextLayer,
   getDocument,
   type PDFDocumentProxy,
@@ -21,6 +22,7 @@ import { HighlightHead } from "../HighlightableAbstract";
 import { scrollBox } from "../../utils/scrollBox";
 import { SectionTrail } from "../SectionTrail";
 import { citeProps, useCitedPaper } from "../CitedPaper";
+import { FigureViewer, drawRegion, type PaperFigure } from "./FigureViewer";
 import { ownMarkProps, quoteOf, useOwnMarks } from "../TextMarks";
 import { useFadedText } from "../../utils/fadedText";
 import "../fadedText.css";
@@ -43,14 +45,19 @@ import {
   type Anchor,
   type PdfTextItem,
 } from "../../utils/learnAnchors";
+import { pageGraphics, type PageGraphic } from "../../utils/pageGraphics";
 import {
   condenseWithContext,
+  dropRepeatedCaptions,
+  figureMentions,
   fontStyle,
   joinAcrossPages,
   nestHeadings,
   pageBlocks,
+  splitByMentions,
   type CondensedBlock,
   type Context,
+  type FigureRegion,
   type MarkedRange,
   type TextBlock,
   type TextStyle,
@@ -224,6 +231,9 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
     );
     const scroller = useRef<HTMLDivElement>(null);
     const textCache = useRef(new Map<number, Promise<PdfTextItem[]>>());
+    // What each page read so far draws besides its text: where its figures and tables are.
+    const graphics = useRef(new Map<number, PageGraphic[]>());
+    const graphicsOf = useCallback((n: number) => graphics.current.get(n) ?? [], []);
 
     const onErrorRef = useRef(onError);
     onErrorRef.current = onError;
@@ -234,6 +244,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
       setError(null);
       setProgress(0);
       textCache.current = new Map();
+      graphics.current = new Map();
       // Loaded in ranges of 1 MB: each response stays well under a serverless function's body limit.
       const task = getDocument({
         url,
@@ -291,10 +302,20 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
             const items = tc.items.filter(
               (it): it is typeof it & PdfTextItem => "str" in it,
             ) as PdfTextItem[];
+            // A page trimmed to its crop marks: measured from the corner of what is shown, as the picture is.
+            const [x0, y0] = page.view;
+            if (x0 || y0)
+              for (const it of items) {
+                it.transform[4] -= x0;
+                it.transform[5] -= y0;
+              }
             // Bold, italic and monospaced runs: the text gives only a font's id, and its name comes with
             // the font itself, which pdf.js sends when it reads the page to draw it (and keeps for that).
             try {
-              await page.getOperatorList();
+              const drawn = await page.getOperatorList();
+              // (A page set sideways has its text and its picture measured differently: by its text alone.)
+              if (!page.rotate)
+                graphics.current.set(n, pageGraphics(drawn, OPS, page.view));
               const styles = new Map<string, ReturnType<typeof fontStyle>>();
               for (const it of items) {
                 const id = it.fontName;
@@ -408,6 +429,24 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
     const [current, setCurrent] = useState(1);
     const topsRef = useRef(tops);
     topsRef.current = tops;
+    // Where the reading was in the text and in the figures, to come back to on going from one to the other.
+    const places = useRef<Partial<Record<PaneView, { index: number; past: number }>>>({});
+    const viewWas = useRef(view);
+    useLayoutEffect(() => {
+      if (viewWas.current === view) return;
+      viewWas.current = view;
+      const el = scroller.current;
+      if (!el || view === "pdf") return;
+      const box = scrollBox(el);
+      const edge = box.getBoundingClientRect().top;
+      const place = places.current[view];
+      const block = place && el.querySelectorAll<HTMLElement>("[data-page]")[place.index];
+      if (block) {
+        const r = block.getBoundingClientRect();
+        box.scrollTop += r.top + place.past * r.height - edge;
+      } else if (box === el) el.scrollTop = 0;
+      else box.scrollTop += Math.min(0, el.getBoundingClientRect().top - edge - 80);
+    }, [view]);
     useEffect(() => {
       const el = scroller.current;
       if (!el || !doc) return;
@@ -445,12 +484,18 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
           const edge = box.getBoundingClientRect().top;
           const line = edge + box.clientHeight / 3;
           top = null;
+          delete places.current[view];
+          let index = 0;
           for (const block of el.querySelectorAll<HTMLElement>("[data-page]")) {
             const r = block.getBoundingClientRect();
             if (r.top > line) break;
             page = Number(block.dataset.page) || page;
             // How far into the block the reading is, as a share of it: its height changes with the width.
-            if (r.top <= edge) top = { block, past: (edge - r.top) / (r.height || 1) };
+            if (r.top <= edge) {
+              top = { block, past: (edge - r.top) / (r.height || 1) };
+              places.current[view] = { index, past: top.past };
+            }
+            index++;
           }
         }
         setCurrent(page);
@@ -672,6 +717,7 @@ export const PdfPane = forwardRef<PdfPaneHandle, Props>(
               figuresOnly={view === "figures"}
               doc={doc}
               pageText={pageText}
+              graphicsOf={graphicsOf}
               highlights={highlights}
               marking={marking}
               undimmed={undimmed}
@@ -1010,6 +1056,8 @@ const PdfPage: React.FC<PageProps> = ({
 interface TextViewProps {
   doc: PDFDocumentProxy;
   pageText: (n: number) => Promise<PdfTextItem[]>;
+  /** What a page draws besides its text, once its text has been read. */
+  graphicsOf: (n: number) => PageGraphic[];
   highlights: PdfHighlight[];
   marking: PdfMarking;
   undimmed?: boolean;
@@ -1035,6 +1083,7 @@ const textOf = (b: TextBlock): string => b.segments.map((s) => s.text).join("");
 
 interface PageItems {
   items: PdfTextItem[];
+  graphics: PageGraphic[];
   height: number;
 }
 
@@ -1084,6 +1133,7 @@ function placeTextDots(root: HTMLElement | null) {
 const TextView: React.FC<TextViewProps> = ({
   doc,
   pageText,
+  graphicsOf,
   highlights,
   marking,
   undimmed,
@@ -1199,7 +1249,7 @@ const TextView: React.FC<TextViewProps> = ({
           return;
         }
         if (!live) return;
-        got.push({ items, height: page.getViewport({ scale: 1 }).height });
+        got.push({ items, graphics: graphicsOf(n), height: page.getViewport({ scale: 1 }).height });
         // The first pages show at once; the rest arrive in a few steps, not one render per page.
         if (n <= 2 || n % 6 === 0 || n === doc.numPages) {
           setPages([...got]);
@@ -1214,7 +1264,7 @@ const TextView: React.FC<TextViewProps> = ({
     return () => {
       live = false;
     };
-  }, [doc, pageText, onReady]);
+  }, [doc, pageText, graphicsOf, onReady]);
 
   const colours = useMemo(
     () => new Map(highlights.map((h) => [h.id, h.colour])),
@@ -1226,7 +1276,7 @@ const TextView: React.FC<TextViewProps> = ({
   );
   // The paper's blocks, and all of its text whatever part of it is shown: the reference list is at its end.
   const { blocks, full } = useMemo(() => {
-    const all: TextBlock[] = [];
+    let all: TextBlock[] = [];
     pages.forEach((p, i) => {
       const ranges: MarkedRange[] = [];
       for (const h of highlights) {
@@ -1234,8 +1284,9 @@ const TextView: React.FC<TextViewProps> = ({
         const range = findRange(p.items, h);
         if (range) ranges.push({ id: h.id, colour: h.colour, range });
       }
-      all.push(...pageBlocks(p.items, i + 1, p.height, ranges));
+      all.push(...pageBlocks(p.items, i + 1, p.height, ranges, p.graphics));
     });
+    all = dropRepeatedCaptions(all);
     const joined = nestHeadings(joinAcrossPages(all));
     if (figuresOnly)
       return { blocks: all.filter((b) => b.kind === "figure"), full: joined };
@@ -1265,6 +1316,87 @@ const TextView: React.FC<TextViewProps> = ({
     [blocks, cited],
   );
   const citation = useCitedPaper(cited.refs, cites);
+
+  // The paper's figures and tables, each opened over the screen from its picture or from a mention of it.
+  const figures = useMemo<PaperFigure[]>(
+    () =>
+      full
+        .filter((b) => b.kind === "figure")
+        .map((b, i, all) => ({
+          id: `${b.page} ${b.label} ${all.slice(0, i).filter((o) => o.page === b.page && o.label === b.label).length}`,
+          label: b.label ?? "Figure",
+          caption: textOf(b),
+          page: b.page,
+          region: b.region ?? null,
+        })),
+    [full],
+  );
+  const figureLabels = useMemo(
+    () => new Set(figures.map((f) => f.label)),
+    [figures],
+  );
+  const mentions = useMemo(
+    () =>
+      blocks.map((b) =>
+        b.kind === "figure"
+          ? figureMentions(textOf(b), figureLabels).filter((m) => m.label !== b.label)
+          : figureMentions(textOf(b), figureLabels),
+      ),
+    [blocks, figureLabels],
+  );
+  // By its id and not its place in the list, which changes as more of the paper is read.
+  const [openFigure, setOpenFigure] = useState<{
+    id: string;
+    opener: HTMLElement;
+  } | null>(null);
+  const openAt = openFigure
+    ? figures.findIndex((f) => f.id === openFigure.id)
+    : -1;
+  const closeFigure = useCallback(
+    () =>
+      setOpenFigure((was) => {
+        was?.opener.focus({ preventScroll: true });
+        return null;
+      }),
+    [],
+  );
+  /** Opens the figure an element shows or names; false when it does neither. */
+  const figureFrom = (t: HTMLElement): boolean => {
+    const el = t.closest<HTMLElement>("[data-figure]");
+    if (!el) return false;
+    // The reader's own mark on nothing but these words: a tap has to open that, or it could not be removed.
+    // (A mark on a whole sentence is drawn in pieces, one of them the mention: that one opens the figure.)
+    const mark = t.closest<HTMLElement>("[data-mark]")?.dataset.mark;
+    if (
+      mark &&
+      el.classList.contains("fig-ref") &&
+      [...(root.current?.querySelectorAll<HTMLElement>(`[data-mark="${CSS.escape(mark)}"]`) ?? [])].every(
+        (m) => el.contains(m) || (m.contains(el) && m.textContent === el.textContent),
+      )
+    )
+      return false;
+    const figure = figures.find(
+      (f) =>
+        f.label === el.dataset.figure &&
+        (!el.dataset.figurePage || f.page === Number(el.dataset.figurePage)),
+    );
+    if (!figure) return false;
+    setOpenFigure({ id: figure.id, opener: el });
+    return true;
+  };
+  const mentionProps = (label: string, first: boolean) => ({
+    className: "fig-ref",
+    "data-figure": label,
+    role: "button",
+    "aria-haspopup": "dialog" as const,
+    tabIndex: first ? 0 : undefined,
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.click();
+    },
+  });
 
   // Each block's text cut at the reader's own marks; a mark belongs to the first block that holds it.
   const claimed = new Set<string>();
@@ -1334,12 +1466,12 @@ const TextView: React.FC<TextViewProps> = ({
       style={{ fontSize: `${Math.round(17 * fontScale)}px` }}
       onPointerDown={marks ? own.scope.onPointerDown : undefined}
       onClick={
-        marks || describePassage || cited.refs.length
+        marks || describePassage || cited.refs.length || figures.length
           ? (e) => {
               if (!window.getSelection()?.isCollapsed) return;
               const t = e.target as HTMLElement;
               // A citation before the passage or the mark it is in, which the words around it still open.
-              if (citation.openFrom(t)) {
+              if (figureFrom(t) || citation.openFrom(t)) {
                 setOpenPassage(null);
                 return;
               }
@@ -1378,6 +1510,15 @@ const TextView: React.FC<TextViewProps> = ({
       )}
       {own.panels}
       {citation.panel}
+      {openAt >= 0 && (
+        <FigureViewer
+          doc={doc}
+          figures={figures}
+          at={openAt}
+          onAt={(at) => setOpenFigure((was) => was && { ...was, id: figures[at].id })}
+          onClose={closeFigure}
+        />
+      )}
       {condensed &&
         !blocks.some((b) => b.segments.some((s) => s.marks.length)) && (
           <p className="learn-text-note">
@@ -1407,19 +1548,33 @@ const TextView: React.FC<TextViewProps> = ({
                   p. {b.page}
                 </span>
               )}
-              {b.region ? (
+              <button
+                type="button"
+                className="learn-figure-open"
+                data-figure={b.label}
+                data-figure-page={b.page}
+                aria-haspopup="dialog"
+                aria-label={`Open ${b.label ?? "the figure"} to zoom in`}
+              >
                 <FigureCrop
                   doc={doc}
                   page={b.page}
-                  region={b.region}
+                  region={b.region ?? null}
                   label={b.label ?? "Figure"}
                 />
-              ) : null}
+              </button>
               <figcaption>
-                {splitByCitations(b.segments, cites[i]).map((s, j, segs) => {
+                {splitByMentions(
+                  splitByCitations(b.segments, cites[i]),
+                  mentions[i],
+                ).map((s, j, segs) => {
                   const words = <Styled s={s}>{s.text}</Styled>;
                   const body =
-                    s.cite === undefined ? (
+                    s.figure !== undefined ? (
+                      <span {...mentionProps(s.figure, segs[j - 1]?.figure !== s.figure)}>
+                        {words}
+                      </span>
+                    ) : s.cite === undefined ? (
                       words
                     ) : (
                       <span
@@ -1463,7 +1618,10 @@ const TextView: React.FC<TextViewProps> = ({
           ? { before: 0, after: 0, ...context.get(passage.source) }
           : null;
         const newPage = i === 0 || blocks[i - 1].page !== b.page;
-        const segs = splitByCitations(owned(b), cites[i]);
+        const segs = splitByMentions(
+          splitByCitations(owned(b), cites[i]),
+          mentions[i],
+        );
         // The passages that start in this block, by the piece of text their first words are in.
         const startsAt = new Map<number, string[]>();
         for (const id of b.starts) {
@@ -1546,7 +1704,11 @@ const TextView: React.FC<TextViewProps> = ({
                 <Styled s={s}>{s.text}</Styled>
               );
               const body =
-                s.cite === undefined ? (
+                s.figure !== undefined ? (
+                  <span {...mentionProps(s.figure, segs[j - 1]?.figure !== s.figure)}>
+                    {words}
+                  </span>
+                ) : s.cite === undefined ? (
                   words
                 ) : (
                   <span {...citeProps(i, s.cite, segs[j - 1]?.cite !== s.cite)}>
@@ -1628,11 +1790,11 @@ const TextView: React.FC<TextViewProps> = ({
   );
 };
 
-/** A figure or table: its part of the PDF page drawn as a picture, once it comes near the view. */
+/** A figure or table: its part of the PDF page (or all of it) drawn as a picture, once it comes near the view. */
 const FigureCrop: React.FC<{
   doc: PDFDocumentProxy;
   page: number;
-  region: { x: number; y: number; w: number; h: number };
+  region: FigureRegion | null;
   label: string;
 }> = ({ doc, page, region, label }) => {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -1648,30 +1810,18 @@ const FigureCrop: React.FC<{
     return () => io.disconnect();
   }, []);
   useEffect(() => {
-    if (!near) return;
-    let live = true;
-    let cancel: (() => void) | undefined;
-    (async () => {
-      const p = await doc.getPage(page);
-      const c = canvas.current;
-      if (!live || !c) return;
-      // Drawn at twice the size it is likely to be shown at, so that small type in a table stays sharp.
-      const scale = Math.min(3, (2 * 720) / region.w);
-      const viewport = p.getViewport({
-        scale,
-        offsetX: -region.x * scale,
-        offsetY: -region.y * scale,
-      });
-      c.width = Math.ceil(region.w * scale);
-      c.height = Math.ceil(region.h * scale);
-      const task = p.render({ canvas: c, viewport });
-      cancel = () => task.cancel();
-      await task.promise.catch(() => undefined);
-    })();
-    return () => {
-      live = false;
-      cancel?.();
-    };
+    if (!near || !canvas.current) return;
+    // Drawn at twice the size it is likely to be shown at, so that small type in a table stays sharp.
+    const drawing = drawRegion(doc, page, region, canvas.current, (w) =>
+      Math.min(3, (2 * 720) / w),
+    );
+    const c = canvas.current;
+    drawing.done.then(
+      // A whole page's own shape is known only now.
+      (ok) => ok && !region && (c.style.aspectRatio = "auto"),
+      () => undefined,
+    );
+    return drawing.cancel;
   }, [doc, page, region, near]);
   return (
     <canvas
@@ -1679,7 +1829,7 @@ const FigureCrop: React.FC<{
       className="learn-figure-img"
       role="img"
       aria-label={label}
-      style={{ aspectRatio: `${region.w} / ${region.h}` }}
+      style={{ aspectRatio: region ? `${region.w} / ${region.h}` : "3 / 4" }}
     />
   );
 };

@@ -31,6 +31,8 @@ interface Props {
   keysPaused?: boolean;
   /** False where d already means something else (the Read view, where it marks the work done). */
   dimKey?: boolean;
+  /** Show the paper's figures and tables in place of its text. */
+  figures?: boolean;
   /** Shown instead when no PDF can be read, or it has no text (a scan). */
   fallback?: React.ReactNode;
 }
@@ -42,7 +44,7 @@ interface PageTexts {
   done: boolean;
 }
 
-const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, abstract, abstractText, keysPaused, dimKey = true, fallback }) => {
+const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, abstract, abstractText, keysPaused, dimKey = true, figures, fallback }) => {
   const data = useFocusPaper(paperId ?? null);
   const set = data.state === "ok" ? data.highlights : null;
   const body = data.state === "ok" ? data.text.body : undefined;
@@ -125,7 +127,13 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, 
     return () => window.removeEventListener("keydown", onKey);
   }, [has, showFallback, keysPaused, dimKey, setPrefs]);
 
-  if (showFallback) return <>{fallback}</>;
+  if (showFallback)
+    return (
+      <>
+        {figures && <p className="fr-none fpr-note">The figures and tables are shown from the PDF, and it could not be read here. This is the stored text.</p>}
+        {fallback}
+      </>
+    );
 
   const status = !pages.done
     ? `${items.length} passages, placing them on the PDF...`
@@ -135,7 +143,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, 
 
   return (
     <div className="proj-focus-fulltext fpr">
-      {has && (
+      {has && !figures && (
         <div className="fr-toolbar fpr-toolbar" role="toolbar" aria-label="Focus reading">
           <span className="fr-prov" title={`Picked by ${model ?? "an AI model"}. An agent draft: these are not your highlights and are never sent to Zotero.`}>
             <FourDots />
@@ -200,6 +208,7 @@ const FocusPdfReader: React.FC<Props> = ({ workId, paper, paperId, promptPaper, 
       <PaperReader
         key={workId}
         textOnly
+        figuresOnly={figures}
         undimmed={!prefs.dim}
         workId={workId}
         promptPaper={promptPaper ?? paperId}
