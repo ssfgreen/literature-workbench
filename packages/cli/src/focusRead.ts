@@ -161,8 +161,18 @@ export async function focusRead(
   try {
     while (attempts < 2) {
       attempts++;
-      await opts.onProgress?.(attempts === 1 ? "Reading the paper" : "Checking the quotes again");
-      const answer = await ask(attempts === 1 ? prompt : repairPrompt(prompt, problem), { model, effort });
+      try {
+        await opts.onProgress?.(attempts === 1 ? "Reading the paper" : "Checking the quotes again");
+      } catch {
+        // Only a status line: a reading is not given up for it.
+      }
+      let answer: ModelAnswer;
+      try {
+        answer = await ask(attempts === 1 ? prompt : repairPrompt(prompt, problem), { model, effort });
+      } catch (err) {
+        if (best) break; // the second try was for more; the first one's verified passages stand
+        throw err;
+      }
       spent.input_tokens += answer.input_tokens;
       spent.cached_tokens += answer.cached_tokens;
       spent.output_tokens += answer.output_tokens;

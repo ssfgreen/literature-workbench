@@ -58,6 +58,7 @@ async function openPaper(state) {
     }
     if (pathname === "/api/focus-reading") {
       const items = [{ seq: 0, start: 0, end: 37, colour: "orange", quote: BODY.slice(0, 37), why: "Defines the term.", page: 1 }];
+      if (state.indexDown) return route.fulfill({ status: 502, contentType: "text/html", body: "Bad gateway" });
       if (q.get("paper_id")) return json({ ok: true, text: { format_version: 1, sha256: "x", chars: BODY.length, pages: 1, body: BODY }, highlights: { model: "a test model", coverage: 0.4, stale: false, items } });
       return json({ ok: true, papers: state.made ? [{ paper_id: ID, chars: BODY.length, pages: 1, kept: 1, coverage: 0.4 }] : [] });
     }
@@ -83,8 +84,13 @@ test("a tap requests the highlights, the page follows the reading, and then open
   await page.reload();
   await row.getByText("Reading the paper").waitFor();
 
+  // The list cannot be read at first: the page says so, and looks again by itself.
+  state.indexDown = true;
   state.job = job("succeeded");
   state.made = true;
+  await row.getByText("Loading the highlights").waitFor();
+  assert.equal(await row.getByRole("button").count(), 0, "a made reading is not offered again");
+  state.indexDown = false;
   await row.getByRole("button", { name: "Read with 1 AI highlights" }).tap();
   const mark = page.locator("mark.fr-hl");
   await mark.first().waitFor();

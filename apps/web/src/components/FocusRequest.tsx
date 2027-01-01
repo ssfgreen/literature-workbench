@@ -52,9 +52,18 @@ export const FocusRequestRow: React.FC<{ paper: PaperNode; onOpenReader?: () => 
   }, [busy, kept, load]);
 
   const finished = status?.job?.status === "succeeded" ? status.job.id : null;
+  const [looked, setLooked] = useState<string | null>(null);
+  const opening = !!finished && !kept && looked !== finished;
   useEffect(() => {
-    if (finished && !kept) void refreshFocusPaper(paper.id);
-  }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!opening) return;
+    // Until the list has been read: the first try can fall between two networks.
+    const look = async () => {
+      if ((await refreshFocusPaper(paper.id)) && alive.current) setLooked(finished);
+    };
+    void look();
+    const timer = setInterval(() => void look(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [opening, finished, paper.id]);
 
   const send = async (code?: string) => {
     setSending(true);
@@ -86,7 +95,7 @@ export const FocusRequestRow: React.FC<{ paper: PaperNode; onOpenReader?: () => 
     }
   };
 
-  const view = focusRequestView(kept, status, !!paper.zotero_pdf_key);
+  const view = focusRequestView(kept, status, !!paper.zotero_pdf_key, opening);
   if (view.kind === "hidden") return null;
   const said = problem ?? (view.kind === "ask" ? view.problem : undefined);
   return (
@@ -141,7 +150,7 @@ export const FocusRequestRow: React.FC<{ paper: PaperNode; onOpenReader?: () => 
             <RefreshIcon spinning /> {view.text} This takes a few minutes, and you can close the page.
           </>
         )}
-        {view.kind === "no_text" && view.text}
+        {(view.kind === "no_text" || view.kind === "opening") && view.text}
         {view.kind === "ask" && said && <span style={{ color: "var(--danger)", overflowWrap: "anywhere" }}>{said}</span>}
       </span>
     </div>

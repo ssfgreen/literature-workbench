@@ -16,16 +16,19 @@ export type FocusRequestView =
   | { kind: "hidden" }
   | { kind: "ready"; kept: number }
   | { kind: "busy"; text: string }
+  | { kind: "opening"; text: string }
   | { kind: "no_text"; text: string }
   | { kind: "ask"; label: string; problem?: string };
 
 export const isBusy = (job: FocusJob | null | undefined): boolean => !!job && !job.stale && (job.status === "queued" || job.status === "running");
 
-export function focusRequestView(kept: number | null | undefined, status: FocusRequestStatus | null, hasPdf: boolean): FocusRequestView {
+/** `opening`: the reading is done, and the list that says so has not been read yet. */
+export function focusRequestView(kept: number | null | undefined, status: FocusRequestStatus | null, hasPdf: boolean, opening = false): FocusRequestView {
   if (kept) return { kind: "ready", kept };
   if (!status || !status.configured) return { kind: "hidden" };
   const { job } = status;
   if (job && isBusy(job)) return { kind: "busy", text: job.status === "queued" ? "Requested. Waiting to start." : `${job.result?.progress?.text ?? "Starting"}…` };
+  if (opening) return { kind: "opening", text: "Made. Loading the highlights…" };
   if (!status.has_text) {
     return {
       kind: "no_text",

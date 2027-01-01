@@ -49,6 +49,14 @@ test("invented quotes are asked about once more, and never stored", async () => 
   assert.deepEqual([r.attempts, r.kept, r.input_tokens], [2, 3, 200]);
   assert.match(prompts[1], /Gadgets always make everybody happier/);
   fs.rmSync(FILE);
+  // So does a second call that fails, or a status line that cannot be written.
+  let calls = 0;
+  const cut = await focusRead("gadgets2024", async () => {
+    if (calls++) throw new Error("usage limit reached");
+    return { text: answer(bad), input_tokens: 1, cached_tokens: 0, output_tokens: 1 };
+  }, { onProgress: () => { throw new Error("database away"); } });
+  assert.deepEqual([cut.kept, calls], [2, 2]);
+  fs.rmSync(FILE);
   // A second answer that is no use leaves the first one's verified passages.
   const kept = await focusRead("gadgets2024", fake([answer(bad), "Sorry."]));
   assert.equal(kept.kept, 2);

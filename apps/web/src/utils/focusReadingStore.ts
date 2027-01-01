@@ -79,23 +79,37 @@ function asRow(raw: unknown): FocusIndexRow | null {
   };
 }
 
-async function loadIndex(): Promise<void> {
+/** True when the server answered with the list. */
+async function loadIndex(): Promise<boolean> {
   // A refresh that fails (a phone losing its connection) keeps the list already held.
-  const failed = () => index.state !== "ok" && setIndex({ state: "error", papers: new Map() });
+  const failed = () => {
+    if (index.state !== "ok") setIndex({ state: "error", papers: new Map() });
+    return false;
+  };
   try {
     const res = await fetch("/api/focus-reading", { signal: timeoutSignal(20000) });
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     const kind = classifyGet(res.status, data);
-    if (kind === "unconfigured" || !data || data.migrated === false) return setIndex(EMPTY_INDEX);
-    if (kind === "failed") return void failed();
-    const papers = new Map<string, FocusIndexRow>();
+    if (kind === "failed" || (!data && index.state === "ok")) return failed();
+    if (kind === "unconfigured" || !data || data.migrated === false) {
+      setIndex(EMPTY_INDEX);
+      return true;
+    }
+    const rows = new Map<string, FocusIndexRow>();
     for (const raw of Array.isArray(data.papers) ? data.papers : []) {
       const row = asRow(raw);
-      if (row) papers.set(row.paper_id, row);
+      if (row) rows.set(row.paper_id, row);
     }
-    setIndex({ state: "ok", papers });
+    // A paper read since its text was opened here: what is held of it lacks the highlights.
+    for (const id of [...papers.keys()]) {
+      const was = index.papers.get(id);
+      const is = rows.get(id);
+      if (was?.kept !== is?.kept || was?.created_at !== is?.created_at) papers.delete(id);
+    }
+    setIndex({ state: "ok", papers: rows });
+    return true;
   } catch {
-    failed();
+    return failed();
   }
 }
 
@@ -114,8 +128,9 @@ export function useFocusIndex(): FocusIndex {
   return useSyncExternalStore(subscribeIndex, () => index, () => EMPTY_INDEX);
 }
 
-/** Read the index again, and forget what is held of this paper: its highlights have just been made. */
-export function refreshFocusPaper(paperId: string): Promise<void> {
+/** Read the index again, and forget what is held of this paper: its highlights have just been made.
+ *  False when the list could not be read. */
+export function refreshFocusPaper(paperId: string): Promise<boolean> {
   papers.delete(paperId);
   return loadIndex();
 }

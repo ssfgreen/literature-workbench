@@ -43,13 +43,15 @@ env:
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
   PAPER_ID: ${{ inputs.paper_id }}
   MODEL: ${{ inputs.model }}
-  TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
-  TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
 
 jobs:
   read:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Two requests for one paper: the second waits, then finds the first one's file and asks no model.
+    concurrency:
+      group: focus-reading-${{ inputs.paper_id }}
+      cancel-in-progress: false
 
     steps:
       - name: Checkout corpus repository
@@ -77,6 +79,9 @@ jobs:
 
       - name: Mark the job as running
         working-directory: corpus
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -92,11 +97,16 @@ jobs:
             jq -cn '{error: "Claude is not connected yet: add the secret CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY to the corpus repository on GitHub, then request again."}' > "$RUNNER_TEMP/focus-result.json"
             exit 1
           fi
-          npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2
+
+      # Its own step, pinned, so that no install script sees a secret.
+      - name: Install Claude Code
+        run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.358
 
       - name: Read the paper
         working-directory: corpus
         env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
@@ -106,17 +116,24 @@ jobs:
 
       - name: Commit the highlights and show them
         working-directory: corpus
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: |
           LIT="node --no-warnings ../workbench/packages/cli/src/index.ts"
           RESULT="$RUNNER_TEMP/focus-result.json"
-          $LIT db job progress "$JOB_ID" "Saving the highlights"
+          $LIT db job progress "$JOB_ID" "Saving the highlights" || true
           FILE="library/focus/$PAPER_ID.json"
           cp "$FILE" "$RUNNER_TEMP/focus-file.json"
+          BEFORE="$(git rev-parse --verify --quiet "HEAD:$FILE" || true)"
           PUSHED=""
           for i in 1 2 3 4 5; do
             # Each try starts from the latest main, so nothing another run pushed can conflict.
-            git fetch --quiet origin main
+            git fetch --quiet origin main || { sleep $((i * 3)); continue; }
             git checkout --quiet --force -B main origin/main
+            # Someone else saved highlights for this paper during the reading: theirs stay, and are shown.
+            NOW="$(git rev-parse --verify --quiet "HEAD:$FILE" || true)"
+            if [ -n "$NOW" ] && [ "$NOW" != "$BEFORE" ]; then PUSHED=1; break; fi
             mkdir -p library/focus
             cp "$RUNNER_TEMP/focus-file.json" "$FILE"
             git add "$FILE"
@@ -138,11 +155,17 @@ jobs:
 
       - name: Mark the job as succeeded
         working-directory: corpus
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: node --no-warnings ../workbench/packages/cli/src/index.ts db job finish "$JOB_ID" --result-file "$RUNNER_TEMP/focus-result.json"
 
       - name: Mark the job as failed
         if: ${{ failure() || cancelled() }}
         working-directory: corpus
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
         run: |
           WHY="$(jq -r '.error // empty' "$RUNNER_TEMP/focus-result.json" 2>/dev/null || true)"
           node --no-warnings ../workbench/packages/cli/src/index.ts db job fail "$JOB_ID" --error "${WHY:-The reading stopped before it finished. See the run on GitHub.}"
