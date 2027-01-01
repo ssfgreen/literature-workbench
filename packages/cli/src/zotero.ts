@@ -16,7 +16,7 @@ import { sleep } from "./apis/http.ts";
 import { hasWrongPdf } from "@lit-workbench/core/schema";
 import { IdClaims } from "@lit-workbench/core/idClaims";
 import type { Paper } from "@lit-workbench/core/schema";
-import { NO_AUTHOR_DICE, firstSurname, hasPlaceholderAuthors, surnameMatches, titleDice, titleMatchScore } from "@lit-workbench/core/match";
+import { NO_AUTHOR_DICE, firstSurname, hasPlaceholderAuthors, namesAnotherWork, surnameMatches, titleDice, titleMatchScore } from "@lit-workbench/core/match";
 import { disciplineFromVenue } from "./discipline.ts";
 import { MISSING_ABSTRACT_RATIONALE } from "@lit-workbench/core/abstractPolicy";
 import {
@@ -568,12 +568,17 @@ export async function runZoteroSync(opts: ZoteroSyncOptions = {}): Promise<{
     const hasPdf = Boolean(pdfAtt);
     const colNames = (d.collections ?? []).map((k) => colKeyToName.get(k)).filter((x): x is string => Boolean(x));
 
+    // The same rule as the site's lookups (core namesAnotherWork): a paper of this title whose DOI or
+    // arXiv id differs, and whose first author is not the item's, is another work.
+    const asItem = { title: d.title ?? "", authors: formatCreators(d.creators), year: parseYear(d.date), doi, arxivId };
+    const another = (p: Paper) => namesAnotherWork({ title: p.title, authors: p.authors, year: p.year, doi: p.doi, arxiv_id: p.arxiv_id }, asItem);
+    const sameTitle = normTitle.length >= 12 ? byNormTitle.get(normTitle) : undefined;
     let match =
       byItemKey.get(z.key) ||
       (doi ? byDoi.get(doi.toLowerCase()) : undefined) ||
       (arxivId ? byArxiv.get(arxivId) : undefined) ||
       (bbtKey ? byZotKey.get(bbtKey.toLowerCase()) : undefined) ||
-      (normTitle.length >= 12 ? byNormTitle.get(normTitle) : undefined);
+      (sameTitle && !another(sameTitle) ? sameTitle : undefined);
 
     if (!match && normTitle.length >= 12) {
       // Fuzzy fallback: best abbreviation-aware title score, confirmed by first-author surname.
@@ -588,7 +593,7 @@ export async function runZoteroSync(opts: ZoteroSyncOptions = {}): Promise<{
         const score = titleMatchScore(d.title ?? "", p.title);
         const authorOk = surnameMatches(firstSurname(p.authors), zAuthors);
         // Without author agreement the titles must be essentially identical, not merely contained.
-        const passes = authorOk ? score >= 0.8 : titleDice(d.title ?? "", p.title) >= NO_AUTHOR_DICE;
+        const passes = authorOk ? score >= 0.8 : !another(p) && titleDice(d.title ?? "", p.title) >= NO_AUTHOR_DICE;
         if (passes && score > bestScore) {
           bestScore = score;
           match = p;

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { zoteroSelectUrl } from "../utils/zoteroLink";
 import { ReadingListSyncButton } from "./ReadingListSync";
 import { FindItButtons, OpenInZoteroLink, sourceRank } from "./FindItLinks";
 import { ColumnLabel } from "./ColumnLabel";
@@ -1317,7 +1318,7 @@ const ChapterLine: React.FC<{
           {line.pages && <span className="reading-chapter-faint">pp. {line.pages}</span>}
           <span className="reading-chapter-links">
             {line.work?.zotero_item_key ? (
-              <a className="ext-link" href={`zotero://select/library/items/${line.work.zotero_item_key}`}>
+              <a className="ext-link" href={zoteroSelectUrl(line.work.zotero_item_key) ?? undefined}>
                 Zotero
               </a>
             ) : (
