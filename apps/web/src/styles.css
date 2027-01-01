@@ -735,7 +735,7 @@ body,
 
 /* Reading list */
 /* A table that scrolls sideways in its own box. Positioned, so that the hidden labels in its headings
-   (.sr-only) stay inside it: otherwise they make the whole page as wide as the table. */
+   (.th-label) stay inside it: otherwise they make the whole page as wide as the table. */
 .reading-table-wrap {
   position: relative;
   overflow-x: auto;
@@ -1182,6 +1182,7 @@ body,
 
   /* Tables that are not work lists keep their columns and scroll sideways on their own. */
   .queue-table:not(.work-table) {
+    position: relative;
     display: block;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;

@@ -848,7 +848,7 @@ test("on an iPad held upright no page is wider than the screen", async () => {
     ["reading", '[data-reading-row="smoke-paper-one"]'],
     ["library", "text=Smoke Test Paper One"],
     ["screen", "text=Smoke Candidate One"],
-    ["prisma", ".discover-table-wrap, h2, h3"],
+    ["prisma", ".discover-table-wrap tbody tr"],
     ["evidence", "text=Smoke Test Paper One"],
     ["paper&paper=smoke-paper-one", "text=Smoke Test Paper One"],
   ]) {
