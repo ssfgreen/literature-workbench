@@ -22,6 +22,8 @@ const isTyping = (t: EventTarget | null) => {
 
 /** A phone or a narrow tablet window: touched rather than pointed at, so writing brings up a keyboard. */
 const TOUCH_NARROW = "(max-width: 700px) and (pointer: coarse)";
+/** A phone either way up: turned, it stays one, so nothing moves from above the text to the row of the ✕. */
+const TOUCH_PHONE = "(max-width: 700px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse)";
 /** Any touch screen, at any width: an iPad in landscape brings up a keyboard too, unless one is attached. */
 const TOUCH = "(pointer: coarse)";
 
@@ -136,6 +138,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const zotero = useRef<HTMLAnchorElement>(null);
   // Writing on a phone: the keyboard is up, so the screen is fitted to what it leaves visible.
   const narrow = useMedia(TOUCH_NARROW);
+  const phone = useMedia(TOUCH_PHONE);
   // Writing on a wider touch screen (an iPad): fitted the same way, but only while an on-screen
   // keyboard is actually up. With a hardware keyboard nothing changes.
   const touch = useMedia(TOUCH);
@@ -301,6 +304,18 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
   const abstract = work.abstract && work.paperId ? <HighlightableAbstract paperId={work.paperId} text={work.abstract} className="proj-focus-abstract" /> : undefined;
   const markdown = hasText && work.paperId ? <FocusReadingText paperId={work.paperId} workId={work.id} keysPaused={keysPaused} abstract={abstract} /> : undefined;
 
+  // On a phone this is in the row of the ✕, which is otherwise empty: the screen is for the paper.
+  const texts = showFull && canRead && (
+    <div className={`proj-texthead ${phone ? "proj-focus-texts" : ""}`} role="group" aria-label="Show the full text or the figures">
+      <button type="button" className="proj-texttab" aria-pressed={!figures} onClick={() => setFigures(false)}>
+        Full text
+      </button>
+      <button type="button" className="proj-texttab" aria-pressed={figures} onClick={() => setFigures(true)} title="Every figure and table in the paper. Tap one to zoom in">
+        Figures and tables
+      </button>
+    </div>
+  );
+
   return createPortal(
     <div className={`proj-focus ${typing ? "is-typing" : ""} ${fitted && !typing ? "is-kb" : ""}`} ref={root} role="dialog" aria-modal="true" aria-label={`Focus mode: ${work.title}`}>
       {notices && <div className="proj-focus-notices">{notices}</div>}
@@ -334,16 +349,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
               Speed read
             </button>
           )}
-          {showFull && canRead && (
-            <div className="proj-texthead" role="group" aria-label="Show the full text or the figures">
-              <button type="button" className="proj-texttab" aria-pressed={!figures} onClick={() => setFigures(false)}>
-                Full text
-              </button>
-              <button type="button" className="proj-texttab" aria-pressed={figures} onClick={() => setFigures(true)} title="Every figure and table in the paper. Tap one to zoom in">
-                Figures and tables
-              </button>
-            </div>
-          )}
+          {!phone && texts}
           {showFull && canRead ? (
             <Suspense fallback={<p className="proj-focus-none">Loading the paper...</p>}>
               <FocusPdfReader
@@ -393,6 +399,7 @@ export const FocusFrame: React.FC<Props> = ({ work, nextId, prevId, onMove, onEx
           })}
         </div>
       </div>
+      {phone && !fitted && texts}
       {/* With the keyboard up, pressing the bar keeps the cursor (and so the keyboard) in the notes. */}
       <footer className="proj-focus-bar" onMouseDown={fitted ? (ev) => ev.preventDefault() : undefined}>
         <div className="proj-focus-open">
