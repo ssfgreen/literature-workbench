@@ -80,12 +80,14 @@ function asRow(raw: unknown): FocusIndexRow | null {
 }
 
 async function loadIndex(): Promise<void> {
+  // A refresh that fails (a phone losing its connection) keeps the list already held.
+  const failed = () => index.state !== "ok" && setIndex({ state: "error", papers: new Map() });
   try {
     const res = await fetch("/api/focus-reading", { signal: timeoutSignal(20000) });
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     const kind = classifyGet(res.status, data);
     if (kind === "unconfigured" || !data || data.migrated === false) return setIndex(EMPTY_INDEX);
-    if (kind === "failed") return setIndex({ state: "error", papers: new Map() });
+    if (kind === "failed") return void failed();
     const papers = new Map<string, FocusIndexRow>();
     for (const raw of Array.isArray(data.papers) ? data.papers : []) {
       const row = asRow(raw);
@@ -93,7 +95,7 @@ async function loadIndex(): Promise<void> {
     }
     setIndex({ state: "ok", papers });
   } catch {
-    setIndex({ state: "error", papers: new Map() });
+    failed();
   }
 }
 
@@ -110,6 +112,12 @@ function subscribeIndex(l: () => void): () => void {
 /** The papers that have reader text (empty on a static data source). Fetched once and shared. */
 export function useFocusIndex(): FocusIndex {
   return useSyncExternalStore(subscribeIndex, () => index, () => EMPTY_INDEX);
+}
+
+/** Read the index again, and forget what is held of this paper: its highlights have just been made. */
+export function refreshFocusPaper(paperId: string): Promise<void> {
+  papers.delete(paperId);
+  return loadIndex();
 }
 
 // ---------------------------------------------------------------------------------------------

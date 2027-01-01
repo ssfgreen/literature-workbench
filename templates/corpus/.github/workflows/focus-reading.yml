@@ -1,0 +1,27 @@
+name: Focus Reading (AI highlights)
+
+# Thin caller invoking the reusable workflow in ssfgreen/literature-workbench.
+# Dispatched by the viewer's "Request AI highlights" button (/api/focus-request) or manually from Actions.
+# Needs the secret CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY.
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Id of the jobs row this run reports to (set by the viewer; leave empty when starting by hand)"
+        required: false
+        default: ""
+      paper_id:
+        description: "Catalogue paper id to read"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  read:
+    uses: ssfgreen/literature-workbench/.github/workflows/reusable-focus-reading.yml@main
+    with:
+      job_id: ${{ inputs.job_id }}
+      paper_id: ${{ inputs.paper_id }}
+    secrets: inherit

@@ -1,0 +1,148 @@
+name: Reusable Focus Reading
+
+# One paper's AI highlights, asked for from the viewer ("Request AI highlights"): Claude Code picks the
+# passages (`lit focus read`), the verified ones are committed as library/focus/<paper_id>.json, and the
+# database follows (`lit focus push`), which is what the viewer shows.
+#
+# Needs ONE of these secrets in the corpus repository:
+#   CLAUDE_CODE_OAUTH_TOKEN  from `claude setup-token`: the reading uses a Claude subscription
+#   ANTHROPIC_API_KEY        from the Claude Console: the reading is billed by use
+# With both, the subscription token is used.
+#
+# Not in the corpus-writer group: it only adds files of its own and rebuilds its commit on the latest main
+# before each push, so a reading neither waits for a long import nor takes its place in the queue.
+
+on:
+  workflow_call:
+    inputs:
+      workbench_ref:
+        description: "Git ref of ssfgreen/literature-workbench to run"
+        required: false
+        type: string
+        default: "main"
+      job_id:
+        description: "Jobs row id to report to (set by the viewer)"
+        required: false
+        type: string
+        default: ""
+      paper_id:
+        description: "Catalogue paper id to read"
+        required: true
+        type: string
+      model:
+        description: "Model id (empty = the CLI's default)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  JOB_ID: ${{ inputs.job_id || format('focus-manual-{0}', github.run_id) }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  PAPER_ID: ${{ inputs.paper_id }}
+  MODEL: ${{ inputs.model }}
+  TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+  TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout corpus repository
+        uses: actions/checkout@v4
+        with:
+          path: corpus
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Checkout literature-workbench
+        uses: actions/checkout@v4
+        with:
+          repository: ssfgreen/literature-workbench
+          ref: ${{ inputs.workbench_ref || 'main' }}
+          path: workbench
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install CLI dependencies
+        working-directory: workbench
+        run: npm ci --workspace=packages/cli --no-audit --no-fund
+
+      - name: Mark the job as running
+        working-directory: corpus
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          PAYLOAD="$(jq -cn --arg p "$PAPER_ID" '{paper_id: $p}')"
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job start "$JOB_ID" --run-url "$RUN_URL" --create --type focus_reading --payload "$PAYLOAD"
+
+      - name: Check that Claude can be asked
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            jq -cn '{error: "Claude is not connected yet: add the secret CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY to the corpus repository on GitHub, then request again."}' > "$RUNNER_TEMP/focus-result.json"
+            exit 1
+          fi
+          npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2
+
+      - name: Read the paper
+        working-directory: corpus
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          ARGS=("$PAPER_ID" --job "$JOB_ID" --result-file "$RUNNER_TEMP/focus-result.json")
+          if [ -n "$MODEL" ]; then ARGS+=(--model "$MODEL"); fi
+          node --no-warnings ../workbench/packages/cli/src/index.ts focus read "${ARGS[@]}"
+
+      - name: Commit the highlights and show them
+        working-directory: corpus
+        run: |
+          LIT="node --no-warnings ../workbench/packages/cli/src/index.ts"
+          RESULT="$RUNNER_TEMP/focus-result.json"
+          $LIT db job progress "$JOB_ID" "Saving the highlights"
+          FILE="library/focus/$PAPER_ID.json"
+          cp "$FILE" "$RUNNER_TEMP/focus-file.json"
+          PUSHED=""
+          for i in 1 2 3 4 5; do
+            # Each try starts from the latest main, so nothing another run pushed can conflict.
+            git fetch --quiet origin main
+            git checkout --quiet --force -B main origin/main
+            mkdir -p library/focus
+            cp "$RUNNER_TEMP/focus-file.json" "$FILE"
+            git add "$FILE"
+            # Already there: an earlier request committed it and stopped before the database had it.
+            if git diff --cached --quiet; then PUSHED=1; break; fi
+            git commit --quiet -m "AI highlights for $PAPER_ID (requested in the viewer)"
+            if git push origin HEAD:main; then PUSHED=1; break; fi
+            sleep $((i * 3))
+          done
+          if [ -z "$PUSHED" ]; then
+            jq -cn '{error: "The highlights were made but could not be saved to the corpus repository. Request them again."}' > "$RESULT"
+            exit 1
+          fi
+          $LIT focus push "$PAPER_ID" | tee "$RUNNER_TEMP/push.json"
+          if [ "$(jq '.skipped | length' "$RUNNER_TEMP/push.json")" != "0" ]; then
+            jq -c '{error: ("The highlights were saved but not shown: " + .skipped[0].reason)}' "$RUNNER_TEMP/push.json" > "$RESULT"
+            exit 1
+          fi
+
+      - name: Mark the job as succeeded
+        working-directory: corpus
+        run: node --no-warnings ../workbench/packages/cli/src/index.ts db job finish "$JOB_ID" --result-file "$RUNNER_TEMP/focus-result.json"
+
+      - name: Mark the job as failed
+        if: ${{ failure() || cancelled() }}
+        working-directory: corpus
+        run: |
+          WHY="$(jq -r '.error // empty' "$RUNNER_TEMP/focus-result.json" 2>/dev/null || true)"
+          node --no-warnings ../workbench/packages/cli/src/index.ts db job fail "$JOB_ID" --error "${WHY:-The reading stopped before it finished. See the run on GitHub.}"

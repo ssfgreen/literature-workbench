@@ -10,6 +10,7 @@ import citedPaper from "./_routes/cited-paper.js";
 import config from "./_routes/config.js";
 import extractions from "./_routes/extractions.js";
 import focusReading from "./_routes/focus-reading.js";
+import focusRequest from "./_routes/focus-request.js";
 import graph from "./_routes/graph.js";
 import ideaCards from "./_routes/idea-cards.js";
 import jobs from "./_routes/jobs.js";
@@ -36,6 +37,7 @@ export const ROUTES = {
   config,
   extractions,
   "focus-reading": focusReading,
+  "focus-request": focusRequest,
   graph,
   "idea-cards": ideaCards,
   jobs,
