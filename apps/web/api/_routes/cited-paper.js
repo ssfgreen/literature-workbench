@@ -4,10 +4,11 @@
 // overlay that opens when a citation in the full text is tapped.
 //
 //   GET ?ref=<the entry as printed>  -> { ok, found: true, paper: { title, authors, year, date, venue, doi, url,
-//                                         abstract, source, library_id, zotero_item_key, highlight_id,
-//                                         adding, late } }
+//                                         abstract, source, library_id, zotero_item_key, zotero_pdf_key,
+//                                         highlight_id, adding, late } }
 //                                     | { ok, found: false }
-//                                       (`partial: true` when a service failed and the abstract may be there;
+//                                       (`partial: true` when a service failed and the abstract may be there, or the
+//                                        database did, and it may be in the library or on its way;
 //                                        503 when nothing was found and a service failed)
 //
 // Looked up in the owner's own records first (papers, then screened works), then by the entry's DOI or
@@ -150,6 +151,7 @@ function fromRow(row, library) {
     source: library ? "library" : "screening",
     library_id: library ? String(row.id) : null,
     zotero_item_key: text(d.zotero_item_key),
+    zotero_pdf_key: d.zotero_pdf_synced === false ? null : text(d.zotero_pdf_key),
     screening_id: library ? null : text(row.screening_id),
   };
 }
@@ -419,8 +421,10 @@ async function beingAdded(deps, id) {
   try {
     const [row] = await deps.query("SELECT decided_at FROM screening_decisions WHERE id = ? AND decision = 'include' AND applied_at IS NULL", [id]);
     return row ? String(row.decided_at) : null;
-  } catch {
-    return null;
+  } catch (err) {
+    // No decisions yet. Any other failure leaves it unknown, which is for the caller to say.
+    if (/no such table/i.test(err instanceof Error ? err.message : String(err))) return null;
+    throw err;
   }
 }
 
@@ -454,6 +458,10 @@ async function add(deps, req, res) {
             { sql: "UPDATE screening_log SET decision = 'maybe', data = json_set(data, '$.decision', 'maybe') WHERE id = ? AND decision = 'needs_abstract'", args: [id] },
             // The abstract that was shown, and perhaps highlighted, goes with it where the record has none.
             ...(paper.abstract && !own.abstract ? [{ sql: "UPDATE screening_log SET has_abstract = 1, data = json_set(data, '$.abstract', ?) WHERE id = ? AND has_abstract = 0", args: [paper.abstract, id] }] : []),
+            // So do the details it lacks, or the library would have a paper by nobody.
+            ...["authors", "year", "venue"]
+              .filter((k) => (Array.isArray(paper[k]) ? paper[k].length && !own[k].length : paper[k] && !own[k]))
+              .map((k) => ({ sql: `UPDATE screening_log SET data = json_set(data, '$.${k}', json(?)) WHERE id = ?`, args: [JSON.stringify(paper[k]), id] })),
           ]
         : newRecord(id, paper, now.slice(0, 10));
       await deps.writeBatch([...record, ...(await decisionStatements(deps.query, [{ id, decision: "include", decided_at: now }]))]);
@@ -489,13 +497,19 @@ export function createCitedPaperHandler(given = {}) {
       const dois = doisIn(ref);
       const arxiv = arxivIn(ref) ?? normalizeArxivId(dois.find((d) => /^10\.48550\//.test(d))) ?? null;
       // A database that cannot be reached is not a reason to show nothing.
-      const own = deps.dbConfigured() ? await within(inRecords(deps, ref, dois, arxiv), TIMEOUT_MS).catch(() => null) : null;
+      let unread = false;
+      const notRead = () => {
+        unread = true;
+        return null;
+      };
+      const own = deps.dbConfigured() ? await within(inRecords(deps, ref, dois, arxiv), TIMEOUT_MS).catch(notRead) : null;
       let paper = own;
-      if (!own?.abstract) {
+      // A page saved to Zotero from the web often has neither abstract nor authors: the indexes fill what is missing.
+      if (!own?.abstract || !own.authors.length) {
         const ids = own?.doi && !dois.includes(own.doi) ? [own.doi, ...dois] : dois;
         const found = (await byId(ref, ids, arxiv)) ?? (await byWords(ref));
         paper = own
-          ? { ...own, abstract: found?.abstract ?? null, date: found?.date ?? null, venue: own.venue ?? found?.venue ?? null, doi: own.doi ?? found?.doi ?? null, url: own.url ?? found?.url ?? null }
+          ? { ...own, authors: own.authors.length ? own.authors : (found?.authors ?? []), year: own.year ?? found?.year ?? null, abstract: own.abstract ?? found?.abstract ?? null, date: found?.date ?? null, venue: own.venue ?? found?.venue ?? null, doi: own.doi ?? found?.doi ?? null, url: own.url ?? found?.url ?? null }
           : found;
         if (paper && !paper.abstract && paper.doi) paper.abstract = (await openAlexDoi(paper.doi))?.abstract ?? (await semanticScholar(paper.doi));
       }
@@ -504,11 +518,11 @@ export function createCitedPaperHandler(given = {}) {
       if (paper) {
         const { screening_id, ...shown } = paper;
         const highlight_id = paper.library_id ?? screening_id ?? citedWorkId(paper);
-        const adding = !paper.library_id && deps.dbConfigured() && (await within(beingAdded(deps, highlight_id), TIMEOUT_MS).catch(() => null));
+        const adding = !paper.library_id && deps.dbConfigured() && (await within(beingAdded(deps, highlight_id), TIMEOUT_MS).catch(notRead));
         const late = adding && Date.now() - Date.parse(adding) > LATE_MS;
-        paper = { ...shown, zotero_item_key: paper.zotero_item_key ?? null, highlight_id, ...(adding ? { adding: true, ...(late ? { late } : {}) } : {}) };
+        paper = { ...shown, zotero_item_key: paper.zotero_item_key ?? null, zotero_pdf_key: paper.zotero_pdf_key ?? null, highlight_id, ...(adding ? { adding: true, ...(late ? { late } : {}) } : {}) };
       }
-      if (paper && !paper.abstract && failed()) return res.status(200).json({ ok: true, found: true, partial: true, paper });
+      if (paper && (unread || ((!paper.abstract || !paper.authors.length) && failed()))) return res.status(200).json({ ok: true, found: true, partial: true, paper });
       return res.status(200).json(paper ? { ok: true, found: true, paper } : { ok: true, found: false });
     } catch (err) {
       return res.status(502).json({ ok: false, error: err instanceof Error ? err.message : String(err) });

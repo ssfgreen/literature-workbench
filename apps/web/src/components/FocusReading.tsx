@@ -632,13 +632,13 @@ function Reader({ paperId, text, set, keysPaused, abstract, hops, marks, scrollT
   // Keys: d dims, ] and [ step through the visible passages, Esc closes the pop-up.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keysPaused || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
       if (e.key === "Escape" && popRef.current) {
         e.preventDefault();
         setPop(null);
         return;
       }
-      if (!has) return;
+      if (!has || keysPaused) return;
       if (e.key === "d") {
         e.preventDefault();
         setPrefs((p) => ({ ...p, dim: !p.dim }));

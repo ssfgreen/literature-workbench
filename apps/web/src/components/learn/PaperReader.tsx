@@ -9,7 +9,12 @@ import "./learn.css";
 export interface ReaderPaper {
   title: string;
   doi?: string | null;
+  /** Its first author and year, which help tell it from another paper of the same title. */
+  author?: string | null;
+  year?: number | null;
   zoteroPdfKey?: string | null;
+  /** The Zotero item it is linked to, for a paper whose PDF is not found by its DOI or title. */
+  zoteroItemKey?: string | null;
   /** false while the PDF is attached in Zotero but has not reached Zotero's storage. */
   zoteroPdfSynced?: boolean | null;
 }
@@ -55,7 +60,7 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, figuresOnly, hops, undi
   const [pdf, setPdf] = useState<PdfSource>({ state: "loading" });
   const relooked = useRef(false);
   const [failed, setFailed] = useState(false);
-  const { title, doi, zoteroPdfKey, zoteroPdfSynced } = paper;
+  const { title, doi, author, year, zoteroPdfKey, zoteroItemKey, zoteroPdfSynced } = paper;
 
   useEffect(() => {
     let live = true;
@@ -69,14 +74,14 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, figuresOnly, hops, undi
       );
     } else if (doi || title) {
       setPdf({ state: "loading" });
-      void findLessonPdf({ doi: doi ?? "", title }).then((p) => live && setPdf(p));
+      void findLessonPdf({ doi: doi ?? "", title, author, year, zoteroItemKey }).then((p) => live && setPdf(p));
     } else {
       setPdf({ state: "missing", reason: "This work has no PDF in Zotero.", zoteroItemKey: null });
     }
     return () => {
       live = false;
     };
-  }, [title, doi, zoteroPdfKey, zoteroPdfSynced]);
+  }, [title, doi, author, year, zoteroPdfKey, zoteroItemKey, zoteroPdfSynced]);
 
   const unavailable = failed || pdf.state === "missing";
   const tellHost = useRef(onUnavailable);
@@ -148,7 +153,7 @@ const PaperReader: React.FC<Props> = ({ paper, textOnly, figuresOnly, hops, undi
         if (relooked.current || zoteroPdfKey || !doi) return setFailed(true);
         relooked.current = true;
         forgetLessonPdf(doi);
-        void findLessonPdf({ doi, title }).then(setPdf);
+        void findLessonPdf({ doi, title, author, year, zoteroItemKey }).then(setPdf);
       }}
     />
     </>

@@ -128,6 +128,64 @@ function writeLocal(work: string, s: Stored): void {
   }
 }
 
+const EMPTY: Stored = { marks: [], save: [], remove: [] };
+
+/** Takes what is kept here for a work, its changes still to send included, along to the id it has now. */
+export function moveLocalMarks(from: string, to: string): void {
+  if (from === to) return;
+  const old = readLocal(from) ?? EMPTY;
+  if (old.save.length || old.remove.length) {
+    const now = readLocal(to) ?? EMPTY;
+    const waiting = old.marks.filter((m) => old.save.includes(m.id));
+    writeLocal(to, {
+      marks: [...now.marks.filter((m) => !old.save.includes(m.id) && !old.remove.includes(m.id)), ...waiting],
+      save: [...new Set([...now.save, ...old.save])],
+      remove: [...new Set([...now.remove, ...old.remove])],
+    });
+  }
+  try {
+    localStorage.removeItem(KEY(from));
+  } catch {
+    // No storage: nothing was kept.
+  }
+  // What shows either id has it from here on.
+  stores.get(from)?.forget();
+  stores.get(to)?.reread();
+}
+
+/**
+ * Sends what waits under the id of a screening record or of a cited paper: once the paper is in the library
+ * nothing opens it under that id again. The server keeps the marks under the paper's id of now.
+ */
+export async function sendStranded(except: string | null): Promise<void> {
+  let works: string[] = [];
+  try {
+    works = Object.keys(localStorage).filter((k) => k.startsWith(KEY("scr-"))).map((k) => k.slice(KEY("").length));
+  } catch {
+    // No storage: nothing waits.
+  }
+  for (const work of works) {
+    const was = readLocal(work) ?? EMPTY;
+    // (One that is open sends its own.)
+    if (work === except || stores.get(work)?.open || (!was.save.length && !was.remove.length)) continue;
+    try {
+      const res = await fetch("/api/paper-marks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...syncPasscodeHeaders() },
+        body: JSON.stringify({ work, save: was.marks.filter((m) => was.save.includes(m.id)), remove: was.remove }),
+      });
+      if (!res.ok) return;
+      // What was changed here meanwhile stays waiting.
+      const now = readLocal(work) ?? EMPTY;
+      const same = (id: string) => JSON.stringify(now.marks.find((m) => m.id === id)) === JSON.stringify(was.marks.find((m) => m.id === id));
+      writeLocal(work, { marks: now.marks, save: now.save.filter((id) => !was.save.includes(id) || !same(id)), remove: now.remove.filter((id) => !was.remove.includes(id)) });
+    } catch {
+      return;
+    }
+  }
+}
+let strandedSent = false;
+
 /** What the database holds, with the changes still to send laid over it. */
 export function mergeMarks(
   server: readonly PaperMark[],
@@ -197,6 +255,25 @@ export class MarkStore {
     if (document.visibilityState === "visible") void this.load();
   };
 
+  /** Whether anything on the page shows it. */
+  get open(): boolean {
+    return this.listeners.size > 0;
+  }
+
+  /** Its marks are under another id now (moveLocalMarks). */
+  forget() {
+    this.state = EMPTY;
+    this.tell();
+  }
+
+  /** Its marks in this browser were changed from outside. */
+  reread() {
+    const local = readLocal(this.work);
+    if (local) this.state = local;
+    this.tell();
+    if (this.open) void this.load();
+  }
+
   private tell() {
     this.listeners.forEach((l) => l());
   }
@@ -223,8 +300,12 @@ export class MarkStore {
         const res = await fetch(`/api/paper-marks?work=${encodeURIComponent(this.work)}`);
         const body = await res.json();
         if (!res.ok || !body.configured) return;
-        if (before !== this.sent) continue;
         this.configured = true;
+        if (!strandedSent) {
+          strandedSent = true;
+          await sendStranded(this.work);
+        }
+        if (before !== this.sent) continue;
         this.put({ ...this.state, marks: mergeMarks(body.marks as PaperMark[], this.state) });
         this.setSaved("database");
         void this.send();
