@@ -30,6 +30,7 @@ import type { Paper } from "@lit-workbench/core/schema";
 import { estimateTokensFromText } from "./budget.ts";
 import { PATHS, ensureDir, loadEnv } from "./config.ts";
 import { openDb, type DbClient, type Statement } from "./db.ts";
+import { setJobProgress } from "./dbJobs.ts";
 import { fetchReadingList } from "./readingList.ts";
 import { isInsideRepo, tableExists } from "./sealed.ts";
 import { loadPapers } from "./store.ts";
@@ -621,6 +622,7 @@ const USAGE = `Usage: lit focus <command>
   put <paper_id> <file.json | -> [--model m] [--replace] [--min-kept 0.5] [--dry-run] [--no-db]
   push [<selection>] [--text-only] [--dry-run]
   status [<selection>] [--pending]
+  read <paper_id> [--model m] [--effort e] [--replace] [--job <id>] [--result-file <file>]
   rm <paper_id>`;
 
 export async function runFocusCommand(positional: string[], flags: Record<string, string | boolean>): Promise<void> {
@@ -674,6 +676,33 @@ export async function runFocusCommand(positional: string[], flags: Record<string
         2
       )
     );
+    return;
+  }
+
+  if (sub === "read") {
+    const [paperId] = args;
+    if (!paperId || args.length > 1) throw new Error(USAGE);
+    const { claudeCode, focusRead } = await import("./focusRead.ts");
+    const resultFile = typeof flags["result-file"] === "string" ? path.resolve(flags["result-file"]) : null;
+    const jobId = typeof flags.job === "string" && flags.job ? flags.job : null;
+    const db = jobId ? maybeDb() : null;
+    try {
+      const result = await focusRead(paperId, claudeCode(), {
+        model: typeof flags.model === "string" ? flags.model : undefined,
+        effort: typeof flags.effort === "string" ? flags.effort : undefined,
+        replace: Boolean(flags.replace),
+        onProgress: async (text) => {
+          console.error(text);
+          if (db && jobId) await setJobProgress(db, jobId, text);
+        },
+      });
+      if (resultFile) fs.writeFileSync(resultFile, JSON.stringify(result), "utf8");
+      console.log(JSON.stringify(result, null, 2));
+    } catch (err) {
+      // The workflow passes this on to the job, so the viewer can say what went wrong in plain words.
+      if (resultFile) fs.writeFileSync(resultFile, JSON.stringify({ error: err instanceof Error ? err.message : String(err) }), "utf8");
+      throw err;
+    }
     return;
   }
 

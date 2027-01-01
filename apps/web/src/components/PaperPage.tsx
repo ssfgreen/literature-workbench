@@ -666,6 +666,7 @@ export const PaperPage: React.FC<Props> = ({
           screeningSync={screeningSync}
           readingList={readingList}
           onOpenScreening={onOpenScreening}
+          onOpenReader={onOpenReader}
         />
       </header>
 

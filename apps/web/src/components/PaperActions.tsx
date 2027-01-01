@@ -11,6 +11,7 @@ import React from "react";
 import type { PaperNode, ScreeningChoice } from "../types";
 import type { ReadingList } from "../utils/readingListStore";
 import type { ScreeningSync } from "../App";
+import { FocusRequestRow } from "./FocusRequest";
 import { ProjectTagsEditor, ReadingListButton } from "./ReadingListTable";
 
 interface Props {
@@ -21,6 +22,8 @@ interface Props {
   screeningSync?: ScreeningSync;
   readingList?: ReadingList;
   onOpenScreening?: () => void;
+  /** Opens the paper's full text, where the AI highlights show. */
+  onOpenReader?: () => void;
 }
 
 /** One line on where the decision stands, worded for the paper page. */
@@ -38,7 +41,7 @@ export function decisionStatus(choice: ScreeningChoice | undefined, sync: Screen
   return `${what} and saved. ${next}`;
 }
 
-export const PaperActions: React.FC<Props> = ({ paper, onDecide, screeningChoice, screeningSync, readingList, onOpenScreening }) => {
+export const PaperActions: React.FC<Props> = ({ paper, onDecide, screeningChoice, screeningSync, readingList, onOpenScreening, onOpenReader }) => {
   const candidate = Boolean(paper.candidate && onDecide);
   const decision = screeningChoice?.decision;
   const onList = readingList?.ids.has(paper.id) ?? false;
@@ -136,6 +139,7 @@ export const PaperActions: React.FC<Props> = ({ paper, onDecide, screeningChoice
           )}
         </div>
       )}
+      {!paper.candidate && <FocusRequestRow key={paper.id} paper={paper} onOpenReader={onOpenReader} />}
     </div>
   );
 };
