@@ -197,8 +197,10 @@ const LABEL = String.raw`(Figure|FIGURE|Fig\.|FIG\.|Table|TABLE)\s*((?:[A-Z]\.?)
 const CAPTION = new RegExp(`^${LABEL}\\s*[.:|]?(\\s|$)`);
 /** With its mark ("Table 1:"), which a mention at the start of a line seldom has. */
 const MARKED_CAPTION = new RegExp(`^${LABEL}\\s*[.:|]`);
-/** "Figure 2 shows": a sentence about a figure. */
-const MENTION = new RegExp(`^${LABEL}\\s+[a-z(]`);
+/** "Figure 2 shows": a sentence about a figure, and not "Fig. 2 (a) Scores" or "Fig. 1 overview of the study". */
+const MENTION = new RegExp(
+  `^${LABEL}[a-h]?\\s+(?:and|or|to|in|on|of|for|we|is|are|was|were|has|have|can|also|below|above|shows?|showed|presents?|provides?|illustrates?|depicts?|summari[sz]es?|lists?|gives?|reports?|displays?|describes?|compares?|contains?|details?|outlines?|demonstrates?|indicates?|plots?|visuali[sz]es?|reveals?|suggests?|highlights?|includes?|offers?|represents?)\\b`,
+);
 
 /** Shapes drawn close together (the bars of a chart, the boxes of a diagram) as the box around them all. */
 function clusters(shapes: PageGraphic[]): PageGraphic[] {
@@ -497,8 +499,11 @@ function pageBlocksAndFigures(
     // the start of a line is a mention that happened to wrap there.
     if (bodyLike && !MARKED_CAPTION.test(t)) return false;
     // Nor is a line that carries on the sentence of the line just above it ("...as shown in" / "Fig. 6. Then").
+    // (A short label in other type, or one inside a drawing, is the figure's and not a sentence.)
     return !(
       above &&
+      (above.font === l.font || above.right - above.x > columnWidth * 0.6) &&
+      framed.has(above) === framed.has(l) &&
       Math.abs(above.size - l.size) < 0.6 &&
       above.y - l.y > 0 &&
       above.y - l.y < l.size * 1.5 &&
@@ -514,15 +519,26 @@ function pageBlocksAndFigures(
   for (const l of [...captions])
     if (framed.has(l) && [...captions].some((o) => o !== l && !framed.has(o) && labelOf(o) === labelOf(l)))
       captions.delete(l);
-  // "(a) Scores by group": a caption inside a figure, under one of its parts, and the lines that carry it on.
-  const partCaptions = new Set<Line>();
+  // "(a) Scores by group": a caption inside a figure, next to one of its parts, and the few lines that carry
+  // it on. (Away from anything drawn it is an entry of a list.)
+  const partCaptions = new Map<Line, number>();
+  const pictures = frames.filter((g) => g.h > 2.5);
   kept.forEach((l, i) => {
     const prev = kept[i - 1];
+    const nth = prev && partCaptions.get(prev);
     if (
-      /^\([a-h]\)\s/.test(l.text.trim()) ||
-      (prev && partCaptions.has(prev) && prev.font === l.font && prev.y - l.y > 0 && prev.y - l.y < l.size * 1.5)
+      /^\([a-h]\)\s/.test(l.text.trim()) &&
+      pictures.some(
+        (g) =>
+          g.x < l.right &&
+          g.x + g.w > l.x &&
+          g.y < l.y + l.size * 4 &&
+          g.y + g.h > l.y - l.size * 3,
+      )
     )
-      partCaptions.add(l);
+      partCaptions.set(l, 1);
+    else if (nth && nth < 4 && prev.font === l.font && prev.y - l.y > 0 && prev.y - l.y < l.size * 1.5)
+      partCaptions.set(l, nth + 1);
   });
   // The tables with rules first, as those say where they end; then the figures; then the other tables,
   // which stop at whatever has been found.
@@ -673,8 +689,10 @@ function pageBlocksAndFigures(
         for (const r of ahead.slice(1)) {
           if (away(r.y) > wall) break;
           if (Math.abs(r.x - first.x) > 8 || Math.abs(r.x + r.w - first.x - first.w) > 8) continue;
-          // Two rules of one width with no caption between them are one table's, unless one is the line
-          // under a running head or over a footer: then the paper's own text comes between.
+          // Two rules of one width with no caption between them are one table's, unless the paper's own text
+          // comes between: then the second is another table's or a figure's, or the line at a running head.
+          // A table's cells can hold sentences too, so away from the page's margins only lines that run
+          // from one end of the rules to the other are taken for that text.
           const margin = r.y > pageHeight * 0.88 || r.y < pageHeight * 0.12;
           const between = kept.filter(
             (o) =>
@@ -683,9 +701,12 @@ function pageBlocksAndFigures(
               bodyLines.includes(o) &&
               !o.gapped &&
               Math.min(Math.abs(o.x - left), Math.abs(o.x - mid - 10)) < 14 &&
-              o.right - o.x > columnWidth * 0.85,
+              o.right - o.x > columnWidth * 0.85 &&
+              (margin ||
+                (Math.abs(o.x - first.x) < 14 &&
+                  Math.abs(o.right - first.x - first.w) < first.w * 0.1)),
           );
-          if (margin && between.length >= 4) break;
+          if (between.length >= 4) break;
           last = r;
         }
         return Math.abs(last.y - first.y) < 14 ? null : last;

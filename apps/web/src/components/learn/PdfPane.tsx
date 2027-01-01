@@ -1310,7 +1310,8 @@ const TextView: React.FC<TextViewProps> = ({
     () =>
       full
         .filter((b) => b.kind === "figure")
-        .map((b) => ({
+        .map((b, i, all) => ({
+          id: `${b.page} ${b.label} ${all.slice(0, i).filter((o) => o.page === b.page && o.label === b.label).length}`,
           label: b.label ?? "Figure",
           caption: textOf(b),
           page: b.page,
@@ -1331,10 +1332,14 @@ const TextView: React.FC<TextViewProps> = ({
       ),
     [blocks, figureLabels],
   );
+  // By its id and not its place in the list, which changes as more of the paper is read.
   const [openFigure, setOpenFigure] = useState<{
-    at: number;
+    id: string;
     opener: HTMLElement;
   } | null>(null);
+  const openAt = openFigure
+    ? figures.findIndex((f) => f.id === openFigure.id)
+    : -1;
   const closeFigure = useCallback(
     () =>
       setOpenFigure((was) => {
@@ -1348,15 +1353,23 @@ const TextView: React.FC<TextViewProps> = ({
     const el = t.closest<HTMLElement>("[data-figure]");
     if (!el) return false;
     // The reader's own mark on nothing but these words: a tap has to open that, or it could not be removed.
-    const mark = t.closest<HTMLElement>("[data-mark]");
-    if (mark && mark.textContent === el.textContent) return false;
-    const at = figures.findIndex(
+    // (A mark on a whole sentence is drawn in pieces, one of them the mention: that one opens the figure.)
+    const mark = t.closest<HTMLElement>("[data-mark]")?.dataset.mark;
+    if (
+      mark &&
+      el.classList.contains("fig-ref") &&
+      [...(root.current?.querySelectorAll<HTMLElement>(`[data-mark="${CSS.escape(mark)}"]`) ?? [])].every(
+        (m) => el.contains(m) || (m.contains(el) && m.textContent === el.textContent),
+      )
+    )
+      return false;
+    const figure = figures.find(
       (f) =>
         f.label === el.dataset.figure &&
         (!el.dataset.figurePage || f.page === Number(el.dataset.figurePage)),
     );
-    if (at < 0) return false;
-    setOpenFigure({ at, opener: el });
+    if (!figure) return false;
+    setOpenFigure({ id: figure.id, opener: el });
     return true;
   };
   const mentionProps = (label: string, first: boolean) => ({
@@ -1472,12 +1485,12 @@ const TextView: React.FC<TextViewProps> = ({
       )}
       {own.panels}
       {citation.panel}
-      {openFigure && figures[openFigure.at] && (
+      {openAt >= 0 && (
         <FigureViewer
           doc={doc}
           figures={figures}
-          at={openFigure.at}
-          onAt={(at) => setOpenFigure((was) => was && { ...was, at })}
+          at={openAt}
+          onAt={(at) => setOpenFigure((was) => was && { ...was, id: figures[at].id })}
           onClose={closeFigure}
         />
       )}

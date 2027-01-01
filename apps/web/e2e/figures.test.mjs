@@ -43,10 +43,11 @@ const PROSE = (n) => Array.from({ length: n }, (_, i) => `Line ${i} of a paper t
 
 /**
  * Two pages. The first has a table between rules, whose first column reads like headings ("1. Plan"), which
- * once had its rows taken for text. The second has a chart, and a mention of the table.
+ * once had its rows taken for text. The second has a chart, and a mention of the table. With `third`, a last
+ * page has Table 2, and the foot of the first a sentence that looks like its caption until that page is read.
  */
-function paperPdf() {
-  const ops = [[], []];
+function paperPdf(third) {
+  const ops = third ? [[], [], []] : [[], []];
   const text = (page, x, y, s, font = "F1", size = 11) => ops[page].push(`BT /${font} ${size} Tf ${x} ${y} Td (${s.replace(/[\\()]/g, "\\$&")}) Tj ET`);
   const rule = (page, y) => ops[page].push(`0.8 w 60 ${y} m 540 ${y} l S`);
   ["As Table 1 shows, the study was run in phases, and each of them had its own methods.", ...PROSE(8)].forEach((l, i) => text(0, 60, 720 - i * 14, l));
@@ -64,11 +65,23 @@ function paperPdf() {
   text(1, 130, 488, "Before", "F1", 8);
   text(1, 60, 460, "Figure 1: Cards kept in each phase", "F2");
   ["The cards in Figure 1 follow the phases in Table 1, and nothing here mentions Figure 9 by mistake.", ...PROSE(10)].forEach((l, i) => text(1, 60, 420 - i * 14, l));
+  if (third) {
+    text(0, 60, 100, "Table 2. It is on the last page.", "F2");
+    PROSE(5).forEach((l, i) => text(2, 60, 720 - i * 14, l));
+    text(2, 60, 620, "Table 2: Cards lost", "F2");
+    for (const y of [610, 590, 560]) rule(2, y);
+    text(2, 60, 596, "Week");
+    text(2, 300, 596, "Cards");
+    text(2, 60, 570, "One");
+    text(2, 300, 570, "12");
+    PROSE(8).forEach((l, i) => text(2, 60, 520 - i * 14, l));
+  }
+  const n = ops.length;
   const streams = ops.map((o) => o.join("\n"));
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-    ...[5, 6].map((c) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R /F2 8 0 R >> >> /Contents ${c} 0 R >>`),
+    `<< /Type /Pages /Kids [${ops.map((_, i) => `${3 + i} 0 R`).join(" ")}] /Count ${n} >>`,
+    ...ops.map((_, i) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${3 + 2 * n} 0 R /F2 ${4 + 2 * n} 0 R >> >> /Contents ${3 + n + i} 0 R >>`),
     ...streams.map((s) => `<< /Length ${s.length} >>\nstream\n${s}\nendstream`),
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
@@ -85,7 +98,7 @@ function paperPdf() {
 }
 
 /** The Read view of a one-work project, with the work's PDF. */
-async function openPaper(options) {
+async function openPaper({ third, marks = [], fullScreen, ...options }) {
   const page = await browser.newPage(options);
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -98,18 +111,32 @@ async function openPaper(options) {
     entries: [{ id: "smoke-entry", theme: "t1", priority: "full", order: 1, source_tag: "in_library", citation: "Example 2021", authors: "Ada Example", year: 2021, title: "Smoke Test Paper One", doi: "10.5555/smoke.one", notes: [] }],
   };
   const payload = { ...CORE_PAYLOAD, nodes: CORE_PAYLOAD.nodes.map((n) => (n.id === "smoke-paper-one" ? { ...n, doi: "10.5555/smoke.one", zotero_pdf_key: "SMOKEPDF" } : n)) };
-  await page.addInitScript(() => {
-    Element.prototype.requestFullscreen = () => Promise.reject(new Error("No full screen in this test"));
+  await page.addInitScript((fullScreen) => {
+    if (!fullScreen) Element.prototype.requestFullscreen = () => Promise.reject(new Error("No full screen in this test"));
+    // The third page is not read until the test says so, as in a long paper that is still loading.
+    const post = Worker.prototype.postMessage;
+    const held = [];
+    let holding = true;
+    Worker.prototype.postMessage = function (message, ...rest) {
+      const send = () => post.call(this, message, ...rest);
+      if (holding && message?.data?.pageIndex === 2) held.push(send);
+      else send();
+    };
+    window.readOn = () => {
+      holding = false;
+      held.forEach((send) => send());
+    };
     localStorage.setItem("lit_project_nav_v1", JSON.stringify({ project: "smoke-project", view: "read", entry: "smoke-entry", sideClosed: true }));
-  });
+  }, !!fullScreen);
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
     const q = url.searchParams;
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (url.pathname === "/api/graph") return json(q.get("tier") === "candidates" ? CANDIDATE_PAYLOAD : payload);
     if (url.pathname === "/api/projects") return json(q.has("index") ? { ok: true, configured: true, projects: [project] } : q.has("seed") ? seed : { ok: true, configured: true, rows: [] });
+    if (url.pathname === "/api/paper-marks") return json({ ok: true, configured: true, marks });
     if (url.pathname === "/api/focus-reading") return json({ ok: true, papers: [] });
-    if (url.pathname === "/api/zotero-pdf") return route.fulfill({ status: 200, contentType: "application/pdf", body: paperPdf() });
+    if (url.pathname === "/api/zotero-pdf") return route.fulfill({ status: 200, contentType: "application/pdf", body: paperPdf(third) });
     return json({ ok: false, error: "Not configured in this test." }, 503);
   });
   await page.goto(`${BASE}/?tab=reading`);
@@ -287,5 +314,63 @@ test("focus mode has the figures too", async () => {
   await viewer("Table 1").waitFor({ state: "detached" });
   assert.ok(await focus.isVisible(), "Escape closed the table and not focus mode");
   assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("an open figure stays as it is, zoomed in, while the rest of the paper is read", async () => {
+  const { page, errors, press, viewer, tab } = await openPaper({ ...PHONE, third: true });
+  await press(tab("Figures and tables"));
+  // (Table 1, the sentence that looks like a caption of Table 2, and Figure 1, which is then the second.)
+  await page.locator(".learn-text .learn-figure").nth(2).waitFor();
+  await press(page.locator('.learn-text [data-figure="Figure 1"]').first());
+  const figure = viewer("Figure 1");
+  await figure.locator("canvas").waitFor();
+  await press(figure.getByRole("button", { name: "Zoom in" }));
+  const zoom = await zoomOf(figure);
+  assert.ok(zoom > 1);
+  await figure.locator("canvas").evaluate((c) => (c.dataset.same = "yes"));
+  await page.evaluate(() => window.readOn());
+  await page.locator('.learn-text .learn-figure-page', { hasText: "3" }).waitFor({ state: "attached" });
+  assert.equal(await page.locator(".learn-text .learn-figure").count(), 3);
+  await page.waitForTimeout(200);
+  assert.ok(await figure.isVisible(), "the same figure is open");
+  assert.equal(await zoomOf(figure), zoom);
+  assert.equal(await figure.locator("canvas").getAttribute("data-same"), "yes", "and was not drawn again");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a mention inside the reader's own highlight opens the table, unless it is all that is highlighted", async () => {
+  const mark = (id, quote, page) => ({ id, page, quote, color: "#ffd400", comment: "" });
+  const { page, press, viewer, tab } = await openPaper({ ...DESK, marks: [mark("m-long", "As Table 1 shows, the study was run in phases", 1), mark("m-only", "Table 1", 2)] });
+  await press(tab("Full text"));
+  await press(page.locator('.fig-ref:has([data-mark="m-long"]), [data-mark="m-long"] .fig-ref').first());
+  await viewer("Table 1").waitFor();
+  await page.keyboard.press("Escape");
+  await viewer("Table 1").waitFor({ state: "detached" });
+  const only = page.locator('[data-mark="m-only"]').first();
+  await only.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300); // scrolling closes the highlight's pop-up
+  await press(only);
+  await page.locator(".ah-pop").waitFor();
+  assert.equal(await viewer("Table 1").count(), 0, "a tap here opens the highlight, or it could not be removed");
+  await page.close();
+});
+
+test("in full screen, where the browser keeps Escape, it closes the figure and then focus mode", async () => {
+  const { page, press, viewer } = await openPaper({ ...DESK, fullScreen: true });
+  await page.getByText("Focus", { exact: true }).first().click();
+  const focus = page.getByRole("dialog", { name: /^Focus mode/ });
+  await focus.waitFor();
+  await page.waitForFunction(() => !!document.fullscreenElement);
+  await page.keyboard.press("f");
+  await press(focus.locator(".learn-figure canvas").first());
+  await viewer("Table 1").waitFor();
+  // What Escape does there: the page hears only that full screen has ended.
+  await page.evaluate(() => document.exitFullscreen());
+  await viewer("Table 1").waitFor({ state: "detached" });
+  assert.ok(await focus.isVisible());
+  await page.keyboard.press("Escape");
+  await focus.waitFor({ state: "detached" });
   await page.close();
 });

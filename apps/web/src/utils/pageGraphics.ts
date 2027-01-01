@@ -93,9 +93,14 @@ export function pageGraphics(
     const fn = list.fnArray[i];
     const args = list.argsArray[i] as ArrayLike<unknown> | null;
     if (fn === ops.save) stack.push({ ...s });
-    else if (fn === ops.restore || fn === ops.paintFormXObjectEnd) s = stack.pop() ?? s;
+    else if (fn === ops.restore || fn === ops.paintFormXObjectEnd || fn === ops.endGroup) s = stack.pop() ?? s;
     else if (fn === ops.transform) s.m = times(s.m, args as ArrayLike<number>);
-    else if (fn === ops.paintFormXObjectBegin) {
+    else if (fn === ops.beginGroup) {
+      // A form that is a transparency group: its box comes here, and not with the form that follows.
+      stack.push({ ...s });
+      const group = args?.[0] as { matrix?: ArrayLike<number> | null; bbox?: ArrayLike<number> | null } | undefined;
+      if (group?.bbox) s.clip = meet(s.clip, moved(group.matrix ? times(s.m, group.matrix) : s.m, group.bbox));
+    } else if (fn === ops.paintFormXObjectBegin) {
       stack.push({ ...s });
       if (args?.[0]) s.m = times(s.m, args[0] as ArrayLike<number>);
       if (args?.[1]) s.clip = meet(s.clip, moved(s.m, args[1] as ArrayLike<number>));

@@ -11,6 +11,8 @@ import { boundView, zoomAt, type FigureView } from "../../utils/figureZoom";
 import "./figureViewer.css";
 
 export interface PaperFigure {
+  /** Which it is, however many are found before it. */
+  id: string;
   label: string;
   caption: string;
   page: number;
@@ -97,8 +99,14 @@ export const FigureViewer: React.FC<Props> = ({ doc, figures, at, onAt, onClose 
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => setWhole(false), [at]);
+  // The same figure comes as a new object whenever more of the paper has been read: it is drawn again only
+  // when it is another one, so the reader's zoom stays.
+  const which = `${fig.page} ${fig.label} ${fig.region ? [fig.region.x, fig.region.y, fig.region.w, fig.region.h].join(" ") : ""}`;
+  const shown = useRef(fig);
+  shown.current = fig;
+  useEffect(() => setWhole(false), [which]);
   useEffect(() => {
+    const fig = shown.current;
     const canvas = document.createElement("canvas");
     setState("drawing");
     setView(FIT);
@@ -125,7 +133,7 @@ export const FigureViewer: React.FC<Props> = ({ doc, figures, at, onAt, onClose 
         canvas.height = 0;
       }, 1000);
     };
-  }, [doc, fig, showPage]);
+  }, [doc, which, showPage]);
 
   // The picture as large as fits; the view zooms and moves it from there.
   const fit = shape && room.w ? Math.min((room.w - 16) / shape.w, (room.h - 16) / shape.h) : 0;

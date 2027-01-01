@@ -69,6 +69,45 @@ test("a figure's parts have captions of their own inside it, and a sentence abou
   assert.ok(rest.includes("Figure 4 shows the scores"));
 });
 
+test("text between a table and the next thing with rules stays text", () => {
+  const { figures, rest } = figuresOf(
+    [
+      ...line("Table 1: Scores", 700, { font: "bold" }),
+      ...line("Model", 685),
+      ...line("0.81", 665),
+      ...prose(640, 15),
+      ...line("Algorithm 1", 425, { font: "bold" }),
+      ...line("repeat until done", 400, { font: "mono" }),
+      ...prose(360, 6),
+    ],
+    [rule(695), rule(680), rule(655), rule(435), rule(415), rule(385)],
+  );
+  const r = figures[0].region!;
+  assert.ok(Math.abs(H - r.y - r.h - 653) < 2, `its foot is at ${H - r.y - r.h}`);
+  assert.equal(rest.split(BODY).length - 1, 21);
+});
+
+test("a lettered list above a figure is not one of its parts", () => {
+  const { figures, rest } = figuresOf(
+    [...line("(a) the first of the things that we asked of everyone here,", 730), ...prose(718, 10), ...line("Figure 2: Scores.", 500, { font: "bold" }), ...prose(470, 6)],
+    [0, 1, 2].map((i) => ({ x: 60 + i * 80, y: 515, w: 40, h: 70 })),
+  );
+  assert.ok(figures[0].region!.h < 110, `${figures[0].region!.h} high`);
+  assert.ok(rest.includes("(a) the first"));
+  assert.equal(rest.split(BODY).length - 1, 16);
+});
+
+test("captions that open with a part or in lower case, or have a label just above them, are captions", () => {
+  const bars = [0, 1, 2].map((i) => ({ x: 60 + i * 80, y: 620, w: 40, h: 60 }));
+  for (const caption of ["Fig. 2 (a) Accuracy by group. (b) Loss", "Fig. 2 a Overview of the study", "Fig. 2 overview of the study"]) {
+    const { figures } = figuresOf([...prose(760, 4), ...line(caption, 600, { font: "bold", size: 8 }), ...prose(570, 6)], bars);
+    assert.ok(figures[0]?.region, caption);
+  }
+  const { figures } = figuresOf([...prose(760, 4), ...line("Control", 611, { font: "label", size: 8 }), ...line("Fig. 2: Accuracy by group", 600, { font: "bold", size: 8 }), ...prose(570, 6)], bars);
+  assert.ok(figures[0]?.region, "under a label");
+  assert.equal(text(figures[0]), "Fig. 2: Accuracy by group");
+});
+
 test("a caption found twice, once with nothing to show, goes back to being text", () => {
   const block = (label: string, region: TextBlock["region"], t: string): TextBlock => ({ kind: "figure", label, region, page: 1, segments: [{ text: t, marks: [] }], starts: [] });
   const at = { x: 0, y: 0, w: 10, h: 10 };
@@ -92,7 +131,7 @@ test("mentions of the paper's own figures are found, and cut out of the text aro
 });
 
 test("what a page draws: moved and clipped boxes, pictures, and no white shapes or backgrounds", () => {
-  const ops = { save: 1, restore: 2, transform: 3, constructPath: 4, fill: 5, stroke: 6, clip: 7, endPath: 8, setFillRGBColor: 9, paintImageXObject: 10, paintFormXObjectBegin: 11, paintFormXObjectEnd: 12 };
+  const ops = { save: 1, restore: 2, transform: 3, constructPath: 4, fill: 5, stroke: 6, clip: 7, endPath: 8, setFillRGBColor: 9, paintImageXObject: 10, paintFormXObjectBegin: 11, paintFormXObjectEnd: 12, beginGroup: 13, endGroup: 14 };
   const list: Array<[number, unknown]> = [
     [ops.setFillRGBColor, ["#eeeeee"]],
     [ops.constructPath, [ops.fill, [], [0, 0, 620, 800]]], // the page's background
@@ -108,11 +147,20 @@ test("what a page draws: moved and clipped boxes, pictures, and no white shapes 
     [ops.transform, [400, 0, 0, 400, 50, 50]],
     [ops.paintImageXObject, ["img"]],
     [ops.restore, null],
+    // A figure cropped by its box, which for a transparency group comes before the form.
+    [ops.beginGroup, [{ matrix: [1, 0, 0, 1, 300, 300], bbox: [0, 0, 100, 50] }]],
+    [ops.paintFormXObjectBegin, [[1, 0, 0, 1, 300, 300], null]],
+    [ops.constructPath, [ops.stroke, [], [-100, -100, 250, 250]]],
+    [ops.paintFormXObjectEnd, []],
+    [ops.endGroup, [{}]],
+    [ops.constructPath, [ops.stroke, [], [20, 500, 60, 500]]],
   ];
   const got = pageGraphics({ fnArray: list.map((l) => l[0]), argsArray: list.map((l) => l[1]) }, ops, [5, 5, 605, 795]);
   assert.deepEqual(got, [
     { x: 5, y: 105, w: 200, h: 0 },
     { x: 95, y: 95, w: 100, h: 100, image: true },
+    { x: 295, y: 295, w: 100, h: 50 },
+    { x: 15, y: 495, w: 40, h: 0 },
   ]);
 });
 
