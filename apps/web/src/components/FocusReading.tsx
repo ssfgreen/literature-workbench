@@ -468,30 +468,36 @@ function Reader({ paperId, text, set, keysPaused, abstract, hops, marks, scrollT
   }, [blocks, shown, markers]);
   const citation = useCitedPaper(cited.refs, cited.cites);
   const ownMarks = marks?.marks;
+  // The text's own abstract, where it is left out: marks on it belong to the abstract shown in its place.
+  const leftOut = useMemo(() => {
+    if (!hasAbstract) return [];
+    const drawn = new Set(blocks);
+    let page = 1;
+    return parseReaderBlocksCached(text.sha256, text.body).flatMap((b) => {
+      if (b.kind === "page") page = b.page;
+      return drawn.has(b) || !markable(b) ? [] : [{ page, text: shownText(b) }];
+    });
+  }, [hasAbstract, blocks, text.sha256, text.body]);
   // Where each of the owner's marks sits: in the first block of its page that holds its words, else (the
   // Markdown's page markers differ from the PDF's, or it has none) in the first block anywhere that does.
   const ownRanges = useMemo(() => {
     if (!ownMarks?.length) return blocks.map(() => NO_RANGES);
     const claimed = new Set<string>();
     const out = blocks.map((b, i) => (markable(b) ? markRanges(shown[i], blockPages[i], ownMarks, claimed) : NO_RANGES));
-    const rest = ownMarks.filter((m) => !claimed.has(m.id));
+    const rest = ownMarks.filter((m) => !claimed.has(m.id) && !leftOut.some((b) => b.page === m.page && findQuote(b.text, m.quote)));
     if (rest.length)
       blocks.forEach((b, i) => {
-        if (!markable(b) || claimed.size === ownMarks.length) return;
+        if (!markable(b) || rest.every((m) => claimed.has(m.id))) return;
         const more = markRanges(shown[i], blockPages[i], rest.map((m) => ({ ...m, page: blockPages[i] })), claimed);
         if (more.length) out[i] = [...out[i], ...more].sort((x, y) => x.from - y.from);
       });
     return out;
-  }, [blocks, shown, blockPages, ownMarks]);
-  // Marks on the text's own abstract, which is left out: they belong to the abstract shown in its place.
+  }, [blocks, shown, blockPages, ownMarks, leftOut]);
   const leadMarks = useMemo(() => {
-    if (!hasAbstract || !ownMarks?.length) return undefined;
+    if (!leftOut.length || !ownMarks?.length) return undefined;
     const drawn = new Set(ownRanges.flatMap((r) => r.map((x) => x.id)));
-    const rest = ownMarks.filter((m) => !drawn.has(m.id));
-    if (!rest.length) return undefined;
-    const all = parseReaderBlocksCached(text.sha256, text.body).map(shownText);
-    return rest.filter((m) => all.some((t) => findQuote(t, m.quote))).map((m) => m.id).join(" ") || undefined;
-  }, [hasAbstract, ownMarks, ownRanges, text.sha256, text.body]);
+    return ownMarks.filter((m) => !drawn.has(m.id) && leftOut.some((b) => findQuote(b.text, m.quote))).map((m) => m.id).join(" ") || undefined;
+  }, [leftOut, ownMarks, ownRanges]);
   const ownById = useMemo(() => new Map((ownMarks ?? []).map((m) => [m.id, m])), [ownMarks]);
 
   const coarse = useMedia(COARSE);

@@ -130,14 +130,36 @@ function writeLocal(work: string, s: Stored): void {
 
 const EMPTY: Stored = { marks: [], save: [], remove: [] };
 
+/**
+ * What the browser keeps, with the unsent changes of this page's own copy laid over it: storage may have
+ * refused them (full), or another window may have written over them.
+ */
+export function withUnsent(kept: Stored | null, mine: Stored): Stored {
+  if (!kept) return mine;
+  const ours = new Set([...mine.save, ...mine.remove]);
+  if (!ours.size) return kept;
+  const saves = mine.marks.filter((m) => mine.save.includes(m.id));
+  // In their own places, so that the list keeps its order; the new ones at the end.
+  const byId = new Map(saves.map((m) => [m.id, m]));
+  const there = new Set(kept.marks.map((m) => m.id));
+  return {
+    marks: [...kept.marks.filter((m) => !mine.remove.includes(m.id)).map((m) => byId.get(m.id) ?? m), ...saves.filter((m) => !there.has(m.id))],
+    save: [...kept.save.filter((id) => !ours.has(id)), ...mine.save],
+    remove: [...kept.remove.filter((id) => !ours.has(id)), ...mine.remove],
+  };
+}
+
+/** What this page knows of a work: what the browser keeps, and the open copy's unsent changes. */
+const knownOf = (work: string): Stored => withUnsent(readLocal(work), stores.get(work)?.state ?? EMPTY);
+
 /** Takes what is kept here for a work, its changes still to send included, along to the id it has now. */
 export function moveLocalMarks(from: string, to: string): void {
   if (from === to) return;
-  const old = readLocal(from) ?? EMPTY;
+  const old = knownOf(from);
   if (old.save.length || old.remove.length) {
-    const now = readLocal(to) ?? EMPTY;
+    const now = knownOf(to);
     const waiting = old.marks.filter((m) => old.save.includes(m.id));
-    writeLocal(to, {
+    storeOf(to).adopt({
       marks: [...now.marks.filter((m) => !old.save.includes(m.id) && !old.remove.includes(m.id)), ...waiting],
       save: [...new Set([...now.save, ...old.save])],
       remove: [...new Set([...now.remove, ...old.remove])],
@@ -150,7 +172,6 @@ export function moveLocalMarks(from: string, to: string): void {
   }
   // What shows either id has it from here on.
   stores.get(from)?.forget();
-  stores.get(to)?.reread();
 }
 
 /**
@@ -179,6 +200,7 @@ export async function sendStranded(except: string | null): Promise<void> {
       const now = readLocal(work) ?? EMPTY;
       const same = (id: string) => JSON.stringify(now.marks.find((m) => m.id === id)) === JSON.stringify(was.marks.find((m) => m.id === id));
       writeLocal(work, { marks: now.marks, save: now.save.filter((id) => !was.save.includes(id) || !same(id)), remove: now.remove.filter((id) => !was.remove.includes(id)) });
+      stores.get(work)?.forget();
     } catch {
       return;
     }
@@ -266,11 +288,9 @@ export class MarkStore {
     this.tell();
   }
 
-  /** Its marks in this browser were changed from outside. */
-  reread() {
-    const local = readLocal(this.work);
-    if (local) this.state = local;
-    this.tell();
+  /** Takes marks that were under another id until now. */
+  adopt(next: Stored) {
+    this.put(next);
     if (this.open) void this.load();
   }
 
@@ -293,8 +313,8 @@ export class MarkStore {
     if (this.loading) return;
     this.loading = true;
     try {
-      const local = this.busy ? null : readLocal(this.work);
-      if (local) this.state = local;
+      // (While changes are on their way, this copy is the one that knows which.)
+      if (!this.busy) this.state = withUnsent(readLocal(this.work), this.state);
       for (;;) {
         const before = this.sent;
         const res = await fetch(`/api/paper-marks?work=${encodeURIComponent(this.work)}`);
@@ -307,8 +327,9 @@ export class MarkStore {
         }
         if (before !== this.sent) continue;
         this.put({ ...this.state, marks: mergeMarks(body.marks as PaperMark[], this.state) });
-        this.setSaved("database");
-        void this.send();
+        // With changes waiting, sending them says where they are kept: a passcode prompt stays as it is until then.
+        if (!this.state.save.length && !this.state.remove.length) this.setSaved("database");
+        else void this.send();
         return;
       }
     } catch {

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { highlightUrl, notedGroups, notedMarkdown } from "../src/utils/highlightNotes.ts";
 import type { AbstractHighlight } from "../src/utils/abstractHighlights.ts";
-import { MarkStore, joinMarks, type PaperMark } from "../src/utils/paperMarks.ts";
+import { MarkStore, joinMarks, withUnsent, type PaperMark } from "../src/utils/paperMarks.ts";
 import { worksOfPaper } from "../src/utils/paperWorks.ts";
 import { buildSearchString, parseUrlState } from "../src/utils/urlRouter.ts";
 import type { PaperNode } from "../src/types.ts";
@@ -62,8 +62,18 @@ test("a paper's highlights are its own and those of its entries in projects, whi
   ] as unknown as ProjectSeed[];
   assert.deepEqual(worksOfPaper("paper-a", seeds, nodes), ["paper-a", "entry-a", "a-again"], "not an id that is another paper's");
   assert.deepEqual(worksOfPaper("entry-a", seeds, nodes), ["entry-a", "paper-a", "a-again"], "new marks stay under the id it was opened by");
+  const clash = [...seeds, { id: "three", entries: [entry("entry-a", "10.1/b")] }] as unknown as ProjectSeed[];
+  assert.deepEqual(worksOfPaper("paper-b", clash, nodes), ["paper-b", "entry-b"], "an id two projects give to different papers is neither's");
+  assert.deepEqual(worksOfPaper("entry-a", clash, nodes), ["entry-a"]);
   assert.deepEqual(worksOfPaper("unknown", seeds, nodes), ["unknown"]);
   assert.deepEqual(joinMarks([[onText("x", 1, "red", "mine")], [onText("x", 1, "red", "copy"), onText("y", 1, "red")]]).map((m) => [m.id, m.comment]), [["x", "mine"], ["y", ""]]);
+});
+
+test("unsent changes survive a copy in the browser that lacks them", () => {
+  const [a, b, c] = ["a", "b", "c"].map((id) => onText(id, 1, "red"));
+  const mine = { marks: [{ ...a, comment: "new" }, c], save: ["a", "c"], remove: ["b"] };
+  assert.deepEqual(withUnsent({ marks: [a, b], save: ["b"], remove: [] }, mine), { marks: [{ ...a, comment: "new" }, c], save: ["a", "c"], remove: ["b"] });
+  assert.equal(withUnsent(null, mine), mine);
 });
 
 test("every view of a work's marks sees a change at once, and an answer older than it does not undo it", async (t) => {

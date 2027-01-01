@@ -1219,6 +1219,8 @@ const TextView: React.FC<TextViewProps> = ({
   );
 
   const [pages, setPages] = useState<PageItems[]>([]);
+  /** No more pages will come: all are read, or one could not be. */
+  const [allRead, setAllRead] = useState(false);
   // Context opened around passages in the condensed text, by the passage block's place in the full text.
   const [context, setContext] = useState<ReadonlyMap<number, Context>>(
     new Map(),
@@ -1235,6 +1237,7 @@ const TextView: React.FC<TextViewProps> = ({
   useEffect(() => {
     let live = true;
     setPages([]);
+    setAllRead(false);
     setContext(new Map());
     (async () => {
       const got: PageItems[] = [];
@@ -1247,6 +1250,7 @@ const TextView: React.FC<TextViewProps> = ({
           // A page that cannot be read ends the reading: what was read so far is all there is.
           if (!live) return;
           setPages([...got]);
+          setAllRead(true);
           onReady(got.length);
           pageTexts.current?.(
             Array.from({ length: doc.numPages }, (_, i) => got[i]?.items),
@@ -1259,6 +1263,7 @@ const TextView: React.FC<TextViewProps> = ({
         // The first pages show at once; the rest arrive in a few steps, not one render per page.
         if (n <= 2 || n % 6 === 0 || n === doc.numPages) {
           setPages([...got]);
+          if (n === doc.numPages) setAllRead(true);
           onReady(got.length);
           pageTexts.current?.(
             Array.from({ length: doc.numPages }, (_, i) => got[i]?.items),
@@ -1409,21 +1414,20 @@ const TextView: React.FC<TextViewProps> = ({
   // not on its page is drawn in the first block anywhere that holds it, as the stored text's reader does.
   // Only once every page is read: until then its own page may be still to come. One that is only in the
   // paper's own copy of the abstract, which is left out here, belongs to the abstract shown in its place.
-  const allRead = pages.length === doc.numPages;
   const ownMarks = marks?.marks;
   const { placedMarks, leadMarks } = useMemo(() => {
     const leadMarks: string[] = [];
     if (!ownMarks?.length || !allRead) return { placedMarks: ownMarks ?? [], leadMarks };
     const textsOf = (all: TextBlock[]) => all.filter((b) => b.kind !== "figure").map((b) => ({ page: b.page, text: textOf(b) }));
     const text = textsOf(kept);
+    const whole = kept === full ? [] : textsOf(full);
     const placedMarks = ownMarks.map((m) => {
       if (text.some((b) => b.page === m.page && findQuote(b.text, m.quote))) return m;
-      if (kept !== full && textsOf(full).some((b) => b.page === m.page && findQuote(b.text, m.quote))) {
-        leadMarks.push(m.id);
-        return m;
-      }
-      const at = text.find((b) => findQuote(b.text, m.quote));
-      return at ? { ...m, page: at.page } : m;
+      const onLead = whole.some((b) => b.page === m.page && findQuote(b.text, m.quote));
+      const at = onLead ? undefined : text.find((b) => findQuote(b.text, m.quote));
+      if (at) return { ...m, page: at.page };
+      if (onLead || whole.some((b) => findQuote(b.text, m.quote))) leadMarks.push(m.id);
+      return m;
     });
     return { placedMarks, leadMarks };
   }, [full, kept, ownMarks, allRead]);

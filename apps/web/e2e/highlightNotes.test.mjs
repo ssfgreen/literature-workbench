@@ -59,8 +59,10 @@ function textPdf(pages) {
 
 const ABSTRACT = "Teachers plan with tools. This abstract names a gap that nobody has looked at. It ends with a promise.";
 const GAP = "a gap that nobody has looked at";
+const PROMISE = "It ends with a promise.";
 const PAGES = [1, 2, 3, 4, 5].map((p) => Array.from({ length: 12 }, (_, i) => [`Paragraph ${i} of page ${p} says something that fills most of one line in the paper,`, `and then goes on for another line before paragraph ${i} of page ${p} ends here.`, "", ""]).flat());
 // The paper's own copy of its abstract, which the reader leaves out for the one it shows.
+PAGES[3].push(`${PROMISE} So says a later page as well.`);
 PAGES[0].unshift("Abstract", "", "", ...ABSTRACT.split(/(?<=tools\.) /), "", "");
 const BODY = PAGES.map((lines, i) => `<!-- page ${i + 1} -->\n\n${lines.join("\n").split(/\n{2,}/).map((t) => t.replace(/\n/g, " ").trim()).filter(Boolean).join("\n\n")}`).join("\n\n");
 const STORED = BODY.replace("\n\nAbstract\n", "\n\n## Abstract\n");
@@ -220,7 +222,7 @@ test("in a project, a comment shows in the notes as it is written and goes with 
 
 for (const pdf of [false, true])
   test(`a highlight on the ${pdf ? "PDF's" : "stored text's"} own abstract leads to the abstract shown in its place`, async () => {
-    const own = { id: "mown", page: 1, quote: "It ends with a promise.", color: "red", comment: "Does it?" };
+    const own = { id: "mown", page: 1, quote: PROMISE, color: "red", comment: "Does it?" };
     const { page, errors } = await open(DESK, { pdf, marks: { "smoke-paper-one": [own] } });
     await page.goto(`${BASE}/?tab=paper&paper=smoke-paper-one&reader=1&mark=mown&plain=1`);
     await arrived(page, "[data-marks]", own.quote);
