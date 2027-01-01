@@ -348,14 +348,17 @@ test("in the full text, a passage's marker is level with the line the passage st
     const whole = page.getByRole("button", { name: "Whole text" });
     await page.locator(".learn-text .learn-key").first().waitFor();
     if ((await whole.getAttribute("aria-pressed")) !== "true") await whole.click();
-    await page.locator(".learn-text .learn-rest").first().waitFor();
+    await page.locator(".learn-text", { hasText: "Readers often keep notes" }).waitFor();
 
     // The middle of the marker against the passage's first line, and the paragraph's first line.
     const measure = () =>
       page.evaluate(() => {
         const dot = document.querySelector(".learn-text-dot").getBoundingClientRect();
         const key = document.querySelector(".learn-text .learn-key");
-        const line = [...key.getClientRects()].find((r) => r.width > 1);
+        // The passage's span has no box of its own (learn.css): measure its words.
+        const words = document.createRange();
+        words.selectNodeContents(key);
+        const line = [...words.getClientRects()].find((r) => r.width > 1);
         return { middle: dot.top + dot.height / 2, top: line.top, bottom: line.bottom, blockTop: key.parentElement.getBoundingClientRect().top };
       });
     const level = (m, when) => {
@@ -497,7 +500,12 @@ for (const [device, viewport] of [
       await wholeText(page);
 
       // The pop-up of a passage at the right of its line stays on the screen.
-      const [right] = await page.locator(".learn-text .learn-key").evaluateAll((els) => els.map((el, i) => [el.getClientRects()[0].left, i]).sort((a, b) => b[0] - a[0]).map((x) => x[1]));
+      const [right] = await page.locator(".learn-text .learn-key").evaluateAll((els) => els.map((el, i) => {
+        // The span has no box of its own (learn.css): measure its words.
+        const words = document.createRange();
+        words.selectNodeContents(el);
+        return [words.getClientRects()[0].left, i];
+      }).sort((a, b) => b[0] - a[0]).map((x) => x[1]));
       await page.locator(".learn-text .learn-key").nth(right).click();
       await page.locator(".learn-passage-pop").waitFor();
       assert.deepEqual((await scrollers(page)).filter((s) => s.endsWith("sideways")), [], `${where}, a passage's pop-up`);
@@ -817,8 +825,13 @@ test("on an iPad, focus mode keeps the notes beside or under the paper, with fin
         { timeout: 5000 }
       )
       .catch(() => {});
-    const paper = await page.locator(".proj-focus-paper").boundingBox();
-    const notes = await page.locator(".proj-focus-notes").boundingBox();
+    // Both at once: measured one after the other, the layout could change in between.
+    const [paper, notes] = await page.evaluate(() =>
+      [".proj-focus-paper", ".proj-focus-notes"].map((s) => {
+        const { x, y, width, height } = document.querySelector(s).getBoundingClientRect();
+        return { x, y, width, height };
+      })
+    );
     if (size.layout === "side by side") {
       assert.ok(notes.x >= paper.x + paper.width, `${size.name}: notes beside the paper`);
     } else {
@@ -832,6 +845,30 @@ test("on an iPad, focus mode keeps the notes beside or under the paper, with fin
     assert.ok(exit.height >= 40 && exit.width >= 40, `${size.name}: exit button ${exit.width}x${exit.height}`);
     if (process.env.SMOKE_SHOTS) await page.screenshot({ path: `${process.env.SMOKE_SHOTS}/focus-${size.name.replace(" ", "-")}.png` });
     assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test("on an iPad held upright no page is wider than the screen", async () => {
+  const items = [{ item_id: "smoke-paper-one", added_at: "2026-01-01", position: 1, status: "to_read", projects: [] }];
+  const width = 820;
+  for (const [tab, ready] of [
+    ["reading", '[data-reading-row="smoke-paper-one"]'],
+    ["library", "text=Smoke Test Paper One"],
+    ["screen", "text=Smoke Candidate One"],
+    ["prisma", ".discover-table-wrap tbody tr"],
+    ["evidence", "text=Smoke Test Paper One"],
+    ["paper&paper=smoke-paper-one", "text=Smoke Test Paper One"],
+  ]) {
+    const { page } = await openPage({ viewport: { width, height: 1180 }, hasTouch: true, isMobile: true });
+    page.setDefaultTimeout(8000);
+    await page.route("**/api/reading-list", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, items }) })
+    );
+    await page.goto(`${BASE}/?tab=${tab}`);
+    await page.locator(ready).first().waitFor();
+    // Safari makes the page as wide as what sticks out of it, and shrinks or shifts everything to fit.
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, tab);
     await page.close();
   }
 });

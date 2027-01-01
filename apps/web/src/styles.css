@@ -734,7 +734,10 @@ body,
 }
 
 /* Reading list */
+/* A table that scrolls sideways in its own box. Positioned, so that the hidden labels in its headings
+   (.th-label) stay inside it: otherwise they make the whole page as wide as the table. */
 .reading-table-wrap {
+  position: relative;
   overflow-x: auto;
 }
 
@@ -1179,6 +1182,7 @@ body,
 
   /* Tables that are not work lists keep their columns and scroll sideways on their own. */
   .queue-table:not(.work-table) {
+    position: relative;
     display: block;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -2167,6 +2171,7 @@ button.pp-chip {
   gap: 8px;
 }
 .pp-table-wrap {
+  position: relative;
   overflow-x: auto;
   max-width: 100%;
 }
@@ -3593,5 +3598,5 @@ button.pp-chip {
   .discover-head .discover-summary { order: 0; flex-basis: auto; padding-bottom: 0; font-size: 12.5px; }
 }
 /* A table wider than the page (a narrow window with the sidebar open) scrolls sideways on its own. */
-.discover-table-wrap { overflow-x: auto; }
+.discover-table-wrap { position: relative; overflow-x: auto; }
 @media (max-width: 760px) { .discover-table-wrap { overflow-x: visible; } }

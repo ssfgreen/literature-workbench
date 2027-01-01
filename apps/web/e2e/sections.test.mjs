@@ -13,7 +13,7 @@ import { test, before, after } from "node:test";
 import { chromium } from "playwright";
 import { CANDIDATE_PAYLOAD, CORE_PAYLOAD } from "./fixtures.mjs";
 
-const PORT = Number(process.env.SECTIONS_PORT || 4337);
+const PORT = Number(process.env.SECTIONS_PORT || 4347);
 const BASE = `http://localhost:${PORT}`;
 const webDir = fileURLToPath(new URL("..", import.meta.url));
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
